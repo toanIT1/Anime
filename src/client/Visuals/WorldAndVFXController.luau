@@ -34,10 +34,28 @@ type R15JointMap = {
 	RightShoulder: R15JointHandle?,
 	LeftElbow: R15JointHandle?,
 	RightElbow: R15JointHandle?,
+	LeftWrist: R15JointHandle?,
+	RightWrist: R15JointHandle?,
 	LeftHip: R15JointHandle?,
 	RightHip: R15JointHandle?,
 	LeftKnee: R15JointHandle?,
 	RightKnee: R15JointHandle?,
+	LeftAnkle: R15JointHandle?,
+	RightAnkle: R15JointHandle?,
+}
+
+local UNIT_WORLD_SCALE = 0.20
+local UNIT_SECRET_WORLD_SCALE = 0.22
+local ENEMY_WORLD_SCALE = 0.20
+local BOSS_WORLD_SCALE = 0.35
+
+type UnitAnimTracks = {
+	Animator: Animator,
+	Idle: AnimationTrack?,
+	Walk: AnimationTrack?,
+	Run: AnimationTrack?,
+	Attack: AnimationTrack?,
+	CurrentLocomotion: "None" | "Idle" | "Run",
 }
 
 type UnitVisualEntry = {
@@ -47,9 +65,18 @@ type UnitVisualEntry = {
 	IsLocal: boolean,
 	Potential: Types.RankTier,
 	Model: Model,
+	RootPart: BasePart?,
+	SoleOffsetY: number,
+	HeadTopOffsetY: number,
+	CachedFloorY: number,
+	LastFloorSamplePos: Vector3,
+	NextFloorCheckClock: number,
 	IsCatalogR15: boolean,
+	IsFromUnitsAsset: boolean,
+	IsArtistModel: boolean,
 	AccessoryCount: number,
 	Joints: R15JointMap?,
+	AnimTracks: UnitAnimTracks?,
 	CurrentPos: Vector3,
 	TargetPos: Vector3,
 	SmoothedSpeed: number,
@@ -73,8 +100,18 @@ type EnemyVisualEntry = {
 	WorldId: Types.WorldId,
 	IsBoss: boolean,
 	Model: Model,
+	RootPart: BasePart?,
+	SoleOffsetY: number,
+	HeadTopOffsetY: number,
+	CachedFloorY: number,
+	LastFloorSamplePos: Vector3,
+	NextFloorCheckClock: number,
+	Joints: R15JointMap?,
 	CurrentPos: Vector3,
 	TargetPos: Vector3,
+	SmoothedSpeed: number,
+	FacingYaw: number,
+	PhaseOffset: number,
 	LastHP: number,
 	MaxHP: number,
 	Billboard: BillboardGui,
@@ -182,10 +219,102 @@ local function ensureVisualContainers()
 	end
 end
 
+local floorRaycastParams = RaycastParams.new()
+floorRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+floorRaycastParams.RespectCanCollide = true
+
+local function resolveFloorY(worldPos: Vector3): number
+	local excludeList: { Instance } = {}
+	if LocalPlayer.Character then
+		table.insert(excludeList, LocalPlayer.Character)
+	end
+	if unitsFolder then
+		table.insert(excludeList, unitsFolder)
+	end
+	if enemiesFolder then
+		table.insert(excludeList, enemiesFolder)
+	end
+	if vfxFolder then
+		table.insert(excludeList, vfxFolder)
+	end
+	floorRaycastParams.FilterDescendantsInstances = excludeList
+
+	local origin = Vector3.new(worldPos.X, worldPos.Y + 3.5, worldPos.Z)
+	local result = Workspace:Raycast(origin, Vector3.new(0, -14, 0), floorRaycastParams)
+	if result then
+		return result.Position.Y
+	end
+	return worldPos.Y - 3.0
+end
+
+local function resolveCachedFloorY(
+	entry: { CachedFloorY: number, LastFloorSamplePos: Vector3, NextFloorCheckClock: number },
+	worldPos: Vector3,
+	nowClock: number
+): number
+	local dx = worldPos.X - entry.LastFloorSamplePos.X
+	local dz = worldPos.Z - entry.LastFloorSamplePos.Z
+	local dy = math.abs(worldPos.Y - entry.LastFloorSamplePos.Y)
+	if nowClock >= entry.NextFloorCheckClock or (dx * dx + dz * dz) > 4.0 or dy > 4.0 then
+		entry.CachedFloorY = resolveFloorY(worldPos)
+		entry.LastFloorSamplePos = worldPos
+		entry.NextFloorCheckClock = nowClock + 0.15
+	end
+	return entry.CachedFloorY
+end
+
+local function computeUnitWorldScale(unitDef: Types.UnitDefinition?): number
+	if unitDef and (unitDef.Rarity == "Secret" or unitDef.Rarity == "Craft") then
+		return UNIT_SECRET_WORLD_SCALE
+	end
+	return UNIT_WORLD_SCALE
+end
+
+local function measureRigVerticalOffsets(model: Model, targetScale: number): (number, number)
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+	local fallback = 3.0 * targetScale
+	if not root or not root:IsA("BasePart") then
+		return fallback, fallback * 0.9
+	end
+
+	local auraFolder = model:FindFirstChild("ThienMenhChiTuAura")
+	local minRelY = math.huge
+	local maxRelY = -math.huge
+	local measuredAny = false
+
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			local skip = (desc == root)
+				or desc.Name == "HumanoidRootPart"
+				or desc.Name == "ClickHitbox"
+				or (auraFolder ~= nil and desc:IsDescendantOf(auraFolder))
+			if not skip then
+				local relCF = root.CFrame:ToObjectSpace(desc.CFrame)
+				local halfSize = desc.Size * 0.5
+				local extY = math.abs(relCF.XVector.Y) * halfSize.X
+					+ math.abs(relCF.YVector.Y) * halfSize.Y
+					+ math.abs(relCF.ZVector.Y) * halfSize.Z
+				local relY = relCF.Position.Y
+				minRelY = math.min(minRelY, relY - extY)
+				maxRelY = math.max(maxRelY, relY + extY)
+				measuredAny = true
+			end
+		end
+	end
+
+	if not measuredAny then
+		return fallback, fallback * 0.9
+	end
+
+	local soleOffsetY = if minRelY < 0 then -minRelY else fallback
+	local headTopOffsetY = if maxRelY > 0 then maxRelY else fallback * 0.9
+	return soleOffsetY, headTopOffsetY
+end
+
 local function setModelVisibility(model: Model, visible: boolean)
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if desc.Name == "HumanoidRootPart" then
+			if desc.Name == "HumanoidRootPart" or desc.Name == "ClickHitbox" then
 				desc.LocalTransparencyModifier = 1
 			else
 				desc.LocalTransparencyModifier = if visible then 0 else 1
@@ -211,7 +340,7 @@ local function setAuraVisibility(auraFolder: Folder?, visible: boolean)
 	end
 end
 
-local function createThienMenhChiTuAura(model: Model): Folder
+local function createThienMenhChiTuAura(model: Model, headTopOffsetY: number?): Folder
 	local root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
 	local auraFolder = Instance.new("Folder")
 	auraFolder.Name = "ThienMenhChiTuAura"
@@ -221,10 +350,14 @@ local function createThienMenhChiTuAura(model: Model): Folder
 		return auraFolder
 	end
 
+	local s = UNIT_WORLD_SCALE
+	local mainCloudY = if headTopOffsetY then (headTopOffsetY + 0.16) else (4.9 * s * 0.72)
+	local sideCloudY = mainCloudY - 0.2 * s
+
 	local cloudOffsets = {
-		{ Offset = Vector3.new(0, 4.9, 0), Size = Vector3.new(2.6, 1.0, 2.2), Color = Color3.fromRGB(255, 250, 224) },
-		{ Offset = Vector3.new(-1.1, 4.7, 0.2), Size = Vector3.new(1.8, 0.85, 1.7), Color = Color3.fromRGB(255, 232, 145) },
-		{ Offset = Vector3.new(1.1, 4.7, -0.2), Size = Vector3.new(1.8, 0.85, 1.7), Color = Color3.fromRGB(255, 232, 145) },
+		{ Offset = Vector3.new(0, mainCloudY, 0), Size = Vector3.new(2.6, 1.0, 2.2) * s, Color = Color3.fromRGB(255, 250, 224) },
+		{ Offset = Vector3.new(-1.1 * s, sideCloudY, 0.2 * s), Size = Vector3.new(1.8, 0.85, 1.7) * s, Color = Color3.fromRGB(255, 232, 145) },
+		{ Offset = Vector3.new(1.1 * s, sideCloudY, -0.2 * s), Size = Vector3.new(1.8, 0.85, 1.7) * s, Color = Color3.fromRGB(255, 232, 145) },
 	}
 
 	local mainCloud: Part? = nil
@@ -257,20 +390,20 @@ local function createThienMenhChiTuAura(model: Model): Folder
 	local cloudPart = mainCloud :: Part
 	local topAttach = Instance.new("Attachment")
 	topAttach.Name = "SunbeamTop"
-	topAttach.Position = Vector3.new(0, -0.2, 0)
+	topAttach.Position = Vector3.new(0, -0.2 * s, 0)
 	topAttach.Parent = cloudPart
 
 	local bottomAttach = Instance.new("Attachment")
 	bottomAttach.Name = "SunbeamBottom"
-	bottomAttach.Position = Vector3.new(0, -1.0, 0)
+	bottomAttach.Position = Vector3.new(0, -1.0 * s, 0)
 	bottomAttach.Parent = root
 
 	local sunBeam = Instance.new("Beam")
 	sunBeam.Name = "GoldenSunbeam"
 	sunBeam.Attachment0 = topAttach
 	sunBeam.Attachment1 = bottomAttach
-	sunBeam.Width0 = 2.4
-	sunBeam.Width1 = 3.4
+	sunBeam.Width0 = 2.4 * s
+	sunBeam.Width1 = 3.4 * s
 	sunBeam.FaceCamera = true
 	sunBeam.LightEmission = 1
 	sunBeam.Color = ColorSequence.new(Color3.fromRGB(255, 238, 130), Color3.fromRGB(255, 195, 55))
@@ -285,12 +418,12 @@ local function createThienMenhChiTuAura(model: Model): Folder
 	sparkles.Name = "S_RankSparkles"
 	sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 240, 140), Color3.fromRGB(255, 190, 40))
 	sparkles.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0, 0.25 * s),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	sparkles.Lifetime = NumberRange.new(0.8, 1.4)
 	sparkles.Rate = 14
-	sparkles.Speed = NumberRange.new(1.5, 3.0)
+	sparkles.Speed = NumberRange.new(1.5 * s, 3.0 * s)
 	sparkles.EmissionDirection = Enum.NormalId.Bottom
 	sparkles.LightEmission = 1
 	sparkles.Parent = cloudPart
@@ -298,6 +431,16 @@ local function createThienMenhChiTuAura(model: Model): Folder
 	setAuraVisibility(auraFolder, not currentSettings.HideAuras)
 	return auraFolder
 end
+
+local DISABLED_RIG_HUMANOID_STATES: { Enum.HumanoidStateType } = {
+	Enum.HumanoidStateType.FallingDown,
+	Enum.HumanoidStateType.Ragdoll,
+	Enum.HumanoidStateType.GettingUp,
+	Enum.HumanoidStateType.Seated,
+	Enum.HumanoidStateType.Swimming,
+	Enum.HumanoidStateType.Climbing,
+	Enum.HumanoidStateType.Dead,
+}
 
 local function createFallbackBlockyRig(name: string, primaryColor: Color3, accentColor: Color3, scale: number, isBoss: boolean): Model
 	local model = Instance.new("Model")
@@ -309,10 +452,12 @@ local function createFallbackBlockyRig(name: string, primaryColor: Color3, accen
 	root.Transparency = 1
 	root.Anchored = true
 	root.CanCollide = false
+	root.CanTouch = false
+	root.CanQuery = false
 	root.CFrame = CFrame.new(0, 3 * scale, 0)
 	root.Parent = model
 
-	local function addLimb(partName: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material?)
+	local function makePart(partName: string, size: Vector3, pos: Vector3, color: Color3, material: Enum.Material?): Part
 		local p = Instance.new("Part")
 		p.Name = partName
 		p.Size = size * scale
@@ -322,77 +467,155 @@ local function createFallbackBlockyRig(name: string, primaryColor: Color3, accen
 		p.BottomSurface = Enum.SurfaceType.Smooth
 		p.Anchored = false
 		p.CanCollide = false
-		p.CFrame = root.CFrame * CFrame.new(offset * scale)
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = CFrame.new(pos * scale)
 		p.Parent = model
-
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = root
-		w.Part1 = p
-		w.Parent = p
+		return p
 	end
 
-	addLimb("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 0, 0), primaryColor)
-	addLimb("Head", Vector3.new(1.4, 1.4, 1.4), Vector3.new(0, 1.7, 0), if isBoss then accentColor else Color3.fromRGB(255, 224, 196))
-	addLimb("LeftArm", Vector3.new(0.85, 1.9, 0.85), Vector3.new(-1.45, 0, 0), accentColor)
-	addLimb("RightArm", Vector3.new(0.85, 1.9, 0.85), Vector3.new(1.45, 0, 0), accentColor)
-	addLimb("LeftLeg", Vector3.new(0.9, 1.9, 0.9), Vector3.new(-0.5, -1.95, 0), Color3.fromRGB(36, 40, 52))
-	addLimb("RightLeg", Vector3.new(0.9, 1.9, 0.9), Vector3.new(0.5, -1.95, 0), Color3.fromRGB(36, 40, 52))
+	local function connectMotor(motorName: string, part0: BasePart, part1: BasePart, worldPivot: Vector3)
+		local pivotCF = CFrame.new(worldPivot * scale)
+		local motor = Instance.new("Motor6D")
+		motor.Name = motorName
+		motor.Part0 = part0
+		motor.Part1 = part1
+		motor.C0 = part0.CFrame:ToObjectSpace(pivotCF)
+		motor.C1 = part1.CFrame:ToObjectSpace(pivotCF)
+		motor.Parent = part1
+	end
+
+	local skinColor = if isBoss then accentColor else Color3.fromRGB(255, 224, 196)
+	local handColor = if isBoss then primaryColor else skinColor
+	local legUpperColor = Color3.fromRGB(36, 40, 52)
+	local legLowerColor = Color3.fromRGB(30, 34, 46)
+	local footColor = Color3.fromRGB(22, 24, 34)
+
+	-- 15 articulated R15 body parts (feet rest at Y = 0, HumanoidRootPart centered at Y = 3.0 * scale)
+	local lowerTorso = makePart("LowerTorso", Vector3.new(1.86, 0.55, 0.96), Vector3.new(0, 2.275, 0), accentColor)
+	local upperTorso = makePart("UpperTorso", Vector3.new(1.94, 1.35, 1.02), Vector3.new(0, 3.225, 0), primaryColor)
+	local head = makePart("Head", Vector3.new(1.22, 1.20, 1.22), Vector3.new(0, 4.50, 0), skinColor)
+
+	local leftUpperArm = makePart("LeftUpperArm", Vector3.new(0.84, 0.90, 0.84), Vector3.new(-1.41, 3.40, 0), accentColor)
+	local leftLowerArm = makePart("LeftLowerArm", Vector3.new(0.78, 0.78, 0.78), Vector3.new(-1.41, 2.56, 0), accentColor)
+	local leftHand = makePart("LeftHand", Vector3.new(0.76, 0.32, 0.76), Vector3.new(-1.41, 2.01, 0), handColor)
+
+	local rightUpperArm = makePart("RightUpperArm", Vector3.new(0.84, 0.90, 0.84), Vector3.new(1.41, 3.40, 0), accentColor)
+	local rightLowerArm = makePart("RightLowerArm", Vector3.new(0.78, 0.78, 0.78), Vector3.new(1.41, 2.56, 0), accentColor)
+	local rightHand = makePart("RightHand", Vector3.new(0.76, 0.32, 0.76), Vector3.new(1.41, 2.01, 0), handColor)
+
+	local leftUpperLeg = makePart("LeftUpperLeg", Vector3.new(0.88, 0.85, 0.88), Vector3.new(-0.48, 1.575, 0), legUpperColor)
+	local leftLowerLeg = makePart("LeftLowerLeg", Vector3.new(0.84, 0.85, 0.84), Vector3.new(-0.48, 0.725, 0), legLowerColor)
+	local leftFoot = makePart("LeftFoot", Vector3.new(0.86, 0.30, 0.96), Vector3.new(-0.48, 0.15, 0), footColor)
+
+	local rightUpperLeg = makePart("RightUpperLeg", Vector3.new(0.88, 0.85, 0.88), Vector3.new(0.48, 1.575, 0), legUpperColor)
+	local rightLowerLeg = makePart("RightLowerLeg", Vector3.new(0.84, 0.85, 0.84), Vector3.new(0.48, 0.725, 0), legLowerColor)
+	local rightFoot = makePart("RightFoot", Vector3.new(0.86, 0.30, 0.96), Vector3.new(0.48, 0.15, 0), footColor)
+
+	-- 15 proper R15 Motor6D joints
+	connectMotor("Root", root, lowerTorso, Vector3.new(0, 2.275, 0))
+	connectMotor("Waist", lowerTorso, upperTorso, Vector3.new(0, 2.55, 0))
+	connectMotor("Neck", upperTorso, head, Vector3.new(0, 3.90, 0))
+
+	connectMotor("LeftShoulder", upperTorso, leftUpperArm, Vector3.new(-1.41, 3.65, 0))
+	connectMotor("LeftElbow", leftUpperArm, leftLowerArm, Vector3.new(-1.41, 2.95, 0))
+	connectMotor("LeftWrist", leftLowerArm, leftHand, Vector3.new(-1.41, 2.17, 0))
+
+	connectMotor("RightShoulder", upperTorso, rightUpperArm, Vector3.new(1.41, 3.65, 0))
+	connectMotor("RightElbow", rightUpperArm, rightLowerArm, Vector3.new(1.41, 2.95, 0))
+	connectMotor("RightWrist", rightLowerArm, rightHand, Vector3.new(1.41, 2.17, 0))
+
+	connectMotor("LeftHip", lowerTorso, leftUpperLeg, Vector3.new(-0.48, 2.00, 0))
+	connectMotor("LeftKnee", leftUpperLeg, leftLowerLeg, Vector3.new(-0.48, 1.15, 0))
+	connectMotor("LeftAnkle", leftLowerLeg, leftFoot, Vector3.new(-0.48, 0.30, 0))
+
+	connectMotor("RightHip", lowerTorso, rightUpperLeg, Vector3.new(0.48, 2.00, 0))
+	connectMotor("RightKnee", rightUpperLeg, rightLowerLeg, Vector3.new(0.48, 1.15, 0))
+	connectMotor("RightAnkle", rightLowerLeg, rightFoot, Vector3.new(0.48, 0.30, 0))
 
 	if isBoss then
-		addLimb("BossCrown", Vector3.new(1.8, 0.7, 1.8), Vector3.new(0, 2.7, 0), Color3.fromRGB(255, 200, 60), Enum.Material.Neon)
+		local crown = makePart("BossCrown", Vector3.new(1.56, 0.55, 1.56), Vector3.new(0, 5.38, 0), Color3.fromRGB(255, 200, 60), Enum.Material.Neon)
+		local crownWeld = Instance.new("WeldConstraint")
+		crownWeld.Part0 = head
+		crownWeld.Part1 = crown
+		crownWeld.Parent = crown
 	end
 
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.AutoRotate = false
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	for _, stateType in ipairs(DISABLED_RIG_HUMANOID_STATES) do
+		pcall(function()
+			hum:SetStateEnabled(stateType, false)
+		end)
+	end
+	hum.Parent = model
+
+	local animator = Instance.new("Animator")
+	animator.Parent = hum
+
 	model.PrimaryPart = root
+	model:SetAttribute("IsFallbackR15", true)
 	return model
 end
 
-local function createOverheadHUD(model: Model, displayName: string, nameColor: Color3, isUnit: boolean): (BillboardGui, Frame, Frame, TextLabel)
+local function createOverheadHUD(
+	model: Model,
+	displayName: string,
+	nameColor: Color3,
+	isUnit: boolean,
+	headTopOffsetY: number,
+	isBoss: boolean?
+): (BillboardGui, Frame, Frame, TextLabel)
 	local anchor = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+	local bossFlag = (not isUnit) and (isBoss == true)
+
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "OverheadHUD"
-	gui.Size = if isUnit then UDim2.fromOffset(156, 60) else UDim2.fromOffset(172, 52)
-	gui.StudsOffset = if isUnit then Vector3.new(0, 4.3, 0) else Vector3.new(0, 4.9, 0)
-	gui.AlwaysOnTop = true
-	gui.MaxDistance = 120
+	gui.Size = if isUnit
+		then UDim2.fromScale(2.15, 0.68)
+		elseif bossFlag then UDim2.fromScale(3.20, 0.88)
+		else UDim2.fromScale(2.25, 0.64)
+	gui.StudsOffset = Vector3.new(0, headTopOffsetY + (if bossFlag then 0.55 else 0.36), 0)
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	gui.MaxDistance = if bossFlag then 75 else 42
 	gui.Adornee = anchor
 	gui.Parent = model
 
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = UITheme.Colors.ModalBody
-	bg.BackgroundTransparency = 0.16
-	bg.BorderSizePixel = 0
-	bg.Parent = gui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = bg
-
-	local bgStroke = Instance.new("UIStroke")
-	bgStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bgStroke.Color = UITheme.Stroke.TextDark
-	bgStroke.Thickness = 2
-	bgStroke.Parent = bg
+	local rootFrame = Instance.new("Frame")
+	rootFrame.Name = "OverheadContainer"
+	rootFrame.Size = UDim2.fromScale(1, 1)
+	rootFrame.BackgroundTransparency = 1
+	rootFrame.BorderSizePixel = 0
+	rootFrame.Parent = gui
 
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Name = "NameLabel"
-	nameLabel.Size = UDim2.new(1, -10, 0.38, 0)
-	nameLabel.Position = UDim2.fromOffset(5, 2)
+	nameLabel.Size = UDim2.new(1, 0, 0.42, 0)
+	nameLabel.Position = UDim2.fromScale(0, 0)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = UITheme.Fonts.Primary
 	nameLabel.TextScaled = true
 	nameLabel.TextColor3 = nameColor
 	nameLabel.Text = displayName
-	nameLabel.Parent = bg
-	UIComponents.ApplyTextStroke(nameLabel, 2.2)
+	nameLabel.Parent = rootFrame
+	UIComponents.ApplyTextStroke(nameLabel, 1.6)
 
 	local hpTrack = Instance.new("Frame")
 	hpTrack.Name = "HPTrack"
-	hpTrack.Size = UDim2.new(1, -12, 0.22, 0)
-	hpTrack.Position = UDim2.new(0, 6, 0.42, 0)
-	hpTrack.BackgroundColor3 = UITheme.Colors.ModalInnerDark
+	hpTrack.AnchorPoint = Vector2.new(0.5, 0)
+	hpTrack.Position = UDim2.fromScale(0.5, 0.46)
+	hpTrack.Size = UDim2.fromScale(0.78, 0.16)
+	hpTrack.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
+	hpTrack.BackgroundTransparency = 0.25
 	hpTrack.BorderSizePixel = 0
-	hpTrack.Parent = bg
+	hpTrack.Parent = rootFrame
 
 	local hpCorner = Instance.new("UICorner")
 	hpCorner.CornerRadius = UDim.new(1, 0)
@@ -401,7 +624,7 @@ local function createOverheadHUD(model: Model, displayName: string, nameColor: C
 	local trackStroke = Instance.new("UIStroke")
 	trackStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	trackStroke.Color = UITheme.Stroke.TextDark
-	trackStroke.Thickness = 1.5
+	trackStroke.Thickness = 1.2
 	trackStroke.Parent = hpTrack
 
 	local hpFill = Instance.new("Frame")
@@ -430,15 +653,15 @@ local function createOverheadHUD(model: Model, displayName: string, nameColor: C
 
 	local statusLabel = Instance.new("TextLabel")
 	statusLabel.Name = "StatusLabel"
-	statusLabel.Size = UDim2.new(1, -10, 0.30, 0)
-	statusLabel.Position = UDim2.new(0, 5, 0.67, 0)
+	statusLabel.Position = UDim2.fromScale(0, 0.66)
+	statusLabel.Size = UDim2.new(1, 0, 0.30, 0)
 	statusLabel.BackgroundTransparency = 1
 	statusLabel.Font = UITheme.Fonts.Primary
 	statusLabel.TextScaled = true
-	statusLabel.TextColor3 = Color3.fromRGB(240, 246, 255)
+	statusLabel.TextColor3 = Color3.fromRGB(232, 238, 248)
 	statusLabel.Text = ""
-	statusLabel.Parent = bg
-	UIComponents.ApplyTextStroke(statusLabel, 1.9)
+	statusLabel.Parent = rootFrame
+	UIComponents.ApplyTextStroke(statusLabel, 1.4)
 
 	return gui, hpFill, shieldFill, statusLabel
 end
@@ -455,13 +678,16 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 	anchor.Transparency = 1
 	anchor.Anchored = true
 	anchor.CanCollide = false
-	anchor.Position = position + Vector3.new((math.random() - 0.5) * 2.5, 2.5, (math.random() - 0.5) * 2.5)
+	anchor.CanTouch = false
+	anchor.CanQuery = false
+	anchor.Position = position + Vector3.new((math.random() - 0.5) * 0.65, 1.05, (math.random() - 0.5) * 0.65)
 	anchor.Parent = vfxFolder
 
 	local gui = Instance.new("BillboardGui")
-	gui.Size = if isCrit or isSkill then UDim2.fromOffset(145, 48) else UDim2.fromOffset(105, 36)
+	gui.Size = if isCrit or isSkill then UDim2.fromScale(2.0, 0.65) else UDim2.fromScale(1.45, 0.48)
+	gui.LightInfluence = 0
 	gui.AlwaysOnTop = true
-	gui.MaxDistance = 120
+	gui.MaxDistance = 55
 	gui.Parent = anchor
 
 	local label = Instance.new("TextLabel")
@@ -470,7 +696,7 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 	label.Font = UITheme.Fonts.Primary
 	label.TextScaled = true
 
-	local stroke = UIComponents.ApplyTextStroke(label, if isCrit or isSkill then 3.0 else 2.4)
+	local stroke = UIComponents.ApplyTextStroke(label, if isCrit or isSkill then 2.4 else 1.9)
 
 	local textColor = customColor
 	if not textColor then
@@ -486,7 +712,7 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 	label.Text = (if isCrit then "CRIT! " else "") .. "-" .. formatCompact(amount)
 	label.Parent = gui
 
-	local endPos = anchor.Position + Vector3.new(0, 3.8, 0)
+	local endPos = anchor.Position + Vector3.new(0, 1.4, 0)
 	local tweenPos = TweenService:Create(anchor, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = endPos })
 	local tweenFadeText = TweenService:Create(label, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 })
 	local tweenFadeStroke = TweenService:Create(stroke, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 })
@@ -617,10 +843,14 @@ local R15_JOINT_SPECS: { { Key: string, MotorName: string, LimbName: string } } 
 	{ Key = "RightShoulder", MotorName = "RightShoulder", LimbName = "RightUpperArm" },
 	{ Key = "LeftElbow", MotorName = "LeftElbow", LimbName = "LeftLowerArm" },
 	{ Key = "RightElbow", MotorName = "RightElbow", LimbName = "RightLowerArm" },
+	{ Key = "LeftWrist", MotorName = "LeftWrist", LimbName = "LeftHand" },
+	{ Key = "RightWrist", MotorName = "RightWrist", LimbName = "RightHand" },
 	{ Key = "LeftHip", MotorName = "LeftHip", LimbName = "LeftUpperLeg" },
 	{ Key = "RightHip", MotorName = "RightHip", LimbName = "RightUpperLeg" },
 	{ Key = "LeftKnee", MotorName = "LeftKnee", LimbName = "LeftLowerLeg" },
 	{ Key = "RightKnee", MotorName = "RightKnee", LimbName = "RightLowerLeg" },
+	{ Key = "LeftAnkle", MotorName = "LeftAnkle", LimbName = "LeftFoot" },
+	{ Key = "RightAnkle", MotorName = "RightAnkle", LimbName = "RightFoot" },
 }
 
 local function findR15Motor(model: Model, motorName: string, expectedLimbName: string): R15JointHandle?
@@ -664,10 +894,14 @@ local function extractR15Joints(model: Model): R15JointMap?
 		RightShoulder = nil,
 		LeftElbow = nil,
 		RightElbow = nil,
+		LeftWrist = nil,
+		RightWrist = nil,
 		LeftHip = nil,
 		RightHip = nil,
 		LeftKnee = nil,
 		RightKnee = nil,
+		LeftAnkle = nil,
+		RightAnkle = nil,
 	}
 	local foundCount = 0
 	for _, spec in ipairs(R15_JOINT_SPECS) do
@@ -821,18 +1055,23 @@ local function setupR6BlockyJoints(model: Model, root: BasePart): R15JointMap?
 		RightShoulder = if rightArm then makeR6Motor("RightShoulder", torso, rightArm, Vector3.new(0, rightArm.Size.Y * 0.38, 0)) else nil,
 		LeftElbow = nil,
 		RightElbow = nil,
+		LeftWrist = nil,
+		RightWrist = nil,
 		LeftHip = if leftLeg then makeR6Motor("LeftHip", torso, leftLeg, Vector3.new(0, leftLeg.Size.Y * 0.45, 0)) else nil,
 		RightHip = if rightLeg then makeR6Motor("RightHip", torso, rightLeg, Vector3.new(0, rightLeg.Size.Y * 0.45, 0)) else nil,
 		LeftKnee = nil,
 		RightKnee = nil,
+		LeftAnkle = nil,
+		RightAnkle = nil,
 	}
 end
 
 local function prepareUnitModelForWorld(
 	model: Model,
 	startPos: Vector3,
-	facingYaw: number
-): R15JointMap?
+	facingYaw: number,
+	targetScale: number
+): (BasePart?, number, number, R15JointMap?)
 	local rootInst = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
 	local root: BasePart? = if rootInst and rootInst:IsA("BasePart") then rootInst else nil
 	if root then
@@ -850,22 +1089,30 @@ local function prepareUnitModelForWorld(
 
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
-		local animator = hum:FindFirstChildOfClass("Animator")
-		if animator then
-			animator:Destroy()
+		if not hum:FindFirstChildOfClass("Animator") then
+			local animator = Instance.new("Animator")
+			animator.Parent = hum
 		end
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 		hum.AutoRotate = false
-		hum.PlatformStand = true
+		hum.WalkSpeed = 0
+		hum.JumpPower = 0
+		hum.PlatformStand = false
 	end
 
 	ensureClientAccessoryWelds(model)
 
+	-- Position upright first, then scale ONLY the cloned world model (never touch ReplicatedStorage.Assets templates)
+	model:PivotTo(CFrame.new(startPos))
+	model:ScaleTo(targetScale)
+
+	-- Extract joints and measure sole/head offsets AFTER ScaleTo so C0 and stud offsets reflect 0.20x/0.22x scale
 	local joints = extractR15Joints(model)
 	if not joints and root then
 		joints = setupR6BlockyJoints(model, root)
 	end
+	local soleOffsetY, headTopOffsetY = measureRigVerticalOffsets(model, targetScale)
 
 	-- Anchor ONLY PrimaryPart (HumanoidRootPart); keep all child limbs/accessories/welds unanchored & massless
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -883,8 +1130,86 @@ local function prepareUnitModelForWorld(
 		end
 	end
 
-	model:PivotTo(CFrame.new(startPos) * CFrame.Angles(0, facingYaw, 0))
-	return joints
+	local floorY = resolveFloorY(startPos)
+	local initCF = CFrame.new(startPos.X, floorY + soleOffsetY, startPos.Z) * CFrame.Angles(0, facingYaw, 0)
+	if root then
+		root.CFrame = initCF
+	else
+		model:PivotTo(initCF)
+	end
+	return root, soleOffsetY, headTopOffsetY, joints
+end
+
+local function loadUnitAnimatorTracks(model: Model): UnitAnimTracks?
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return nil
+	end
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then
+		animator = Instance.new("Animator")
+		animator.Parent = hum
+	end
+	local realAnimator = animator :: Animator
+	local animFolder = model:FindFirstChild("R15Anims")
+
+	local function loadNamedTrack(animName: string, priority: Enum.AnimationPriority, looped: boolean): AnimationTrack?
+		if not animFolder then
+			return nil
+		end
+		local animInst = animFolder:FindFirstChild(animName)
+		if not animInst or not animInst:IsA("Animation") or animInst.AnimationId == "" then
+			return nil
+		end
+		local ok, track = pcall(function()
+			return realAnimator:LoadAnimation(animInst)
+		end)
+		if ok and track then
+			track.Priority = priority
+			track.Looped = looped
+			return track
+		end
+		return nil
+	end
+
+	local idleTrack = loadNamedTrack("Idle", Enum.AnimationPriority.Idle, true)
+	local walkTrack = loadNamedTrack("Walk", Enum.AnimationPriority.Movement, true)
+	local runTrack = loadNamedTrack("Run", Enum.AnimationPriority.Movement, true) or walkTrack
+	local attackTrack = loadNamedTrack("Attack", Enum.AnimationPriority.Action, false)
+
+	local locState: "None" | "Idle" | "Run" = "None"
+	if idleTrack then
+		pcall(function()
+			idleTrack:Play(0.1)
+		end)
+		locState = "Idle"
+	end
+
+	return {
+		Animator = realAnimator,
+		Idle = idleTrack,
+		Walk = walkTrack,
+		Run = runTrack,
+		Attack = attackTrack,
+		CurrentLocomotion = locState,
+	}
+end
+
+local function triggerUnitAttackVisual(entry: UnitVisualEntry, targetPos: any)
+	entry.AttackStartClock = os.clock()
+	if typeof(targetPos) == "Vector3" then
+		entry.AttackTargetPos = targetPos
+	end
+	local tracks = entry.AnimTracks
+	if tracks and tracks.Attack then
+		local atkTrack = tracks.Attack
+		pcall(function()
+			if atkTrack.IsPlaying then
+				atkTrack:Stop(0.03)
+			end
+			atkTrack:Play(0.05, 1.0, 1.65)
+		end)
+	end
 end
 
 local function buildUnitVisualInstance(
@@ -895,8 +1220,9 @@ local function buildUnitVisualInstance(
 	isLocal: boolean,
 	startPos: Vector3,
 	facingYaw: number
-): (Model, boolean, number, R15JointMap?, BillboardGui, Frame, Frame, TextLabel, Folder?)
+): (Model, BasePart?, number, number, boolean, boolean, boolean, number, R15JointMap?, UnitAnimTracks?, BillboardGui, Frame, Frame, TextLabel, Folder?)
 	local unitDef = GameConfig.Units[unitId]
+	local targetScale = computeUnitWorldScale(unitDef)
 	local template, isFromUnitsAsset = findUnitAssetTemplate(unitId)
 	local clonedModel: Model
 	if template then
@@ -910,26 +1236,31 @@ local function buildUnitVisualInstance(
 	local isR15 = isFromUnitsAsset
 		or clonedModel:GetAttribute("IsCatalogR15") == true
 		or clonedModel:FindFirstChild("UpperTorso", true) ~= nil
+	local isArtist = clonedModel:GetAttribute("IsArtistModel") == true
 	local accCount = countModelAccessories(clonedModel)
-	local joints = prepareUnitModelForWorld(clonedModel, startPos, facingYaw)
+	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareUnitModelForWorld(clonedModel, startPos, facingYaw, targetScale)
 
 	clonedModel.Name = "Unit_" .. guid
 	clonedModel.Parent = unitsFolder
 
+	-- Must load AnimationTracks AFTER parenting clonedModel inside Workspace
+	local animTracks = if isR15 then loadUnitAnimatorTracks(clonedModel) else nil
+
 	local titlePrefix = if potential == "S" then "[S] " else ""
 	local nameColor = if potential == "S" then UITheme.Colors.TextGold else UITheme.Colors.TextWhite
-	local billboard, hpFill, shieldFill, statusLabel = createOverheadHUD(clonedModel, titlePrefix .. displayName, nameColor, true)
+	local billboard, hpFill, shieldFill, statusLabel =
+		createOverheadHUD(clonedModel, titlePrefix .. displayName, nameColor, true, headTopOffsetY, false)
 
 	local auraFolder: Folder? = nil
 	if potential == "S" then
-		auraFolder = createThienMenhChiTuAura(clonedModel)
+		auraFolder = createThienMenhChiTuAura(clonedModel, headTopOffsetY)
 	end
 
 	if not isLocal and currentSettings.HideOtherUnits then
 		setModelVisibility(clonedModel, false)
 	end
 
-	return clonedModel, isR15, accCount, joints, billboard, hpFill, shieldFill, statusLabel, auraFolder
+	return clonedModel, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder
 end
 
 local function computePhaseOffset(guid: string): number
@@ -953,8 +1284,10 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 	local potential = resolveUnitPotential(guid, rawState)
 	local isLocal = (ownerUserId == LocalPlayer.UserId)
 	local startPos: Vector3 = if typeof(rawState.Position) == "Vector3" then rawState.Position else Vector3.new(0, 5, 0)
+	local initialFloorY = resolveFloorY(startPos)
+	local nowClock = os.clock()
 
-	local model, isCatalogR15, accCount, joints, billboard, hpFill, shieldFill, statusLabel, auraFolder =
+	local model, rootPart, soleOffsetY, headTopOffsetY, isCatalogR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder =
 		buildUnitVisualInstance(guid, unitId, displayName, potential, isLocal, startPos, 0)
 
 	local entry: UnitVisualEntry = {
@@ -964,9 +1297,18 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 		IsLocal = isLocal,
 		Potential = potential,
 		Model = model,
+		RootPart = rootPart,
+		SoleOffsetY = soleOffsetY,
+		HeadTopOffsetY = headTopOffsetY,
+		CachedFloorY = initialFloorY,
+		LastFloorSamplePos = startPos,
+		NextFloorCheckClock = nowClock + 0.15,
 		IsCatalogR15 = isCatalogR15,
+		IsFromUnitsAsset = isFromUnitsAsset,
+		IsArtistModel = isArtist,
 		AccessoryCount = accCount,
 		Joints = joints,
+		AnimTracks = animTracks,
 		CurrentPos = startPos,
 		TargetPos = startPos,
 		SmoothedSpeed = 0,
@@ -993,9 +1335,18 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 		local matches = entry.UnitId == assetKey
 			or (unitDef ~= nil and (unitDef.CharacterKey == assetKey or unitDef.Name == assetKey))
 		if matches then
-			local template = findUnitAssetTemplate(entry.UnitId)
+			local template, templateIsFromUnitsAsset = findUnitAssetTemplate(entry.UnitId)
+			local templateIsArtist = if template then template:GetAttribute("IsArtistModel") == true else false
+			local templateIsEvolved = if template then template:GetAttribute("IsEvolvedForm") == true else false
+			local entryIsEvolved = entry.Model:GetAttribute("IsEvolvedForm") == true
 			local templateAccCount = if template then countModelAccessories(template) else 0
-			if (not entry.IsCatalogR15) or (templateAccCount > entry.AccessoryCount) then
+			if
+				(not entry.IsCatalogR15)
+				or (templateIsFromUnitsAsset and not entry.IsFromUnitsAsset)
+				or (templateIsArtist and not entry.IsArtistModel)
+				or (templateIsEvolved and not entryIsEvolved)
+				or (templateAccCount > entry.AccessoryCount)
+			then
 				local oldStatusText = entry.StatusLabel.Text
 				local oldStatusColor = entry.StatusLabel.TextColor3
 				local oldHPSize = entry.HPFill.Size
@@ -1004,7 +1355,7 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 					entry.Model:Destroy()
 				end
 				local displayName = if unitDef then unitDef.Name else entry.UnitId
-				local model, isR15, accCount, joints, billboard, hpFill, shieldFill, statusLabel, auraFolder =
+				local model, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder =
 					buildUnitVisualInstance(
 						entry.GUID,
 						entry.UnitId,
@@ -1015,9 +1366,15 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 						entry.FacingYaw
 					)
 				entry.Model = model
+				entry.RootPart = rootPart
+				entry.SoleOffsetY = soleOffsetY
+				entry.HeadTopOffsetY = headTopOffsetY
 				entry.IsCatalogR15 = isR15
+				entry.IsFromUnitsAsset = isFromUnitsAsset
+				entry.IsArtistModel = isArtist
 				entry.AccessoryCount = accCount
 				entry.Joints = joints
+				entry.AnimTracks = animTracks
 				entry.Billboard = billboard
 				entry.HPFill = hpFill
 				entry.ShieldFill = shieldFill
@@ -1047,6 +1404,86 @@ local function findEnemyDisplayInfo(enemyId: string, worldId: Types.WorldId, isB
 	return enemyId, Color3.fromRGB(210, 120, 235)
 end
 
+local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, targetScale: number, isBoss: boolean): (BasePart?, number, number, R15JointMap?)
+	local rootInst = realModel.PrimaryPart or realModel:FindFirstChild("HumanoidRootPart") or realModel:FindFirstChildWhichIsA("BasePart")
+	local root: BasePart? = if rootInst and rootInst:IsA("BasePart") then rootInst else nil
+	if root then
+		realModel.PrimaryPart = root
+		root.PivotOffset = CFrame.identity
+		if root.Name == "HumanoidRootPart" then
+			root.Transparency = 1
+		end
+	end
+
+	local hum = realModel:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+		hum.JumpPower = 0
+		hum.PlatformStand = false
+	end
+
+	realModel:PivotTo(CFrame.new(startPos))
+	realModel:ScaleTo(targetScale)
+
+	for _, desc in ipairs(realModel:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			local isPrimary = (desc == root)
+			desc.Anchored = isPrimary
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = not isPrimary
+			if (not isPrimary) and root then
+				local hasJoint = desc:FindFirstChildOfClass("WeldConstraint") ~= nil
+					or desc:FindFirstChildOfClass("Weld") ~= nil
+					or desc:FindFirstChildOfClass("Motor6D") ~= nil
+				if not hasJoint then
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = root
+					w.Part1 = desc
+					w.Parent = desc
+				end
+			end
+		elseif desc:IsA("Motor6D") then
+			desc.Transform = CFrame.identity
+		elseif desc:IsA("Script") or desc:IsA("LocalScript") then
+			desc:Destroy()
+		end
+	end
+
+	-- Extract R15 joints AFTER ScaleTo so Motor6D C0/C1 match world scale
+	local joints = extractR15Joints(realModel)
+	if not joints and root then
+		joints = setupR6BlockyJoints(realModel, root)
+	end
+
+	local soleOffsetY, headTopOffsetY = measureRigVerticalOffsets(realModel, targetScale)
+
+	if root then
+		local hitbox = Instance.new("Part")
+		hitbox.Name = "ClickHitbox"
+		hitbox.Size = if isBoss then Vector3.new(3.4, 3.4, 3.4) else Vector3.new(2.4, 2.4, 2.4)
+		hitbox.Transparency = 1
+		hitbox.Anchored = false
+		hitbox.CanCollide = false
+		hitbox.CanTouch = false
+		hitbox.CanQuery = true
+		hitbox.Massless = true
+		hitbox.CFrame = root.CFrame
+		hitbox.Parent = realModel
+
+		local hbWeld = Instance.new("WeldConstraint")
+		hbWeld.Part0 = root
+		hbWeld.Part1 = hitbox
+		hbWeld.Parent = hitbox
+	end
+
+	return root, soleOffsetY, headTopOffsetY, joints
+end
+
 local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVisualEntry
 	local existing = enemyVisuals[enemyUID]
 	if existing then
@@ -1058,6 +1495,7 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 	local worldId: Types.WorldId = (rawEnemy.WorldId or "DragonBall") :: Types.WorldId
 	local isBoss = rawEnemy.IsBoss == true
 	local displayName, color = findEnemyDisplayInfo(enemyId, worldId, isBoss)
+	local targetScale = if isBoss then BOSS_WORLD_SCALE else ENEMY_WORLD_SCALE
 
 	local model: Model? = nil
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -1066,25 +1504,35 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 	if template and template:IsA("Model") then
 		model = template:Clone()
 	else
-		local scale = if isBoss then 2.1 else 1.15
-		model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), scale, isBoss)
+		model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), 1.0, isBoss)
 	end
 
 	local realModel = model :: Model
 	realModel.Name = "Enemy_" .. enemyUID
 	local startPos: Vector3 = if typeof(rawEnemy.Position) == "Vector3" then rawEnemy.Position else Vector3.new(0, 5, 0)
-	realModel:PivotTo(CFrame.new(startPos))
+	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareEnemyModelForWorld(realModel, startPos, targetScale, isBoss)
+	local initialFloorY = resolveFloorY(startPos)
+	local initCF = CFrame.new(startPos.X, initialFloorY + soleOffsetY, startPos.Z)
+	if rootPart then
+		rootPart.CFrame = initCF
+	else
+		realModel:PivotTo(initCF)
+	end
 	realModel.Parent = enemiesFolder
 
 	local billboard, hpFill, _, hpLabel = createOverheadHUD(
 		realModel,
 		displayName,
 		if isBoss then UITheme.Colors.TextGold else Color3.fromRGB(255, 142, 142),
-		false
+		false,
+		headTopOffsetY,
+		isBoss
 	)
 
 	local maxHP = math.max(1, tonumber(rawEnemy.MaxHP) or 100)
 	local curHP = math.max(0, tonumber(rawEnemy.CurrentHP) or maxHP)
+	hpFill.Size = UDim2.fromScale(math.clamp(curHP / maxHP, 0, 1), 1)
+	hpLabel.Text = string.format("%s/%s", formatCompact(curHP), formatCompact(maxHP))
 
 	local entry: EnemyVisualEntry = {
 		EnemyUID = enemyUID,
@@ -1092,8 +1540,18 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 		WorldId = worldId,
 		IsBoss = isBoss,
 		Model = realModel,
+		RootPart = rootPart,
+		SoleOffsetY = soleOffsetY,
+		HeadTopOffsetY = headTopOffsetY,
+		CachedFloorY = initialFloorY,
+		LastFloorSamplePos = startPos,
+		NextFloorCheckClock = os.clock() + 0.15,
+		Joints = joints,
 		CurrentPos = startPos,
 		TargetPos = startPos,
+		SmoothedSpeed = 0,
+		FacingYaw = 0,
+		PhaseOffset = computePhaseOffset(enemyUID),
 		LastHP = curHP,
 		MaxHP = maxHP,
 		Billboard = billboard,
@@ -1128,14 +1586,14 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 	if clickCharge > entry.LastClickCharge and not entry.IsKnockedOut then
 		local nowClk = os.clock()
 		if (nowClk - entry.AttackStartClock) > 0.20 then
-			entry.AttackStartClock = nowClk
+			triggerUnitAttackVisual(entry, nil)
 		end
 	elseif clickCharge < entry.LastClickCharge and entry.LastClickCharge >= reqClicks - 1 and not entry.IsKnockedOut then
 		local skillColor = if def then def.AccentColor else Color3.fromRGB(120, 210, 255)
 		local targetType: Types.SkillTargetType = if def then def.SkillTarget else "Single"
 		local radius = if def then def.SkillAoERadius else 12
 		playSkillExplosionVFX(entry.CurrentPos, targetType, radius, skillColor, entry.IsLocal)
-		entry.AttackStartClock = os.clock()
+		triggerUnitAttackVisual(entry, nil)
 		if entry.IsLocal then
 			WorldAndVFXController.PlayLocalSFX("Skill")
 		end
@@ -1144,8 +1602,8 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 
 	if not entry.IsKnockedOut then
 		local remaining = math.max(0, reqClicks - clickCharge)
-		entry.StatusLabel.TextColor3 = Color3.fromRGB(165, 225, 255)
-		entry.StatusLabel.Text = string.format("Skill: %d Clicks", remaining)
+		entry.StatusLabel.TextColor3 = Color3.fromRGB(150, 225, 255)
+		entry.StatusLabel.Text = if remaining <= 0 then "⚡READY" else string.format("⚡%d", remaining)
 	end
 end
 
@@ -1204,12 +1662,13 @@ local function onCombatStateSync(payload: any)
 				local curHP = math.max(0, tonumber(rawEnemy.CurrentHP) or 0)
 				if curHP < entry.LastHP and not payload.DamageEvents and not payload.DamageNumbers then
 					local delta = entry.LastHP - curHP
-					spawnDamageNumber(entry.CurrentPos, delta, false, false, nil)
+					spawnDamageNumber(Vector3.new(entry.CurrentPos.X, entry.CachedFloorY + entry.SoleOffsetY, entry.CurrentPos.Z), delta, false, false, nil)
 				end
 				entry.LastHP = curHP
 				entry.MaxHP = maxHP
 				entry.HPFill.Size = UDim2.fromScale(math.clamp(curHP / maxHP, 0, 1), 1)
-				entry.HPLabel.Text = string.format("%s / %s", formatCompact(curHP), formatCompact(maxHP))
+				entry.HPLabel.TextColor3 = Color3.fromRGB(232, 238, 248)
+				entry.HPLabel.Text = string.format("%s/%s", formatCompact(curHP), formatCompact(maxHP))
 			end
 		end
 	end
@@ -1222,10 +1681,7 @@ local function onCombatStateSync(payload: any)
 				if type(ev.AttackerUnitGUID) == "string" then
 					local attacker = unitVisuals[ev.AttackerUnitGUID]
 					if attacker and not attacker.IsKnockedOut then
-						attacker.AttackStartClock = os.clock()
-						if typeof(pos) == "Vector3" then
-							attacker.AttackTargetPos = pos
-						end
+						triggerUnitAttackVisual(attacker, pos)
 					end
 				end
 				if typeof(pos) == "Vector3" then
@@ -1250,10 +1706,7 @@ local function onCombatStateSync(payload: any)
 				if type(ev.CasterGUID) == "string" then
 					local caster = unitVisuals[ev.CasterGUID]
 					if caster and not caster.IsKnockedOut then
-						caster.AttackStartClock = os.clock()
-						if typeof(pos) == "Vector3" then
-							caster.AttackTargetPos = pos
-						end
+						triggerUnitAttackVisual(caster, pos)
 					end
 				end
 				if typeof(pos) == "Vector3" then
@@ -1701,7 +2154,7 @@ local function ensureTutorialUI()
 		banner.Name = "TutorialGuideRibbon"
 		banner.AnchorPoint = Vector2.new(0.5, 0)
 		banner.Position = UDim2.fromScale(0.5, 0.088)
-		banner.Size = UDim2.fromOffset(380, 34)
+		banner.Size = UDim2.fromOffset(460, 36)
 		banner.BackgroundColor3 = UITheme.Colors.CapsuleBg
 		banner.BackgroundTransparency = 0.08
 		banner.BorderSizePixel = 0
@@ -1825,7 +2278,7 @@ local function evaluateTutorialProgress()
 		tutorialStep = 1
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Bước 1/3: Tới Trụ Trứng mở Unit đầu tiên!"
+			tutorialBannerLabel.Text = "Step 1/3: Visit an Egg Pedestal to hatch your first Hero!"
 		end
 		local char = LocalPlayer.Character
 		local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -1838,14 +2291,14 @@ local function evaluateTutorialProgress()
 		tutorialStep = 2
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Bước 2/3: Mở Túi Unit và lắp Unit vào Đội Hình!"
+			tutorialBannerLabel.Text = "Step 2/3: Open Heroes Bag and equip a Hero to your Party!"
 		end
 		updateTutorialBeam(nil)
 	elseif not (tutorialHasClickedAttack or hasKilled) then
 		tutorialStep = 3
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Bước 3/3: Tới bãi quái và Click để tấn công!"
+			tutorialBannerLabel.Text = "Step 3/3: Click or tap to command your Squad to attack!"
 		end
 		local targetPos = GameConfig.Worlds.DragonBall.MobZones[1]
 		for _, enemy in pairs(enemyVisuals) do
@@ -1916,7 +2369,7 @@ function WorldAndVFXController.PlayLocalSFX(sfxName: string)
 end
 
 local ATTACK_ANIM_DURATION = 0.25
-local CLIENT_FORMATION_RADIUS = 7.5
+local CLIENT_FORMATION_RADIUS = 4.0
 
 local function computeClientFormationPos(cmdPos: Vector3, cmdLook: Vector3, slotIndex: number, totalSlots: number): Vector3
 	local flatForward = Vector3.new(cmdLook.X, 0, cmdLook.Z)
@@ -1934,176 +2387,282 @@ local function computeClientFormationPos(cmdPos: Vector3, cmdLook: Vector3, slot
 		angle = -halfSpread + (2 * halfSpread * t)
 	end
 
-	local radius = CLIENT_FORMATION_RADIUS + math.max(0, totalSlots - 3) * 1.25
+	local radius = CLIENT_FORMATION_RADIUS + math.max(0, totalSlots - 3) * 0.7
 	local offset = (-flatForward * math.cos(angle) + flatRight * math.sin(angle)) * radius
 	return cmdPos + offset
 end
 
-local function applyJointC0(handle: R15JointHandle?, offsetCF: CFrame, alpha: number)
+local function applyJointTransform(handle: R15JointHandle?, offsetCF: CFrame, alpha: number)
 	if not handle then
 		return
 	end
-	local targetC0 = handle.OrigC0 * offsetCF
 	if alpha >= 0.999 then
-		handle.Motor.C0 = targetC0
+		handle.Motor.Transform = offsetCF
 	else
-		handle.Motor.C0 = handle.Motor.C0:Lerp(targetC0, alpha)
+		handle.Motor.Transform = handle.Motor.Transform:Lerp(offsetCF, alpha)
 	end
 end
 
--- Unified Motor6D C0 animation for BOTH R15 and R6 Blocky Unit visuals (Idle / Walk-Run / Attack Slash)
-local function stepUnitRigAnimation(entry: UnitVisualEntry, dt: number, elapsed: number, nowClock: number)
+local function updateUnitAnimatorLocomotion(entry: UnitVisualEntry)
+	local tracks = entry.AnimTracks
+	if not tracks then
+		return
+	end
+
+	if entry.IsKnockedOut then
+		if tracks.CurrentLocomotion ~= "None" then
+			if tracks.Idle and tracks.Idle.IsPlaying then
+				pcall(function()
+					tracks.Idle:Stop(0.1)
+				end)
+			end
+			if tracks.Run and tracks.Run.IsPlaying then
+				pcall(function()
+					tracks.Run:Stop(0.1)
+				end)
+			end
+			tracks.CurrentLocomotion = "None"
+		end
+		return
+	end
+
+	if entry.SmoothedSpeed >= 0.8 then
+		if tracks.CurrentLocomotion ~= "Run" then
+			if tracks.Idle and tracks.Idle.IsPlaying then
+				pcall(function()
+					tracks.Idle:Stop(0.18)
+				end)
+			end
+			if tracks.Run then
+				pcall(function()
+					tracks.Run:Play(0.18)
+				end)
+			end
+			tracks.CurrentLocomotion = "Run"
+		end
+		if tracks.Run and tracks.Run.IsPlaying then
+			pcall(function()
+				tracks.Run:AdjustSpeed(math.clamp(entry.SmoothedSpeed / 16, 0.8, 1.65))
+			end)
+		end
+	else
+		if tracks.CurrentLocomotion ~= "Idle" then
+			if tracks.Run and tracks.Run.IsPlaying then
+				pcall(function()
+					tracks.Run:Stop(0.20)
+				end)
+			end
+			if tracks.Idle then
+				pcall(function()
+					tracks.Idle:Play(0.20)
+				end)
+			end
+			tracks.CurrentLocomotion = "Idle"
+		end
+	end
+end
+
+type R15PoseTransforms = {
+	Root: CFrame,
+	Waist: CFrame,
+	Neck: CFrame,
+	LeftShoulder: CFrame,
+	RightShoulder: CFrame,
+	LeftElbow: CFrame,
+	RightElbow: CFrame,
+	LeftHip: CFrame,
+	RightHip: CFrame,
+	LeftKnee: CFrame,
+	RightKnee: CFrame,
+}
+
+local IDENTITY_R15_POSE: R15PoseTransforms = {
+	Root = CFrame.identity,
+	Waist = CFrame.identity,
+	Neck = CFrame.identity,
+	LeftShoulder = CFrame.identity,
+	RightShoulder = CFrame.identity,
+	LeftElbow = CFrame.identity,
+	RightElbow = CFrame.identity,
+	LeftHip = CFrame.identity,
+	RightHip = CFrame.identity,
+	LeftKnee = CFrame.identity,
+	RightKnee = CFrame.identity,
+}
+
+local function applyR15PoseTransforms(joints: R15JointMap, pose: R15PoseTransforms, baseAlpha: number, slashAlpha: number?)
+	local rightAlpha = slashAlpha or baseAlpha
+	if joints.Waist then
+		applyJointTransform(joints.Root, pose.Root, baseAlpha)
+		applyJointTransform(joints.Waist, pose.Waist, rightAlpha)
+	else
+		applyJointTransform(joints.Root, pose.Root * pose.Waist, rightAlpha)
+	end
+	applyJointTransform(joints.Neck, pose.Neck, baseAlpha)
+	applyJointTransform(joints.LeftShoulder, pose.LeftShoulder, baseAlpha)
+	applyJointTransform(joints.RightShoulder, pose.RightShoulder, rightAlpha)
+	applyJointTransform(joints.LeftElbow, pose.LeftElbow, baseAlpha)
+	applyJointTransform(joints.RightElbow, pose.RightElbow, rightAlpha)
+	applyJointTransform(joints.LeftHip, pose.LeftHip, baseAlpha)
+	applyJointTransform(joints.RightHip, pose.RightHip, baseAlpha)
+	applyJointTransform(joints.LeftKnee, pose.LeftKnee, baseAlpha)
+	applyJointTransform(joints.RightKnee, pose.RightKnee, baseAlpha)
+end
+
+local function computeAttackSlashOffsets(atkElapsed: number): (CFrame, CFrame, number)
+	local t = math.clamp(atkElapsed / ATTACK_ANIM_DURATION, 0, 1)
+	local rPitch: number
+	local rYaw: number
+	local rRoll: number
+	local elbowBend: number
+	local waistTurn: number
+	if t < 0.28 then
+		local w = t / 0.28
+		rPitch = math.rad(135 * w)
+		rYaw = math.rad(-18 * w)
+		rRoll = math.rad(20 * w)
+		elbowBend = math.rad(14 + 28 * w)
+		waistTurn = math.rad(-18 * w)
+	else
+		local s = math.clamp((t - 0.28) / 0.72, 0, 1)
+		local slashEased = 1 - (1 - s) * (1 - s)
+		rPitch = math.rad(135 - 120 * slashEased)
+		rYaw = math.rad(-18 + 44 * slashEased)
+		rRoll = math.rad(20 - 28 * slashEased)
+		elbowBend = math.rad(42 - 30 * slashEased)
+		waistTurn = math.rad(-18 + 40 * slashEased)
+	end
+	return CFrame.Angles(rPitch, rYaw, rRoll), CFrame.Angles(elbowBend, 0, 0), waistTurn
+end
+
+local function computeR15LocomotionPose(
+	speed: number,
+	elapsed: number,
+	phaseOffset: number,
+	rigScale: number,
+	isEnemy: boolean
+): R15PoseTransforms
+	local moveThreshold = if isEnemy then 0.6 else 0.8
+	if speed >= moveThreshold then
+		local freq = if isEnemy
+			then math.clamp(7.5 + speed * 0.25, 8.0, 13.5)
+			else math.clamp(8.5 + speed * 0.30, 9.5, 16.0)
+		local phase = elapsed * freq + phaseOffset
+		local sinP = math.sin(phase)
+		local cosP = math.cos(phase)
+		local amp = if isEnemy
+			then math.clamp(speed / 12, 0.45, 1.0)
+			else math.clamp(speed / 14, 0.50, 1.15)
+		local armSwing = sinP * math.rad((if isEnemy then 42 else 54) * amp)
+		local legSwing = sinP * math.rad((if isEnemy then 38 else 48) * amp)
+		local kneeScale = if isEnemy then 34 else 42
+		local elbowBase = if isEnemy then 22 else 26
+		local elbowFlex = if isEnemy then 22 else 28
+		local splay = if isEnemy then 8 else 6
+
+		return {
+			Root = CFrame.new(0, math.abs(cosP) * (if isEnemy then 0.10 else 0.14) * rigScale * amp, 0)
+				* CFrame.Angles(-math.rad((if isEnemy then 6 else 8) * amp), 0, 0),
+			Waist = CFrame.Angles(-math.rad(5 * amp), -sinP * math.rad((if isEnemy then 7 else 8) * amp), 0),
+			Neck = CFrame.Angles(math.rad((if isEnemy then 7 else 9) * amp), sinP * math.rad((if isEnemy then 4 else 5) * amp), 0),
+			LeftShoulder = CFrame.Angles(-armSwing, 0, -math.rad(splay)),
+			RightShoulder = CFrame.Angles(armSwing, 0, math.rad(splay)),
+			LeftElbow = CFrame.Angles(math.rad(elbowBase) + math.max(0, -sinP) * math.rad(elbowFlex * amp), 0, 0),
+			RightElbow = CFrame.Angles(math.rad(elbowBase) + math.max(0, sinP) * math.rad(elbowFlex * amp), 0, 0),
+			LeftHip = CFrame.Angles(legSwing, 0, 0),
+			RightHip = CFrame.Angles(-legSwing, 0, 0),
+			LeftKnee = CFrame.Angles(-math.max(0, -sinP) * math.rad(kneeScale * amp), 0, 0),
+			RightKnee = CFrame.Angles(-math.max(0, sinP) * math.rad(kneeScale * amp), 0, 0),
+		}
+	end
+
+	local breathRate = if isEnemy then 2.4 else 2.6
+	local swayRate = if isEnemy then 1.2 else 1.3
+	local breath = math.sin(elapsed * breathRate + phaseOffset)
+	local sway = math.cos(elapsed * swayRate + phaseOffset)
+	local rootLift = if isEnemy then math.max(0, breath) * 0.04 else breath * 0.045
+	local waistLift = if isEnemy then math.max(0, breath) * 0.03 else breath * 0.04
+	local shoulderPitch = if isEnemy then math.rad(6) else 0
+	local shoulderAmp = if isEnemy then 4.5 else 6.0
+	local shoulderSplay = if isEnemy then 8.0 else 6.0
+	local elbowIdle = if isEnemy then 18 else 14
+
+	return {
+		Root = CFrame.new(0, rootLift * rigScale, 0),
+		Waist = CFrame.new(0, waistLift * rigScale, 0)
+			* CFrame.Angles(-math.rad(if isEnemy then 3.0 else 2.0) + breath * math.rad(2.6), sway * math.rad(2.4), 0),
+		Neck = CFrame.Angles(-breath * math.rad(2.0), -sway * math.rad(if isEnemy then 2.5 else 2.0), 0),
+		LeftShoulder = CFrame.Angles(shoulderPitch + breath * math.rad(shoulderAmp), 0, -math.rad(shoulderSplay + breath * 1.6)),
+		RightShoulder = CFrame.Angles(shoulderPitch - breath * math.rad(shoulderAmp), 0, math.rad(shoulderSplay + breath * 1.6)),
+		LeftElbow = CFrame.Angles(math.rad(elbowIdle + breath * 2.8), 0, 0),
+		RightElbow = CFrame.Angles(math.rad(elbowIdle - breath * 2.8), 0, 0),
+		LeftHip = CFrame.Angles(0, 0, -math.rad(if isEnemy then 2.5 else 2.0)),
+		RightHip = CFrame.Angles(0, 0, math.rad(if isEnemy then 2.5 else 2.0)),
+		LeftKnee = CFrame.Angles(-math.rad(if isEnemy then 4.0 else 3.0), 0, 0),
+		RightKnee = CFrame.Angles(-math.rad(if isEnemy then 4.0 else 3.0), 0, 0),
+	}
+end
+
+-- PreAnimation Motor6D.Transform driver (serves as Attack Slash enhancer & zero-delay fallback while Animator clips stream)
+local function stepUnitPreAnimation(entry: UnitVisualEntry, dt: number, elapsed: number, nowClock: number)
 	local joints = entry.Joints
 	if not joints then
-		local root = entry.Model.PrimaryPart
-		joints = extractR15Joints(entry.Model)
-		if not joints and root then
-			joints = setupR6BlockyJoints(entry.Model, root)
+		return
+	end
+
+	local tracks = entry.AnimTracks
+	local hasLoadedLocomotionClip = tracks ~= nil
+		and ((tracks.Idle ~= nil and tracks.Idle.Length > 0) or (tracks.Run ~= nil and tracks.Run.Length > 0))
+	local hasLoadedAttackClip = tracks ~= nil and tracks.Attack ~= nil and tracks.Attack.Length > 0
+
+	local atkElapsed = nowClock - entry.AttackStartClock
+	local isAttacking = (not entry.IsKnockedOut) and atkElapsed >= 0 and atkElapsed <= ATTACK_ANIM_DURATION
+
+	-- When native R15 Animator clips are active, let Animator drive locomotion & WrapLayer deformation natively
+	if hasLoadedLocomotionClip then
+		if isAttacking and not hasLoadedAttackClip then
+			local rShoulderCF, rElbowCF, waistTurn = computeAttackSlashOffsets(atkElapsed)
+			applyJointTransform(joints.RightShoulder, rShoulderCF, 1)
+			applyJointTransform(joints.RightElbow, rElbowCF, 1)
+			local waistTarget = if joints.Waist
+				then joints.Waist.Motor.Transform * CFrame.Angles(-math.rad(8), waistTurn, 0)
+				else CFrame.identity
+			applyJointTransform(joints.Waist, waistTarget, 1)
 		end
-		entry.Joints = joints
-		if not joints then
-			return
-		end
+		return
 	end
 
 	local animAlpha = math.clamp(dt * 18, 0, 1)
 	if entry.IsKnockedOut then
-		applyJointC0(joints.Root, CFrame.identity, animAlpha)
-		applyJointC0(joints.Waist, CFrame.identity, animAlpha)
-		applyJointC0(joints.Neck, CFrame.identity, animAlpha)
-		applyJointC0(joints.LeftShoulder, CFrame.identity, animAlpha)
-		applyJointC0(joints.RightShoulder, CFrame.identity, animAlpha)
-		applyJointC0(joints.LeftElbow, CFrame.identity, animAlpha)
-		applyJointC0(joints.RightElbow, CFrame.identity, animAlpha)
-		applyJointC0(joints.LeftHip, CFrame.identity, animAlpha)
-		applyJointC0(joints.RightHip, CFrame.identity, animAlpha)
-		applyJointC0(joints.LeftKnee, CFrame.identity, animAlpha)
-		applyJointC0(joints.RightKnee, CFrame.identity, animAlpha)
+		applyR15PoseTransforms(joints, IDENTITY_R15_POSE, animAlpha, nil)
 		return
 	end
 
-	local atkElapsed = nowClock - entry.AttackStartClock
-	local isAttacking = atkElapsed >= 0 and atkElapsed <= ATTACK_ANIM_DURATION
-	local isRunning = entry.SmoothedSpeed >= 0.8
-	local hasWaist = (joints.Waist ~= nil)
-
-	local rootCF = CFrame.identity
-	local waistCF = CFrame.identity
-	local neckCF = CFrame.identity
-	local lShoulderCF = CFrame.identity
-	local rShoulderCF = CFrame.identity
-	local lElbowCF = CFrame.identity
-	local rElbowCF = CFrame.identity
-	local lHipCF = CFrame.identity
-	local rHipCF = CFrame.identity
-	local lKneeCF = CFrame.identity
-	local rKneeCF = CFrame.identity
-
-	if isRunning then
-		local freq = math.clamp(8.5 + entry.SmoothedSpeed * 0.30, 9.5, 16.0)
-		local phase = elapsed * freq + entry.PhaseOffset
-		local sinP = math.sin(phase)
-		local cosP = math.cos(phase)
-		local amp = math.clamp(entry.SmoothedSpeed / 14, 0.50, 1.15)
-		local armSwing = sinP * math.rad(54 * amp)
-		local legSwing = sinP * math.rad(48 * amp)
-
-		-- Forward lean + stride bounce
-		rootCF = CFrame.new(0, math.abs(cosP) * 0.14 * amp, 0) * CFrame.Angles(-math.rad(8 * amp), 0, 0)
-		waistCF = CFrame.Angles(-math.rad(5 * amp), -sinP * math.rad(8 * amp), 0)
-		neckCF = CFrame.Angles(math.rad(9 * amp), sinP * math.rad(5 * amp), 0)
-
-		-- Alternating opposite-phase arm & leg swing
-		lShoulderCF = CFrame.Angles(-armSwing, 0, -math.rad(6))
-		rShoulderCF = CFrame.Angles(armSwing, 0, math.rad(6))
-		lElbowCF = CFrame.Angles(math.rad(26) + math.max(0, -sinP) * math.rad(28 * amp), 0, 0)
-		rElbowCF = CFrame.Angles(math.rad(26) + math.max(0, sinP) * math.rad(28 * amp), 0, 0)
-		lHipCF = CFrame.Angles(legSwing, 0, 0)
-		rHipCF = CFrame.Angles(-legSwing, 0, 0)
-		lKneeCF = CFrame.Angles(-math.max(0, -sinP) * math.rad(42 * amp), 0, 0)
-		rKneeCF = CFrame.Angles(-math.max(0, sinP) * math.rad(42 * amp), 0, 0)
-	else
-		-- Idle (SmoothedSpeed < 0.8): rhythmic breathing bob + gentle arm sway
-		local breath = math.sin(elapsed * 2.6 + entry.PhaseOffset)
-		local sway = math.cos(elapsed * 1.3 + entry.PhaseOffset)
-
-		rootCF = CFrame.new(0, breath * 0.045, 0)
-		waistCF = CFrame.new(0, breath * 0.04, 0)
-			* CFrame.Angles(-math.rad(2.0) + breath * math.rad(2.8), sway * math.rad(2.5), 0)
-		neckCF = CFrame.Angles(-breath * math.rad(2.0), -sway * math.rad(2.0), 0)
-		lShoulderCF = CFrame.Angles(breath * math.rad(6.0), 0, -math.rad(6.0 + breath * 1.8))
-		rShoulderCF = CFrame.Angles(-breath * math.rad(6.0), 0, math.rad(6.0 + breath * 1.8))
-		lElbowCF = CFrame.Angles(math.rad(14 + breath * 3.0), 0, 0)
-		rElbowCF = CFrame.Angles(math.rad(14 - breath * 3.0), 0, 0)
-		lHipCF = CFrame.Angles(0, 0, -math.rad(2.0))
-		rHipCF = CFrame.Angles(0, 0, math.rad(2.0))
-		lKneeCF = CFrame.Angles(-math.rad(3.0), 0, 0)
-		rKneeCF = CFrame.Angles(-math.rad(3.0), 0, 0)
-	end
+	local pose = computeR15LocomotionPose(entry.SmoothedSpeed, elapsed, entry.PhaseOffset, UNIT_WORLD_SCALE, false)
 
 	if isAttacking then
-		-- 0.25s decisive forward slash on RightShoulder (+ RightElbow on R15)
-		local t = math.clamp(atkElapsed / ATTACK_ANIM_DURATION, 0, 1)
-		local rPitch: number
-		local rYaw: number
-		local rRoll: number
-		local elbowBend: number
-		local waistTurn: number
-		if t < 0.28 then
-			local w = t / 0.28
-			rPitch = math.rad(135 * w)
-			rYaw = math.rad(-18 * w)
-			rRoll = math.rad(20 * w)
-			elbowBend = math.rad(14 + 28 * w)
-			waistTurn = math.rad(-18 * w)
-		else
-			local s = math.clamp((t - 0.28) / 0.72, 0, 1)
-			local slashEased = 1 - (1 - s) * (1 - s)
-			rPitch = math.rad(135 - 120 * slashEased)
-			rYaw = math.rad(-18 + 44 * slashEased)
-			rRoll = math.rad(20 - 28 * slashEased)
-			elbowBend = math.rad(42 - 30 * slashEased)
-			waistTurn = math.rad(-18 + 40 * slashEased)
-		end
-
+		local rShoulderCF, rElbowCF, waistTurn = computeAttackSlashOffsets(atkElapsed)
 		local slashAlpha = math.clamp(dt * 38, 0, 1)
-		rShoulderCF = CFrame.Angles(rPitch, rYaw, rRoll)
-		rElbowCF = CFrame.Angles(elbowBend, 0, 0)
-		waistCF = waistCF * CFrame.Angles(-math.rad(10), waistTurn, 0)
-
-		if hasWaist then
-			applyJointC0(joints.Root, rootCF, animAlpha)
-			applyJointC0(joints.Waist, waistCF, slashAlpha)
-		else
-			applyJointC0(joints.Root, rootCF * waistCF, slashAlpha)
-		end
-		applyJointC0(joints.Neck, neckCF, animAlpha)
-		applyJointC0(joints.LeftShoulder, lShoulderCF, animAlpha)
-		applyJointC0(joints.RightShoulder, rShoulderCF, slashAlpha)
-		applyJointC0(joints.LeftElbow, lElbowCF, animAlpha)
-		applyJointC0(joints.RightElbow, rElbowCF, slashAlpha)
-		applyJointC0(joints.LeftHip, lHipCF, animAlpha)
-		applyJointC0(joints.RightHip, rHipCF, animAlpha)
-		applyJointC0(joints.LeftKnee, lKneeCF, animAlpha)
-		applyJointC0(joints.RightKnee, rKneeCF, animAlpha)
+		pose.RightShoulder = rShoulderCF
+		pose.RightElbow = rElbowCF
+		pose.Waist = pose.Waist * CFrame.Angles(-math.rad(10), waistTurn, 0)
+		applyR15PoseTransforms(joints, pose, animAlpha, slashAlpha)
 		return
 	end
 
-	if hasWaist then
-		applyJointC0(joints.Root, rootCF, animAlpha)
-		applyJointC0(joints.Waist, waistCF, animAlpha)
-	else
-		applyJointC0(joints.Root, rootCF * waistCF, animAlpha)
+	applyR15PoseTransforms(joints, pose, animAlpha, nil)
+end
+
+local function stepEnemyPreAnimation(entry: EnemyVisualEntry, dt: number, elapsed: number)
+	local joints = entry.Joints
+	if not joints then
+		return
 	end
-	applyJointC0(joints.Neck, neckCF, animAlpha)
-	applyJointC0(joints.LeftShoulder, lShoulderCF, animAlpha)
-	applyJointC0(joints.RightShoulder, rShoulderCF, animAlpha)
-	applyJointC0(joints.LeftElbow, lElbowCF, animAlpha)
-	applyJointC0(joints.RightElbow, rElbowCF, animAlpha)
-	applyJointC0(joints.LeftHip, lHipCF, animAlpha)
-	applyJointC0(joints.RightHip, rHipCF, animAlpha)
-	applyJointC0(joints.LeftKnee, lKneeCF, animAlpha)
-	applyJointC0(joints.RightKnee, rKneeCF, animAlpha)
+
+	local animAlpha = math.clamp(dt * 14, 0, 1)
+	local rigScale = if entry.IsBoss then BOSS_WORLD_SCALE else ENEMY_WORLD_SCALE
+	local pose = computeR15LocomotionPose(entry.SmoothedSpeed, elapsed, entry.PhaseOffset, rigScale, true)
+	applyR15PoseTransforms(joints, pose, animAlpha, nil)
 end
 
 function WorldAndVFXController.Init(controllers: any)
@@ -2213,6 +2772,17 @@ function WorldAndVFXController.Start()
 
 	local elapsed = 0
 	local ringCheckAccum = 0
+
+	RunService.PreAnimation:Connect(function(dtSim: number)
+		local nowClock = os.clock()
+		for _, entry in pairs(unitVisuals) do
+			stepUnitPreAnimation(entry, dtSim, elapsed, nowClock)
+		end
+		for _, entry in pairs(enemyVisuals) do
+			stepEnemyPreAnimation(entry, dtSim, elapsed)
+		end
+	end)
+
 	RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt
 		ringCheckAccum += dt
@@ -2247,7 +2817,7 @@ function WorldAndVFXController.Start()
 			end
 		end
 
-		-- 60 FPS Kinematic CFrame Unit interpolation + Unified R15/R6 Motor6D animations
+		-- Option A: Move ONLY PrimaryPart.CFrame (never Model:PivotTo per frame) + native R15 Animator state switching
 		for _, entry in pairs(unitVisuals) do
 			if entry.IsLocal and not entry.IsKnockedOut and isLocalCommanderAlive and root then
 				local slotIdx = localSlotByGUID[entry.GUID] or 1
@@ -2261,8 +2831,8 @@ function WorldAndVFXController.Start()
 				if atkTarget and (nowClock - entry.AttackStartClock) <= 0.6 then
 					local toAtk = atkTarget - formPos
 					local flatAtk = Vector3.new(toAtk.X, 0, toAtk.Z)
-					if flatAtk.Magnitude > 3.5 and flatAtk.Magnitude <= 30 then
-						formPos = formPos + flatAtk.Unit * math.min(2.6, flatAtk.Magnitude - 3.0)
+					if flatAtk.Magnitude > 1.8 and flatAtk.Magnitude <= 30 then
+						formPos = formPos + flatAtk.Unit * math.min(2.6, flatAtk.Magnitude - 1.5)
 					end
 				end
 				entry.TargetPos = formPos
@@ -2306,24 +2876,61 @@ function WorldAndVFXController.Start()
 				end
 			end
 
-			local bobY = if entry.IsKnockedOut then -0.8 else 0
+			local bobY = 0
 			local rotCF = CFrame.Angles(0, entry.FacingYaw, 0)
 			if entry.IsKnockedOut then
+				bobY = -entry.SoleOffsetY * 0.65
 				rotCF = rotCF * CFrame.Angles(math.rad(85), 0, 0)
 				local remain = math.max(0, entry.ReviveAtClock - serverNow)
-				entry.StatusLabel.TextColor3 = Color3.fromRGB(255, 130, 130)
-				entry.StatusLabel.Text = string.format("Hồi sinh: %.1fs", remain)
+				entry.StatusLabel.TextColor3 = Color3.fromRGB(255, 138, 138)
+				entry.StatusLabel.Text = string.format("↻ %.1fs", remain)
 			end
 
-			entry.Model:PivotTo(CFrame.new(entry.CurrentPos + Vector3.new(0, bobY, 0)) * rotCF)
-			stepUnitRigAnimation(entry, dt, elapsed, nowClock)
+			local floorY = resolveCachedFloorY(entry, entry.CurrentPos, nowClock)
+			local targetRootCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY + bobY, entry.CurrentPos.Z) * rotCF
+			local unitRoot = entry.RootPart or entry.Model.PrimaryPart
+			if unitRoot then
+				unitRoot.CFrame = targetRootCF
+			else
+				entry.Model:PivotTo(targetRootCF)
+			end
+
+			updateUnitAnimatorLocomotion(entry)
 		end
 
-		-- Smooth Enemy/Boss interpolation
+		-- Smooth Enemy/Boss interpolation + floor alignment + subtle facing yaw + speed tracking for R15 stride
 		for _, entry in pairs(enemyVisuals) do
-			entry.CurrentPos = entry.CurrentPos:Lerp(entry.TargetPos, enemyLerpAlpha)
-			local bobY = math.sin(elapsed * 3.2 + entry.CurrentPos.Z) * 0.15
-			entry.Model:PivotTo(CFrame.new(entry.CurrentPos + Vector3.new(0, bobY, 0)))
+			local prevPos = entry.CurrentPos
+			if (entry.CurrentPos - entry.TargetPos).Magnitude > 60 then
+				entry.CurrentPos = entry.TargetPos
+				prevPos = entry.TargetPos
+			else
+				entry.CurrentPos = entry.CurrentPos:Lerp(entry.TargetPos, enemyLerpAlpha)
+			end
+
+			local stepDelta = entry.CurrentPos - prevPos
+			local rawHorizSpeed = Vector3.new(stepDelta.X, 0, stepDelta.Z).Magnitude / math.max(dt, 1 / 240)
+			if rawHorizSpeed > 120 then
+				rawHorizSpeed = 0
+			end
+			entry.SmoothedSpeed += (rawHorizSpeed - entry.SmoothedSpeed) * math.clamp(dt * 12, 0, 1)
+
+			if (stepDelta.X * stepDelta.X + stepDelta.Z * stepDelta.Z) > 0.0004 then
+				local desiredYaw = math.atan2(-stepDelta.X, -stepDelta.Z)
+				local yawDiff = math.atan2(math.sin(desiredYaw - entry.FacingYaw), math.cos(desiredYaw - entry.FacingYaw))
+				entry.FacingYaw += yawDiff * math.clamp(dt * 12, 0, 1)
+			end
+
+			local floorY = resolveCachedFloorY(entry, entry.CurrentPos, nowClock)
+			local bobY = if entry.Joints then 0 else math.sin(elapsed * 3.2 + entry.CurrentPos.Z) * 0.035
+			local enemyCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY + bobY, entry.CurrentPos.Z)
+				* CFrame.Angles(0, entry.FacingYaw, 0)
+			local enemyRoot = entry.RootPart or entry.Model.PrimaryPart
+			if enemyRoot then
+				enemyRoot.CFrame = enemyCF
+			else
+				entry.Model:PivotTo(enemyCF)
+			end
 		end
 
 		-- Zone BGM, Tutorial beam & 0.2s Station Ring proximity check

@@ -24,6 +24,7 @@ type StationType =
 	| "Forge"
 	| "Mine"
 	| "Trial"
+	| "TrialShop"
 	| "Raid"
 	| "Leaderboards"
 
@@ -34,7 +35,8 @@ local STATION_TABS: { { Id: StationType, Title: string } } = {
 	{ Id = "Craft", Title = "CRAFT TABLE" },
 	{ Id = "Forge", Title = "BLACKSMITH FORGE +10" },
 	{ Id = "Mine", Title = "MINING STATION" },
-	{ Id = "Trial", Title = "TRIAL TOWER (25M)" },
+	{ Id = "Trial", Title = "TRIAL TOWER" },
+	{ Id = "TrialShop", Title = "TRIAL SHARD SHOP" },
 	{ Id = "Raid", Title = "RAID LOBBY (10M)" },
 	{ Id = "Leaderboards", Title = "GLOBAL LEADERBOARDS" },
 }
@@ -146,7 +148,8 @@ local function makeLabel(
 	color: Color3?,
 	alignX: Enum.TextXAlignment?,
 	font: Enum.Font?,
-	strokeThick: number?
+	strokeThick: number?,
+	zIndex: number?
 ): TextLabel
 	local lbl = Instance.new("TextLabel")
 	lbl.Size = size
@@ -158,7 +161,7 @@ local function makeLabel(
 	lbl.TextColor3 = color or UITheme.Colors.TextWhite
 	lbl.TextXAlignment = alignX or Enum.TextXAlignment.Left
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl.ZIndex = 56
+	lbl.ZIndex = zIndex or 56
 	lbl.Parent = parent
 	UIComponents.ApplyTextStroke(lbl, strokeThick or UITheme.Stroke.SmallThickness)
 	return lbl
@@ -184,6 +187,156 @@ local function makeCardFrame(parent: Instance, name: string, size: UDim2, pos: U
 	s.Parent = f
 
 	return f
+end
+
+local function styleRpgSubPanel(panel: Frame, accentColor: Color3?, cornerRadiusPx: number?)
+	panel.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+	panel.BorderSizePixel = 0
+
+	local pCorner = Instance.new("UICorner")
+	pCorner.CornerRadius = UDim.new(0, cornerRadiusPx or 12)
+	pCorner.Parent = panel
+
+	local pGrad = Instance.new("UIGradient")
+	pGrad.Rotation = 90
+	pGrad.Color = ColorSequence.new(Color3.fromRGB(22, 30, 46), Color3.fromRGB(13, 18, 29))
+	pGrad.Parent = panel
+
+	local pStroke = Instance.new("UIStroke")
+	pStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	pStroke.Color = accentColor or Color3.fromRGB(186, 138, 62)
+	pStroke.Thickness = 1.8
+	pStroke.Transparency = 0.16
+	pStroke.Parent = panel
+
+	local topHighlight = Instance.new("Frame")
+	topHighlight.Name = "TopInnerHighlight"
+	topHighlight.Position = UDim2.fromOffset(10, 1)
+	topHighlight.Size = UDim2.new(1, -20, 0, 1)
+	topHighlight.BackgroundColor3 = Color3.fromRGB(253, 224, 71)
+	topHighlight.BackgroundTransparency = 0.72
+	topHighlight.BorderSizePixel = 0
+	topHighlight.ZIndex = panel.ZIndex + 1
+	topHighlight.Parent = panel
+end
+
+local function createRpgBevelButton(cfg: {
+	Parent: Instance,
+	Name: string,
+	Text: string,
+	Preset: UITheme.ButtonPresetName,
+	LayoutOrder: number?,
+	Size: UDim2,
+	Position: UDim2?,
+	TextSize: number,
+	EmblemIcon: string?,
+	ZIndex: number?,
+	OnActivated: () -> (),
+}): UIComponents.GlossyButtonHandle
+	local baseZ = cfg.ZIndex or 56
+	local handle = UIComponents.CreateGlossyButton({
+		Parent = cfg.Parent,
+		Name = cfg.Name,
+		Text = cfg.Text,
+		Preset = cfg.Preset,
+		LayoutOrder = cfg.LayoutOrder,
+		Size = cfg.Size,
+		Position = cfg.Position,
+		TextSize = cfg.TextSize,
+		CornerRadius = UDim.new(0, 10),
+		ZIndex = baseZ,
+		OnActivated = cfg.OnActivated,
+	})
+
+	handle.OuterStroke.Thickness = 2.2
+
+	local glossBand = handle.Button:FindFirstChild("GlossHighlight")
+	if glossBand and glossBand:IsA("Frame") then
+		glossBand.Position = UDim2.new(0.5, 0, 0, 2)
+		glossBand.Size = UDim2.new(1, -6, 0.36, 0)
+		glossBand.BackgroundTransparency = 0.76
+	end
+
+	local bottomBevel = Instance.new("Frame")
+	bottomBevel.Name = "BottomBevel"
+	bottomBevel.AnchorPoint = Vector2.new(0.5, 1)
+	bottomBevel.Position = UDim2.new(0.5, 0, 1, -1)
+	bottomBevel.Size = UDim2.new(1, -2, 0, 7)
+	bottomBevel.BackgroundColor3 = Color3.fromRGB(6, 10, 18)
+	bottomBevel.BackgroundTransparency = 0.44
+	bottomBevel.BorderSizePixel = 0
+	bottomBevel.ZIndex = baseZ + 1
+	bottomBevel.Parent = handle.Button
+
+	local bevelCorner = Instance.new("UICorner")
+	bevelCorner.CornerRadius = UDim.new(0, 8)
+	bevelCorner.Parent = bottomBevel
+
+	local innerRim = Instance.new("Frame")
+	innerRim.Name = "InnerRim"
+	innerRim.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerRim.Position = UDim2.fromScale(0.5, 0.5)
+	innerRim.Size = UDim2.new(1, -4, 1, -4)
+	innerRim.BackgroundTransparency = 1
+	innerRim.ZIndex = baseZ + 2
+	innerRim.Parent = handle.Button
+
+	local rimCorner = Instance.new("UICorner")
+	rimCorner.CornerRadius = UDim.new(0, 8)
+	rimCorner.Parent = innerRim
+
+	local rimStroke = Instance.new("UIStroke")
+	rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rimStroke.Color = Color3.fromRGB(255, 245, 210)
+	rimStroke.Thickness = 1.3
+	rimStroke.Transparency = 0.55
+	rimStroke.Parent = innerRim
+
+	if cfg.EmblemIcon and cfg.EmblemIcon ~= "" then
+		local emblemBadge = Instance.new("Frame")
+		emblemBadge.Name = "EmblemBadge"
+		emblemBadge.AnchorPoint = Vector2.new(0, 0.5)
+		emblemBadge.Position = UDim2.new(0, 12, 0.5, -1)
+		emblemBadge.Size = UDim2.fromOffset(28, 28)
+		emblemBadge.BackgroundColor3 = Color3.fromRGB(12, 16, 28)
+		emblemBadge.BackgroundTransparency = 0.35
+		emblemBadge.BorderSizePixel = 0
+		emblemBadge.ZIndex = baseZ + 3
+		emblemBadge.Parent = handle.Button
+
+		local emblemCorner = Instance.new("UICorner")
+		emblemCorner.CornerRadius = UITheme.Corners.Pill
+		emblemCorner.Parent = emblemBadge
+
+		local emblemStroke = Instance.new("UIStroke")
+		emblemStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		emblemStroke.Color = Color3.fromRGB(255, 240, 200)
+		emblemStroke.Thickness = 1.2
+		emblemStroke.Transparency = 0.5
+		emblemStroke.Parent = emblemBadge
+
+		local emblemIcon = Instance.new("Frame")
+		emblemIcon.Name = "EmblemIcon"
+		emblemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		emblemIcon.Position = UDim2.fromScale(0.5, 0.5)
+		emblemIcon.Size = UDim2.fromOffset(20, 20)
+		emblemIcon.BackgroundTransparency = 1
+		emblemIcon.ZIndex = baseZ + 4
+		emblemIcon.Parent = emblemBadge
+		PortraitAndIconRenderer.Attach3DIcon(emblemIcon, cfg.EmblemIcon)
+
+		handle.Label.Position = UDim2.fromOffset(44, -1)
+		handle.Label.Size = UDim2.new(1, -54, 1, -4)
+	else
+		handle.Label.Position = UDim2.fromOffset(6, -1)
+		handle.Label.Size = UDim2.new(1, -12, 1, -4)
+	end
+
+	handle.Label.Font = UITheme.Fonts.Primary
+	handle.Label.ZIndex = baseZ + 4
+	UIComponents.ApplyTextStroke(handle.Label, 2.2)
+
+	return handle
 end
 
 local function getGearIconType(slot: string): string
@@ -262,7 +415,7 @@ local function safeInvoke(fnName: string, ...: any): (boolean, any)
 		return fn:InvokeServer(table.unpack(args))
 	end)
 	if not ok then
-		UIComponents.ShowToast("Loi ket noi: " .. tostring(res), "Error")
+		UIComponents.ShowToast("Connection error: " .. tostring(res), "Error")
 		return false, nil
 	end
 	return true, res
@@ -442,12 +595,12 @@ local function executeEggRoll(worldId: Types.WorldId, count: number)
 		return
 	end
 	if not res.Success then
-		UIComponents.ShowToast(res.Message or "Khong the mo trung", "Error")
+		UIComponents.ShowToast(res.Message or "Unable to hatch egg.", "Error")
 		return
 	end
 	if res.Results and #res.Results > 0 then
 		local first = res.Results[1]
-		UIComponents.ShowToast(string.format("Mo trung x%d thanh cong! (%s)", #res.Results, first.UnitName), "Success")
+		UIComponents.ShowToast(string.format("Hatched x%d! (%s)", #res.Results, first.UnitName), "Success")
 		for _, r in ipairs(res.Results) do
 			if r.Rarity == "Legendary" or r.Rarity == "Mythical" or r.Rarity == "Secret" or r.Potential == "S" then
 				WorldStationModalsUI.PlaySummonCutscene(r.UnitId, r.Rarity, r.Potential)
@@ -468,7 +621,7 @@ local function toggleEggAutoHatch(worldId: Types.WorldId, profile: Types.PlayerP
 		IsRemoteUI = isRemoteEggOpen(worldId),
 	})
 	if ok and res and res.Success then
-		UIComponents.ShowToast(if nextState then "Bat Auto Hatch!" else "Tat Auto Hatch!", "Info")
+		UIComponents.ShowToast(if nextState then "Auto Hatch: ON" else "Auto Hatch: OFF", "Info")
 		if nextState then
 			startAutoHatchLoop()
 		end
@@ -1470,10 +1623,11 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 
 	local worldLayout = Instance.new("UIListLayout")
 	worldLayout.FillDirection = Enum.FillDirection.Horizontal
+	worldLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	worldLayout.Padding = UDim.new(0, 6)
 	worldLayout.Parent = worldRow
 
-	for _, wId in ipairs(EGG_WORLDS) do
+	for idx, wId in ipairs(EGG_WORLDS) do
 		local eggCfg = GameConfig.Gacha.Eggs[wId]
 		local shortName = if wId == "DragonBall" then "DBZ" elseif wId == "OnePiece" then "OP" else "JJK"
 		local costText = if eggCfg then UIComponents.FormatCompact(eggCfg.GoldCost) else "?"
@@ -1481,6 +1635,7 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 		UIComponents.CreateGlossyButton({
 			Parent = worldRow,
 			Text = string.format("%s (%sG)", shortName, costText),
+			LayoutOrder = idx,
 			Size = UDim2.new(0.333, -4, 1, 0),
 			TextSize = 13,
 			Preset = if isSelected then "Orange" else "DarkTab",
@@ -1698,6 +1853,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	scroll.Parent = leftPanel
 
 	local listLayout = Instance.new("UIListLayout")
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.Padding = UDim.new(0, 6)
 	listLayout.Parent = scroll
 
@@ -1727,11 +1883,12 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 		end
 	end
 
-	for _, u in ipairs(unitsList) do
+	for idx, u in ipairs(unitsList) do
 		local def = GameConfig.Units[u.UnitId]
 		local rVis = UITheme.GetRarityVisual(def.Rarity)
 		local isSel = (selectedEvoUnitGUID == u.GUID)
 		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 54), UDim2.new(), if isSel then Color3.fromRGB(30, 58, 95) else UITheme.Colors.CardSurface, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
+		row.LayoutOrder = idx
 
 		local pFrame = Instance.new("Frame")
 		pFrame.Size = UDim2.fromOffset(42, 42)
@@ -1764,7 +1921,8 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	local evoDef = if selDef and selDef.EvolvesTo then GameConfig.Units[selDef.EvolvesTo] else nil
 
 	if not selUnit or not selDef or not evoDef then
-		makeLabel(rightPanel, "Chon Unit co the Tien Hoa ben trai (can Lv.50 + Tiem nang S)", UDim2.new(1, -24, 0, 40), UDim2.fromOffset(12, 160), 15, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
+		local emptyLbl = makeLabel(rightPanel, "Select an evolvable Hero on the left (requires Lv.50 + Potential S).", UDim2.new(1, -24, 0, 48), UDim2.fromOffset(12, 160), 15, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
+		emptyLbl.TextWrapped = true
 		return
 	end
 
@@ -1804,7 +1962,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	local okGold = goldHave >= goldNeed
 
 	makeLabel(reqBox, string.format("1. Level: %d / 50", selUnit.Level), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 8), 13, if okLv then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
-	makeLabel(reqBox, string.format("2. Potential: %s (Require S)", selUnit.Potential), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 32), 13, if okPot then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
+	makeLabel(reqBox, string.format("2. Potential: %s (Requires S)", selUnit.Potential), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 32), 13, if okPot then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 	makeLabel(reqBox, string.format("3. Material (%s): %d / %d", matId, matHave, matNeed), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 56), 13, if okMat then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 	makeLabel(reqBox, string.format("4. Gold: %s / %s", UIComponents.FormatCompact(goldHave), UIComponents.FormatCompact(goldNeed)), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 80), 13, if okGold then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
@@ -1820,7 +1978,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 			-- Pass string GUID directly!
 			local ok, res = safeInvoke(Remotes.FunctionNames.EvolveUnit, selUnit.GUID)
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Tien hoa!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Evolution complete!" else "Evolution failed."), if res.Success then "Success" else "Error")
 				if res.Success and res.NewUnitId then
 					WorldStationModalsUI.PlaySummonCutscene(res.NewUnitId, evoDef.Rarity, selUnit.Potential)
 				end
@@ -1838,7 +1996,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	local leftPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.48, -6, 1, 0), UDim2.fromOffset(0, 0))
 	local rightPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.52, -6, 1, 0), UDim2.new(0.48, 6, 0, 0))
 
-	makeLabel(leftPanel, "1. Chon Nguon (Source) & Dich (Target)", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
+	makeLabel(leftPanel, "1. Select Source & Target Heroes", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.new(1, -16, 1, -40)
@@ -1852,6 +2010,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	scroll.Parent = leftPanel
 
 	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 6)
 	layout.Parent = scroll
 
@@ -1867,13 +2026,14 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 		return a.Level > b.Level
 	end)
 
-	for _, u in ipairs(unlockedUnits) do
+	for idx, u in ipairs(unlockedUnits) do
 		local def = GameConfig.Units[u.UnitId]
 		if def then
 			local rVis = UITheme.GetRarityVisual(def.Rarity)
 			local isSrc = (selectedTransferSourceGUID == u.GUID)
 			local isTgt = (selectedTransferTargetGUID == u.GUID)
 			local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), UITheme.Colors.CardSurface, if isSrc then Color3.fromRGB(250, 204, 21) elseif isTgt then Color3.fromRGB(34, 211, 238) else rVis.Stroke)
+			row.LayoutOrder = idx
 
 			makeLabel(row, string.format("%s [%s]", def.Name, def.Rarity), UDim2.new(1, -155, 0, 20), UDim2.fromOffset(8, 4), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
 			makeLabel(row, string.format("Lv.%d | Potential: %s", u.Level, u.Potential), UDim2.new(1, -155, 0, 16), UDim2.fromOffset(8, 26), 11, UITheme.PotentialColors[u.Potential] or UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
@@ -1913,7 +2073,8 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	end
 
 	makeLabel(rightPanel, "POTENTIAL TRANSFER", UDim2.new(1, -20, 0, 28), UDim2.fromOffset(10, 12), 18, UITheme.Colors.TextGold, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 2.0)
-	makeLabel(rightPanel, "Chuyen Tiem Nang tu Source -> Target cung do hiem (Source se bi tieu huy).", UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, 42), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+	local descLbl = makeLabel(rightPanel, "Transfer Potential from Source to Target of the same rarity (Source will be consumed).", UDim2.new(1, -24, 0, 36), UDim2.fromOffset(12, 42), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+	descLbl.TextWrapped = true
 
 	local srcUnit = if profile and selectedTransferSourceGUID then profile.Units[selectedTransferSourceGUID] else nil
 	local tgtUnit = if profile and selectedTransferTargetGUID then profile.Units[selectedTransferTargetGUID] else nil
@@ -1935,7 +2096,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 		PortraitAndIconRenderer.AttachUnitBustPortrait(p, srcUnit.UnitId, false)
 		makeLabel(srcCard, string.format("%s (%s)", srcDef.Name, srcUnit.Potential), UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 114), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.6)
 	else
-		makeLabel(srcCard, "Chua chon", UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 70), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+		makeLabel(srcCard, "Not selected", UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 70), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
 	end
 
 	makeLabel(tgtCard, "TARGET (Receive)", UDim2.new(1, -10, 0, 18), UDim2.fromOffset(5, 6), 11, Color3.fromRGB(34, 211, 238), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.5)
@@ -1950,12 +2111,12 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 		PortraitAndIconRenderer.AttachUnitBustPortrait(p, tgtUnit.UnitId, false)
 		makeLabel(tgtCard, string.format("%s (%s)", tgtDef.Name, tgtUnit.Potential), UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 114), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.6)
 	else
-		makeLabel(tgtCard, "Chua chon", UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 70), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+		makeLabel(tgtCard, "Not selected", UDim2.new(1, -10, 0, 22), UDim2.fromOffset(5, 70), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
 	end
 
 	local sameRarity = (srcDef ~= nil and tgtDef ~= nil and srcDef.Rarity == tgtDef.Rarity)
 	local costCfg = if tgtDef then GameConfig.Gacha.PotentialTransferCosts[tgtDef.Rarity] else nil
-	local costText = if costCfg then string.format("Cost: %s Gold + %d %s", UIComponents.FormatCompact(costCfg.Gold), costCfg.MaterialCount, costCfg.MaterialId) else "Chon du 2 Unit cung do hiem"
+	local costText = if costCfg then string.format("Cost: %s Gold + %d %s", UIComponents.FormatCompact(costCfg.Gold), costCfg.MaterialCount, costCfg.MaterialId) else "Select 2 Heroes of the same rarity"
 	makeLabel(rightPanel, costText, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 268), 13, if sameRarity then UITheme.Colors.TextGold else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
 
 	UIComponents.CreateGlossyButton({
@@ -1967,7 +2128,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 		Preset = if sameRarity then "Purple" else "DisabledGrey",
 		OnActivated = function()
 			if not srcUnit or not tgtUnit then
-				UIComponents.ShowToast("Vui long chon du Source va Target", "Warning")
+				UIComponents.ShowToast("Please select both a Source and a Target Hero.", "Warning")
 				return
 			end
 			local ok, res = safeInvoke(Remotes.FunctionNames.TransferPotential, {
@@ -1975,7 +2136,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 				TargetGUID = tgtUnit.GUID,
 			})
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Chuyen tiem nang!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Potential transferred!" else "Transfer failed."), if res.Success then "Success" else "Error")
 				if res.Success then
 					selectedTransferSourceGUID = nil
 				end
@@ -1993,7 +2154,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	local leftPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.48, -6, 1, 0), UDim2.fromOffset(0, 0))
 	local rightPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.52, -6, 1, 0), UDim2.new(0.48, 6, 0, 0))
 
-	makeLabel(leftPanel, "Chon 4 Mythical chua khoa:", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
+	makeLabel(leftPanel, "Select 4 Unlocked Mythical Heroes:", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.new(1, -16, 1, -40)
@@ -2007,6 +2168,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	scroll.Parent = leftPanel
 
 	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 6)
 	layout.Parent = scroll
 
@@ -2030,13 +2192,14 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	end
 
 	if #mythicals == 0 then
-		makeLabel(scroll, "Khong co Unit Mythical nao chua khoa", UDim2.new(1, -10, 0, 30), UDim2.fromOffset(5, 20), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+		makeLabel(scroll, "No unlocked Mythical Heroes available.", UDim2.new(1, -10, 0, 30), UDim2.fromOffset(5, 20), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
 	end
 
-	for _, u in ipairs(mythicals) do
+	for idx, u in ipairs(mythicals) do
 		local def = GameConfig.Units[u.UnitId]
 		local isPicked = selectedCraftFodders[u.GUID] == true
 		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), UITheme.Colors.CardSurface, if isPicked then Color3.fromRGB(74, 222, 128) else UITheme.RarityColors.Mythical.Stroke)
+		row.LayoutOrder = idx
 		makeLabel(row, def.Name, UDim2.new(1, -90, 0, 20), UDim2.fromOffset(8, 4), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
 		makeLabel(row, string.format("Lv.%d | Pot: %s", u.Level, u.Potential), UDim2.new(1, -90, 0, 16), UDim2.fromOffset(8, 26), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
@@ -2052,7 +2215,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 					selectedCraftFodders[u.GUID] = nil
 				else
 					if #selectedList >= 4 then
-						UIComponents.ShowToast("Da chon du 4 Mythical!", "Warning")
+						UIComponents.ShowToast("Already selected 4 Mythical Heroes!", "Warning")
 						return
 					end
 					selectedCraftFodders[u.GUID] = true
@@ -2071,13 +2234,15 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	worldRow.Parent = rightPanel
 	local wLayout = Instance.new("UIListLayout")
 	wLayout.FillDirection = Enum.FillDirection.Horizontal
+	wLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	wLayout.Padding = UDim.new(0, 6)
 	wLayout.Parent = worldRow
 
-	for _, wId in ipairs(EGG_WORLDS) do
+	for idx, wId in ipairs(EGG_WORLDS) do
 		UIComponents.CreateGlossyButton({
 			Parent = worldRow,
 			Text = wId,
+			LayoutOrder = idx,
 			Size = UDim2.new(0.333, -4, 1, 0),
 			TextSize = 12,
 			Preset = if selectedCraftWorld == wId then "Orange" else "DarkTab",
@@ -2125,7 +2290,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 		Preset = if #selectedList == 4 then "Gold" else "DisabledGrey",
 		OnActivated = function()
 			if #selectedList ~= 4 then
-				UIComponents.ShowToast("Can chon dung 4 Mythical chua khoa!", "Warning")
+				UIComponents.ShowToast("Please select exactly 4 unlocked Mythical Heroes!", "Warning")
 				return
 			end
 			local ok, res = safeInvoke(Remotes.FunctionNames.CraftMythicalUnit, {
@@ -2133,7 +2298,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 				FodderGUIDs = selectedList,
 			})
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Craft!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Crafted Mythical Hero!" else "Crafting failed."), if res.Success then "Success" else "Error")
 				if res.Success then
 					selectedCraftFodders = {}
 					if res.Unit then
@@ -2165,13 +2330,15 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	slotRow.Parent = leftPanel
 	local sLayout = Instance.new("UIListLayout")
 	sLayout.FillDirection = Enum.FillDirection.Horizontal
+	sLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	sLayout.Padding = UDim.new(0, 4)
 	sLayout.Parent = slotRow
 
-	local function addSlotBtn(label: string, slotVal: Types.EquipmentSlot?)
+	local function addSlotBtn(label: string, slotVal: Types.EquipmentSlot?, order: number)
 		UIComponents.CreateGlossyButton({
 			Parent = slotRow,
 			Text = label,
+			LayoutOrder = order,
 			Size = UDim2.new(0.2, -3, 1, 0),
 			TextSize = 11,
 			Preset = if selectedForgeSlot == slotVal then "Orange" else "DarkTab",
@@ -2181,9 +2348,9 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 			end,
 		})
 	end
-	addSlotBtn("Rand", nil)
-	for _, sl in ipairs(FORGE_SLOTS) do
-		addSlotBtn(string.sub(sl, 1, 4), sl)
+	addSlotBtn("Rand", nil, 1)
+	for idx, sl in ipairs(FORGE_SLOTS) do
+		addSlotBtn(string.sub(sl, 1, 4), sl, idx + 1)
 	end
 
 	makeLabel(leftPanel, "Cost: 15K Gold | 6 Copper, 4 Iron, 1 SaiyanCore", UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 70), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
@@ -2199,7 +2366,7 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 			-- Pass string slot or nil directly!
 			local ok, res = safeInvoke(Remotes.FunctionNames.ForgeEquipment, selectedForgeSlot)
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Forge!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Equipment forged!" else "Forging failed."), if res.Success then "Success" else "Error")
 				if res.Success and res.Equipment then
 					selectedEnhanceEquipGUID = res.Equipment.GUID
 				end
@@ -2220,6 +2387,7 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	eqScroll.ZIndex = 55
 	eqScroll.Parent = leftPanel
 	local eqLayout = Instance.new("UIListLayout")
+	eqLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	eqLayout.Padding = UDim.new(0, 6)
 	eqLayout.Parent = eqScroll
 
@@ -2240,10 +2408,11 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 		selectedEnhanceEquipGUID = if #equips > 0 then equips[1].GUID else nil
 	end
 
-	for _, eq in ipairs(equips) do
+	for idx, eq in ipairs(equips) do
 		local rVis = UITheme.GetRarityVisual(eq.Rarity)
 		local isSel = (selectedEnhanceEquipGUID == eq.GUID)
 		local row = makeCardFrame(eqScroll, eq.GUID, UDim2.new(1, -6, 0, 46), UDim2.new(), UITheme.Colors.CardSurface, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
+		row.LayoutOrder = idx
 
 		local ic = Instance.new("Frame")
 		ic.Size = UDim2.fromOffset(36, 36)
@@ -2273,7 +2442,8 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	-- Right: Enhance +0 -> +10 Anvil
 	local selEq = if profile and selectedEnhanceEquipGUID then profile.Equipments[selectedEnhanceEquipGUID] else nil
 	if not selEq then
-		makeLabel(rightPanel, "Chon trang bi ben trai hoac ren trang bi moi de cuong hoa +0 -> +10", UDim2.new(1, -24, 0, 40), UDim2.fromOffset(12, 160), 14, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
+		local emptyLbl = makeLabel(rightPanel, "Select gear on the left or forge new gear to enhance +0 -> +10.", UDim2.new(1, -24, 0, 48), UDim2.fromOffset(12, 160), 14, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
+		emptyLbl.TextWrapped = true
 		return
 	end
 
@@ -2386,7 +2556,7 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 				UseProtectionHammer = useProtectionHammer,
 			})
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Enhance!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Enhancement complete!" else "Enhancement failed."), if res.Success then "Success" else "Error")
 				if useProtectionHammer then
 					useProtectionHammer = false
 				end
@@ -2444,7 +2614,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 			end
 			local ok, res = safeInvoke(Remotes.FunctionNames.UpgradePickaxe)
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Upgrade Pickaxe!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Pickaxe upgraded!" else "Upgrade failed."), if res.Success then "Success" else "Error")
 			end
 		end,
 	})
@@ -2459,7 +2629,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 		OnActivated = function()
 			local ok, res = safeInvoke(Remotes.FunctionNames.TeleportWorld, "MiningZone")
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Teleported!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Teleported to Mining Zone!" else "Teleport failed."), if res.Success then "Success" else "Error")
 				if res.Success and modalShell then
 					modalShell.Close()
 				end
@@ -2493,7 +2663,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 					-- Pass integer zoneIndex directly!
 					local ok, res = safeInvoke(Remotes.FunctionNames.UnlockMineZone, zIdx)
 					if ok and res then
-						UIComponents.ShowToast(res.Message or "Unlock Zone!", if res.Success then "Success" else "Error")
+						UIComponents.ShowToast(res.Message or (if res.Success then "Mine Zone unlocked!" else "Unlock failed."), if res.Success then "Success" else "Error")
 					end
 				end,
 			})
@@ -2502,43 +2672,506 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 end
 
 -- ============================================================================
--- STATION 7: TRIAL (25M) + SHOP TRIAL
+-- STATION 7: TRIAL TOWER (25M)
 -- ============================================================================
 local function buildTrialStation(container: Frame, profile: Types.PlayerProfileData?)
 	clearChildren(container)
 
-	local leftPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.40, -6, 1, 0), UDim2.fromOffset(0, 0))
-	local rightPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.60, -6, 1, 0), UDim2.new(0.40, 6, 0, 0))
+	local highestWave = if profile and profile.Achievements then (profile.Achievements.HighestTrialWave or 0) else 0
+	local trialShards = if profile and profile.Currencies then (profile.Currencies.TrialShards or 0) else 0
 
-	local highestWave = if profile and profile.Achievements then profile.Achievements.HighestTrialWave else 0
-	local trialShards = if profile then profile.Currencies.TrialShards else 0
+	-- Left Showcase Panel (RPG bronze-gold sub-panel)
+	local leftPanel = Instance.new("Frame")
+	leftPanel.Name = "TrialShowcasePanel"
+	leftPanel.Position = UDim2.fromOffset(0, 2)
+	leftPanel.Size = UDim2.fromOffset(332, 390)
+	leftPanel.ZIndex = 53
+	leftPanel.Parent = container
+	styleRpgSubPanel(leftPanel, Color3.fromRGB(186, 138, 62), 14)
 
-	makeLabel(leftPanel, "INFINITE TRIAL (25M)", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 12), 18, UITheme.Colors.TextGold, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 2.0)
+	-- Subtle golden emblem ring + 3D CrossedSwords
+	local emblemRing = Instance.new("Frame")
+	emblemRing.Name = "TowerEmblemRing"
+	emblemRing.AnchorPoint = Vector2.new(0.5, 0)
+	emblemRing.Position = UDim2.new(0.5, 0, 0, 16)
+	emblemRing.Size = UDim2.fromOffset(112, 112)
+	emblemRing.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	emblemRing.BorderSizePixel = 0
+	emblemRing.ZIndex = 55
+	emblemRing.Parent = leftPanel
 
-	local iconF = Instance.new("Frame")
-	iconF.Size = UDim2.fromOffset(104, 104)
-	iconF.AnchorPoint = Vector2.new(0.5, 0)
-	iconF.Position = UDim2.new(0.5, 0, 0, 48)
-	iconF.BackgroundTransparency = 1
-	iconF.ZIndex = 56
-	iconF.Parent = leftPanel
-	PortraitAndIconRenderer.Attach3DIcon(iconF, "CrossedSwords")
+	local ringCorner = Instance.new("UICorner")
+	ringCorner.CornerRadius = UITheme.Corners.Pill
+	ringCorner.Parent = emblemRing
 
-	makeLabel(leftPanel, string.format("Highest Wave: %d", highestWave), UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 166), 16, Color3.fromRGB(56, 189, 248), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.8)
-	makeLabel(leftPanel, string.format("Trial Shards: %s", UIComponents.FormatCommas(trialShards)), UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 196), 16, Color3.fromRGB(251, 146, 60), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.8)
-	makeLabel(leftPanel, "Leo thap vo tan trong 25 phut de nhan Trial Shards!", UDim2.new(1, -24, 0, 36), UDim2.fromOffset(12, 230), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+	local ringGrad = Instance.new("UIGradient")
+	ringGrad.Rotation = 90
+	ringGrad.Color = ColorSequence.new(Color3.fromRGB(48, 36, 20), Color3.fromRGB(16, 20, 32))
+	ringGrad.Parent = emblemRing
 
-	UIComponents.CreateGlossyButton({
-		Parent = leftPanel,
-		Text = "ENTER TRIAL (25m)",
-		Size = UDim2.new(1, -32, 0, 48),
-		Position = UDim2.fromOffset(16, 286),
-		TextSize = 17,
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ringStroke.Color = Color3.fromRGB(234, 179, 8)
+	ringStroke.Thickness = 2.5
+	ringStroke.Parent = emblemRing
+
+	local innerRing = Instance.new("Frame")
+	innerRing.Name = "InnerGoldenHalo"
+	innerRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerRing.Position = UDim2.fromScale(0.5, 0.5)
+	innerRing.Size = UDim2.new(1, -14, 1, -14)
+	innerRing.BackgroundTransparency = 1
+	innerRing.ZIndex = 55
+	innerRing.Parent = emblemRing
+
+	local innerRingCorner = Instance.new("UICorner")
+	innerRingCorner.CornerRadius = UITheme.Corners.Pill
+	innerRingCorner.Parent = innerRing
+
+	local innerRingStroke = Instance.new("UIStroke")
+	innerRingStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerRingStroke.Color = Color3.fromRGB(253, 224, 71)
+	innerRingStroke.Thickness = 1.4
+	innerRingStroke.Transparency = 0.45
+	innerRingStroke.Parent = innerRing
+
+	local emblemIcon = Instance.new("Frame")
+	emblemIcon.Name = "TrialEmblem3D"
+	emblemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	emblemIcon.Position = UDim2.fromScale(0.5, 0.5)
+	emblemIcon.Size = UDim2.fromOffset(82, 82)
+	emblemIcon.BackgroundTransparency = 1
+	emblemIcon.ZIndex = 56
+	emblemIcon.Parent = emblemRing
+	PortraitAndIconRenderer.Attach3DIcon(emblemIcon, "CrossedSwords")
+
+	makeLabel(
+		leftPanel,
+		"INFINITE TRIAL TOWER",
+		UDim2.new(1, -20, 0, 28),
+		UDim2.fromOffset(10, 136),
+		20,
+		UITheme.Colors.TextGold,
+		Enum.TextXAlignment.Center,
+		UITheme.Fonts.Primary,
+		2.4,
+		56
+	)
+
+	local timePill = Instance.new("Frame")
+	timePill.Name = "TimeLimitPill"
+	timePill.AnchorPoint = Vector2.new(0.5, 0)
+	timePill.Position = UDim2.new(0.5, 0, 0, 168)
+	timePill.Size = UDim2.fromOffset(224, 26)
+	timePill.BackgroundColor3 = Color3.fromRGB(22, 31, 48)
+	timePill.BorderSizePixel = 0
+	timePill.ZIndex = 55
+	timePill.Parent = leftPanel
+
+	local tpCorner = Instance.new("UICorner")
+	tpCorner.CornerRadius = UITheme.Corners.Pill
+	tpCorner.Parent = timePill
+
+	local tpStroke = Instance.new("UIStroke")
+	tpStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	tpStroke.Color = Color3.fromRGB(186, 138, 62)
+	tpStroke.Thickness = 1.4
+	tpStroke.Parent = timePill
+
+	local timeLbl = makeLabel(
+		timePill,
+		"TIME LIMIT: 25 MINUTES",
+		UDim2.fromScale(1, 1),
+		UDim2.fromOffset(0, 0),
+		12,
+		Color3.fromRGB(125, 211, 252),
+		Enum.TextXAlignment.Center,
+		UITheme.Fonts.Primary,
+		1.7,
+		56
+	)
+	timeLbl.TextYAlignment = Enum.TextYAlignment.Center
+
+	-- Helper to build the two RPG showcase stat cards
+	local function createShowcaseStatCard(
+		cardName: string,
+		posY: number,
+		accentColor: Color3,
+		iconType: string,
+		titleText: string,
+		titleColor: Color3,
+		valueText: string,
+		valueColor: Color3
+	)
+		local card = Instance.new("Frame")
+		card.Name = cardName
+		card.Position = UDim2.fromOffset(16, posY)
+		card.Size = UDim2.new(1, -32, 0, 76)
+		card.ZIndex = 55
+		card.Parent = leftPanel
+		styleRpgSubPanel(card, accentColor, 10)
+
+		local iconBox = Instance.new("Frame")
+		iconBox.Name = "IconBox"
+		iconBox.Position = UDim2.fromOffset(12, 12)
+		iconBox.Size = UDim2.fromOffset(52, 52)
+		iconBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+		iconBox.BorderSizePixel = 0
+		iconBox.ZIndex = 56
+		iconBox.Parent = card
+
+		local ibCorner = Instance.new("UICorner")
+		ibCorner.CornerRadius = UDim.new(0, 9)
+		ibCorner.Parent = iconBox
+
+		local ibStroke = Instance.new("UIStroke")
+		ibStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ibStroke.Color = accentColor
+		ibStroke.Thickness = 1.6
+		ibStroke.Parent = iconBox
+
+		local iconHolder = Instance.new("Frame")
+		iconHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+		iconHolder.Position = UDim2.fromScale(0.5, 0.5)
+		iconHolder.Size = UDim2.fromOffset(40, 40)
+		iconHolder.BackgroundTransparency = 1
+		iconHolder.ZIndex = 57
+		iconHolder.Parent = iconBox
+		PortraitAndIconRenderer.Attach3DIcon(iconHolder, iconType)
+
+		makeLabel(card, titleText, UDim2.new(1, -84, 0, 18), UDim2.fromOffset(74, 12), 12, titleColor, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4, 57)
+		makeLabel(card, valueText, UDim2.new(1, -84, 0, 28), UDim2.fromOffset(74, 34), 23, valueColor, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 2.2, 57)
+	end
+
+	createShowcaseStatCard(
+		"HighestWaveCard",
+		206,
+		Color3.fromRGB(56, 189, 248),
+		"GoldTrophy",
+		"HIGHEST WAVE",
+		Color3.fromRGB(125, 211, 252),
+		string.format("Wave %d", highestWave),
+		UITheme.Colors.TextWhite
+	)
+
+	createShowcaseStatCard(
+		"TrialShardsCard",
+		294,
+		Color3.fromRGB(245, 158, 11),
+		"FlameShard",
+		"TRIAL SHARDS",
+		Color3.fromRGB(251, 191, 36),
+		UIComponents.FormatCommas(trialShards),
+		UITheme.Colors.TextGold
+	)
+
+	-- Right Tower Milestones & Rules RPG Panel
+	local rightPanel = Instance.new("Frame")
+	rightPanel.Name = "TrialMilestonesPanel"
+	rightPanel.Position = UDim2.fromOffset(344, 2)
+	rightPanel.Size = UDim2.fromOffset(500, 390)
+	rightPanel.ZIndex = 53
+	rightPanel.Parent = container
+	styleRpgSubPanel(rightPanel, Color3.fromRGB(186, 138, 62), 14)
+
+	makeLabel(
+		rightPanel,
+		"TOWER MILESTONES & RULES",
+		UDim2.new(1, -150, 0, 24),
+		UDim2.fromOffset(16, 12),
+		17,
+		UITheme.Colors.TextGold,
+		Enum.TextXAlignment.Left,
+		UITheme.Fonts.Primary,
+		2.0,
+		56
+	)
+	makeLabel(
+		rightPanel,
+		string.format("Best: Wave %d", highestWave),
+		UDim2.fromOffset(130, 22),
+		UDim2.new(1, -146, 0, 14),
+		13,
+		Color3.fromRGB(125, 211, 252),
+		Enum.TextXAlignment.Right,
+		UITheme.Fonts.Primary,
+		1.6,
+		56
+	)
+
+	local rulesBox = Instance.new("Frame")
+	rulesBox.Name = "RulesOverviewBox"
+	rulesBox.Position = UDim2.fromOffset(14, 42)
+	rulesBox.Size = UDim2.new(1, -28, 0, 52)
+	rulesBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+	rulesBox.BorderSizePixel = 0
+	rulesBox.ZIndex = 55
+	rulesBox.Parent = rightPanel
+
+	local rbCorner = Instance.new("UICorner")
+	rbCorner.CornerRadius = UDim.new(0, 10)
+	rbCorner.Parent = rulesBox
+
+	local rbStroke = Instance.new("UIStroke")
+	rbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rbStroke.Color = Color3.fromRGB(68, 84, 114)
+	rbStroke.Thickness = 1.5
+	rbStroke.Parent = rulesBox
+
+	local rulesLbl = makeLabel(
+		rulesBox,
+		"Defeat endless enemy waves within 25 minutes to earn Trial Shards and unlock permanent account bonuses!",
+		UDim2.new(1, -24, 1, -8),
+		UDim2.fromOffset(12, 4),
+		13,
+		Color3.fromRGB(226, 232, 240),
+		Enum.TextXAlignment.Left,
+		UITheme.Fonts.Secondary,
+		1.4,
+		56
+	)
+	rulesLbl.TextWrapped = true
+	rulesLbl.TextYAlignment = Enum.TextYAlignment.Center
+
+	makeLabel(
+		rightPanel,
+		"PERMANENT ACCOUNT BONUSES",
+		UDim2.new(1, -32, 0, 18),
+		UDim2.fromOffset(16, 102),
+		13,
+		Color3.fromRGB(251, 191, 36),
+		Enum.TextXAlignment.Left,
+		UITheme.Fonts.Primary,
+		1.7,
+		56
+	)
+
+	local milestonesList = Instance.new("Frame")
+	milestonesList.Name = "MilestonesList"
+	milestonesList.Position = UDim2.fromOffset(14, 124)
+	milestonesList.Size = UDim2.new(1, -28, 0, 254)
+	milestonesList.BackgroundTransparency = 1
+	milestonesList.ZIndex = 55
+	milestonesList.Parent = rightPanel
+
+	local mLayout = Instance.new("UIListLayout")
+	mLayout.FillDirection = Enum.FillDirection.Vertical
+	mLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	mLayout.Padding = UDim.new(0, 8)
+	mLayout.Parent = milestonesList
+
+	local trialTiers = GameConfig.Achievements.Trial.Tiers
+	for idx, tier in ipairs(trialTiers) do
+		local threshold = tier.Threshold or 0
+		local isUnlocked = highestWave >= threshold
+		local slots = tier.BonusValue or 0
+		local movePct = math.floor((tier.SpeedBonus or 0) * 100 + 0.5)
+		local hatchPct = math.floor((tier.EggSpeedBonus or 0) * 100 + 0.5)
+		local gems = tier.GemsReward or 0
+
+		local row = Instance.new("Frame")
+		row.Name = "MilestoneRow_Wave" .. tostring(threshold)
+		row.LayoutOrder = idx
+		row.Size = UDim2.new(1, 0, 0, 78)
+		row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		row.BorderSizePixel = 0
+		row.ZIndex = 55
+		row.Parent = milestonesList
+
+		local rowCorner = Instance.new("UICorner")
+		rowCorner.CornerRadius = UDim.new(0, 10)
+		rowCorner.Parent = row
+
+		local rowGrad = Instance.new("UIGradient")
+		rowGrad.Rotation = 90
+		if isUnlocked then
+			rowGrad.Color = ColorSequence.new(Color3.fromRGB(22, 48, 42), Color3.fromRGB(14, 30, 28))
+		else
+			rowGrad.Color = ColorSequence.new(Color3.fromRGB(24, 32, 48), Color3.fromRGB(16, 21, 34))
+		end
+		rowGrad.Parent = row
+
+		local rowStroke = Instance.new("UIStroke")
+		rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		rowStroke.Color = if isUnlocked then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(132, 102, 54)
+		rowStroke.Thickness = if isUnlocked then 1.9 else 1.6
+		rowStroke.Parent = row
+
+		local emblemBox = Instance.new("Frame")
+		emblemBox.Name = "TierEmblemBox"
+		emblemBox.Position = UDim2.fromOffset(10, 12)
+		emblemBox.Size = UDim2.fromOffset(54, 54)
+		emblemBox.BackgroundColor3 = if isUnlocked then Color3.fromRGB(20, 62, 46) else Color3.fromRGB(36, 28, 18)
+		emblemBox.BorderSizePixel = 0
+		emblemBox.ZIndex = 56
+		emblemBox.Parent = row
+
+		local ebCorner = Instance.new("UICorner")
+		ebCorner.CornerRadius = UDim.new(0, 9)
+		ebCorner.Parent = emblemBox
+
+		local ebStroke = Instance.new("UIStroke")
+		ebStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ebStroke.Color = if isUnlocked then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(217, 154, 58)
+		ebStroke.Thickness = 1.6
+		ebStroke.Parent = emblemBox
+
+		local ebIcon = Instance.new("Frame")
+		ebIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		ebIcon.Position = UDim2.fromScale(0.5, 0.5)
+		ebIcon.Size = UDim2.fromOffset(42, 42)
+		ebIcon.BackgroundTransparency = 1
+		ebIcon.ZIndex = 57
+		ebIcon.Parent = emblemBox
+		local tierIconName = if idx == 1 then "GoldStar" elseif idx == 2 then "GoldTrophy" else "SquadPlusTwo"
+		PortraitAndIconRenderer.Attach3DIcon(ebIcon, tierIconName)
+
+		makeLabel(
+			row,
+			string.format("WAVE %d  (%d/%d)", threshold, math.min(highestWave, threshold), threshold),
+			UDim2.new(1, -198, 0, 22),
+			UDim2.fromOffset(74, 6),
+			15,
+			if isUnlocked then Color3.fromRGB(134, 239, 172) else Color3.fromRGB(254, 240, 138),
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Primary,
+			1.8,
+			57
+		)
+
+		makeLabel(
+			row,
+			string.format("+%d Squad %s  •  +%d%% Move Speed", slots, if slots == 1 then "Slot" else "Slots", movePct),
+			UDim2.new(1, -198, 0, 18),
+			UDim2.fromOffset(74, 30),
+			12,
+			UITheme.Colors.TextGold,
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Secondary,
+			1.3,
+			57
+		)
+
+		makeLabel(
+			row,
+			string.format("+%d%% Hatch Speed  •  +%s Gems", hatchPct, UIComponents.FormatCommas(gems)),
+			UDim2.new(1, -198, 0, 18),
+			UDim2.fromOffset(74, 50),
+			12,
+			Color3.fromRGB(125, 211, 252),
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Secondary,
+			1.3,
+			57
+		)
+
+		local statusBadge = Instance.new("Frame")
+		statusBadge.Name = "StatusBadge"
+		statusBadge.AnchorPoint = Vector2.new(1, 0.5)
+		statusBadge.Position = UDim2.new(1, -10, 0.5, 0)
+		statusBadge.Size = UDim2.fromOffset(108, 32)
+		statusBadge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		statusBadge.BorderSizePixel = 0
+		statusBadge.ZIndex = 56
+		statusBadge.Parent = row
+
+		local sbCorner = Instance.new("UICorner")
+		sbCorner.CornerRadius = UDim.new(0, 8)
+		sbCorner.Parent = statusBadge
+
+		local sbGrad = Instance.new("UIGradient")
+		sbGrad.Rotation = 90
+		if isUnlocked then
+			sbGrad.Color = ColorSequence.new(Color3.fromRGB(34, 197, 94), Color3.fromRGB(21, 128, 61))
+		else
+			sbGrad.Color = ColorSequence.new(Color3.fromRGB(45, 55, 76), Color3.fromRGB(26, 33, 48))
+		end
+		sbGrad.Parent = statusBadge
+
+		local sbStroke = Instance.new("UIStroke")
+		sbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		sbStroke.Color = if isUnlocked then Color3.fromRGB(134, 239, 172) else Color3.fromRGB(186, 138, 62)
+		sbStroke.Thickness = 1.6
+		sbStroke.Parent = statusBadge
+
+		local sbLbl = makeLabel(
+			statusBadge,
+			if isUnlocked then "UNLOCKED" else "IN PROGRESS",
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			12,
+			if isUnlocked then UITheme.Colors.TextWhite else Color3.fromRGB(253, 224, 71),
+			Enum.TextXAlignment.Center,
+			UITheme.Fonts.Primary,
+			1.8,
+			57
+		)
+		sbLbl.TextYAlignment = Enum.TextYAlignment.Center
+	end
+
+	-- Bottom RPG Action Dock (obsidian-slate + bronze-gold trim + 3D beveled buttons matching UnitsModalUI)
+	local actionDock = Instance.new("Frame")
+	actionDock.Name = "TrialActionDock"
+	actionDock.Position = UDim2.fromOffset(0, 400)
+	actionDock.Size = UDim2.new(1, 0, 0, 74)
+	actionDock.BackgroundColor3 = Color3.fromRGB(18, 23, 35)
+	actionDock.BorderSizePixel = 0
+	actionDock.ZIndex = 54
+	actionDock.Parent = container
+
+	local dockCorner = Instance.new("UICorner")
+	dockCorner.CornerRadius = UDim.new(0, 12)
+	dockCorner.Parent = actionDock
+
+	local dockStroke = Instance.new("UIStroke")
+	dockStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	dockStroke.Color = Color3.fromRGB(196, 138, 52)
+	dockStroke.Thickness = 2.0
+	dockStroke.Parent = actionDock
+
+	local dockTopLine = Instance.new("Frame")
+	dockTopLine.Name = "TopInnerHighlight"
+	dockTopLine.Position = UDim2.fromOffset(12, 1)
+	dockTopLine.Size = UDim2.new(1, -24, 0, 1)
+	dockTopLine.BackgroundColor3 = Color3.fromRGB(253, 224, 71)
+	dockTopLine.BackgroundTransparency = 0.58
+	dockTopLine.BorderSizePixel = 0
+	dockTopLine.ZIndex = 55
+	dockTopLine.Parent = actionDock
+
+	local actionRow = Instance.new("Frame")
+	actionRow.Name = "ActionButtonsRow"
+	actionRow.Position = UDim2.fromOffset(12, 6)
+	actionRow.Size = UDim2.new(1, -24, 1, -12)
+	actionRow.BackgroundTransparency = 1
+	actionRow.ZIndex = 55
+	actionRow.Parent = actionDock
+
+	local actionLayout = Instance.new("UIListLayout")
+	actionLayout.FillDirection = Enum.FillDirection.Horizontal
+	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	actionLayout.Padding = UDim.new(0, 18)
+	actionLayout.Parent = actionRow
+
+	createRpgBevelButton({
+		Parent = actionRow,
+		Name = "EnterTrialButton",
+		Text = "ENTER TRIAL (25M)",
 		Preset = "Green",
+		LayoutOrder = 1,
+		Size = UDim2.fromOffset(280, 56),
+		TextSize = 18,
+		EmblemIcon = "CrossedSwords",
+		ZIndex = 56,
 		OnActivated = function()
 			local ok, res = safeInvoke(Remotes.FunctionNames.DungeonAction, { Action = "StartTrial" })
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Start Trial!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(
+					res.Message or (if res.Success then "Trial started!" else "Failed to start Trial."),
+					if res.Success then "Success" else "Error"
+				)
 				if res.Success and modalShell then
 					modalShell.Close()
 				end
@@ -2546,51 +3179,209 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 		end,
 	})
 
-	UIComponents.CreateGlossyButton({
-		Parent = leftPanel,
+	createRpgBevelButton({
+		Parent = actionRow,
+		Name = "LeaveDungeonButton",
 		Text = "LEAVE DUNGEON",
-		Size = UDim2.new(1, -32, 0, 40),
-		Position = UDim2.fromOffset(16, 346),
-		TextSize = 15,
 		Preset = "Red",
+		LayoutOrder = 2,
+		Size = UDim2.fromOffset(240, 56),
+		TextSize = 17,
+		EmblemIcon = "VortexPortal",
+		ZIndex = 56,
 		OnActivated = function()
 			local ok, res = safeInvoke(Remotes.FunctionNames.DungeonAction, { Action = "LeaveDungeon" })
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Left Dungeon", if res.Success then "Info" else "Error")
+				UIComponents.ShowToast(
+					res.Message or (if res.Success then "Left dungeon." else "Cannot leave dungeon."),
+					if res.Success then "Info" else "Error"
+				)
+				if res.Success and modalShell then
+					modalShell.Close()
+				end
 			end
 		end,
 	})
+end
 
-	-- Right: Shop Trial
-	makeLabel(rightPanel, "TRIAL SHARD SHOP", UDim2.new(1, -16, 0, 26), UDim2.fromOffset(8, 10), 17, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
+-- ============================================================================
+-- STATION 7B: TRIAL SHARD SHOP (STANDALONE)
+-- ============================================================================
+local function getTrialShopOwnedCount(profile: Types.PlayerProfileData?, item: any): number
+	if not profile then
+		return 0
+	end
+	if item.Type == "Currency" then
+		if item.Key == "RaidTickets" then
+			return profile.Currencies.RaidTickets or 0
+		elseif item.Key == "ExpEssence" then
+			return profile.Currencies.ExpEssence or 0
+		end
+	elseif item.Type == "Material" and profile.Materials then
+		return profile.Materials[item.Key] or 0
+	end
+	return 0
+end
+
+local function getTrialShopIconType(itemId: string): string
+	if itemId == "RaidTicket" then
+		return "RaidCrest"
+	elseif itemId == "ExpEssencePack" then
+		return "MagicBook"
+	else
+		return "ProtectionHammer"
+	end
+end
+
+local function buildTrialShopStation(container: Frame, profile: Types.PlayerProfileData?)
+	clearChildren(container)
+
+	local trialShards = if profile and profile.Currencies then (profile.Currencies.TrialShards or 0) else 0
+
+	-- Top Header & Trial Shards Balance Panel
+	local headerPanel = Instance.new("Frame")
+	headerPanel.Name = "TrialShopHeaderPanel"
+	headerPanel.Position = UDim2.fromOffset(0, 2)
+	headerPanel.Size = UDim2.new(1, 0, 0, 74)
+	headerPanel.ZIndex = 53
+	headerPanel.Parent = container
+	styleRpgSubPanel(headerPanel, Color3.fromRGB(186, 138, 62), 12)
+
+	local shardIconBox = Instance.new("Frame")
+	shardIconBox.Position = UDim2.fromOffset(14, 12)
+	shardIconBox.Size = UDim2.fromOffset(50, 50)
+	shardIconBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+	shardIconBox.BorderSizePixel = 0
+	shardIconBox.ZIndex = 55
+	shardIconBox.Parent = headerPanel
+
+	local siCorner = Instance.new("UICorner")
+	siCorner.CornerRadius = UDim.new(0, 10)
+	siCorner.Parent = shardIconBox
+
+	local siStroke = Instance.new("UIStroke")
+	siStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	siStroke.Color = Color3.fromRGB(245, 158, 11)
+	siStroke.Thickness = 1.6
+	siStroke.Parent = shardIconBox
+
+	local shardIcon = Instance.new("Frame")
+	shardIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	shardIcon.Position = UDim2.fromScale(0.5, 0.5)
+	shardIcon.Size = UDim2.fromOffset(38, 38)
+	shardIcon.BackgroundTransparency = 1
+	shardIcon.ZIndex = 56
+	shardIcon.Parent = shardIconBox
+	PortraitAndIconRenderer.Attach3DIcon(shardIcon, "FlameShard")
+
+	makeLabel(headerPanel, "EXCHANGE TRIAL SHARDS", UDim2.new(1, -290, 0, 24), UDim2.fromOffset(76, 12), 17, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.9, 56)
+	local shopSub = makeLabel(headerPanel, "Spend Trial Shards earned from the Trial Tower on Forge Hammers, Raid Tickets, and EXP Essence.", UDim2.new(1, -290, 0, 30), UDim2.fromOffset(76, 36), 12, Color3.fromRGB(203, 213, 225), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4, 56)
+	shopSub.TextWrapped = true
+
+	local balanceCard = Instance.new("Frame")
+	balanceCard.Name = "ShardBalanceCard"
+	balanceCard.AnchorPoint = Vector2.new(1, 0.5)
+	balanceCard.Position = UDim2.new(1, -14, 0.5, 0)
+	balanceCard.Size = UDim2.fromOffset(186, 52)
+	balanceCard.ZIndex = 55
+	balanceCard.Parent = headerPanel
+	styleRpgSubPanel(balanceCard, Color3.fromRGB(245, 158, 11), 10)
+
+	makeLabel(balanceCard, "YOUR TRIAL SHARDS", UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 6), 10, Color3.fromRGB(251, 191, 36), Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.3, 56)
+	makeLabel(balanceCard, UIComponents.FormatCommas(trialShards), UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 22), 20, UITheme.Colors.TextGold, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 2.0, 56)
+
+	-- Shop Items List Panel
+	local listPanel = Instance.new("Frame")
+	listPanel.Name = "TrialShopListPanel"
+	listPanel.Position = UDim2.fromOffset(0, 84)
+	listPanel.Size = UDim2.new(1, 0, 1, -86)
+	listPanel.ZIndex = 53
+	listPanel.Parent = container
+	styleRpgSubPanel(listPanel, Color3.fromRGB(186, 138, 62), 14)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -46)
-	scroll.Position = UDim2.fromOffset(8, 40)
+	scroll.Size = UDim2.new(1, -20, 1, -20)
+	scroll.Position = UDim2.fromOffset(10, 10)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
-	scroll.Parent = rightPanel
+	scroll.Parent = listPanel
+
 	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 8)
 	layout.Parent = scroll
 
+	local sortedItems: { any } = {}
 	for _, item in pairs(GameConfig.Dungeon.TrialShop) do
-		local card = makeCardFrame(scroll, item.Id, UDim2.new(1, -6, 0, 62), UDim2.new(), UITheme.Colors.CardSurface, UITheme.Colors.RecessedBorder)
-		makeLabel(card, item.Name, UDim2.new(1, -140, 0, 22), UDim2.fromOffset(12, 8), 15, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
-		makeLabel(card, string.format("Cost: %d Trial Shards", item.CostTrialShards), UDim2.new(1, -140, 0, 18), UDim2.fromOffset(12, 34), 12, Color3.fromRGB(251, 146, 60), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
+		table.insert(sortedItems, item)
+	end
+	table.sort(sortedItems, function(a, b)
+		if a.CostTrialShards ~= b.CostTrialShards then
+			return a.CostTrialShards < b.CostTrialShards
+		end
+		return a.Name < b.Name
+	end)
+
+	for idx, item in ipairs(sortedItems) do
+		local card = makeCardFrame(scroll, item.Id, UDim2.new(1, -8, 0, 66), UDim2.new(), UITheme.Colors.CardSurface, Color3.fromRGB(128, 98, 54))
+		card.LayoutOrder = idx
+
+		local itemIconBox = Instance.new("Frame")
+		itemIconBox.Position = UDim2.fromOffset(10, 9)
+		itemIconBox.Size = UDim2.fromOffset(48, 48)
+		itemIconBox.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+		itemIconBox.BorderSizePixel = 0
+		itemIconBox.ZIndex = 55
+		itemIconBox.Parent = card
+
+		local iiCorner = Instance.new("UICorner")
+		iiCorner.CornerRadius = UDim.new(0, 9)
+		iiCorner.Parent = itemIconBox
+
+		local iiStroke = Instance.new("UIStroke")
+		iiStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		iiStroke.Color = Color3.fromRGB(186, 138, 62)
+		iiStroke.Thickness = 1.5
+		iiStroke.Parent = itemIconBox
+
+		local itemIcon = Instance.new("Frame")
+		itemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		itemIcon.Position = UDim2.fromScale(0.5, 0.5)
+		itemIcon.Size = UDim2.fromOffset(36, 36)
+		itemIcon.BackgroundTransparency = 1
+		itemIcon.ZIndex = 56
+		itemIcon.Parent = itemIconBox
+		PortraitAndIconRenderer.Attach3DIcon(itemIcon, getTrialShopIconType(item.Id))
+
+		local ownedCount = getTrialShopOwnedCount(profile, item)
+		makeLabel(card, item.Name, UDim2.new(1, -210, 0, 22), UDim2.fromOffset(68, 10), 16, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8, 56)
+		makeLabel(
+			card,
+			string.format("Cost: %s Trial Shards  •  Owned: %s", UIComponents.FormatCommas(item.CostTrialShards), UIComponents.FormatCommas(ownedCount)),
+			UDim2.new(1, -210, 0, 18),
+			UDim2.fromOffset(68, 36),
+			12,
+			Color3.fromRGB(251, 191, 36),
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Secondary,
+			1.4,
+			56
+		)
 
 		local canAfford = trialShards >= item.CostTrialShards
-		UIComponents.CreateGlossyButton({
+		local buyBtn = createRpgBevelButton({
 			Parent = card,
+			Name = "Buy_" .. item.Id,
 			Text = "BUY",
-			Size = UDim2.fromOffset(104, 38),
-			Position = UDim2.new(1, -114, 0.5, -19),
+			Size = UDim2.fromOffset(118, 42),
+			Position = UDim2.new(1, -128, 0.5, -21),
 			TextSize = 15,
 			Preset = if canAfford then "Gold" else "DisabledGrey",
+			ZIndex = 56,
 			OnActivated = function()
 				local ok, res = safeInvoke(Remotes.FunctionNames.DungeonAction, {
 					Action = "BuyTrialShop",
@@ -2598,10 +3389,14 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 					Amount = 1,
 				})
 				if ok and res then
-					UIComponents.ShowToast(res.Message or "Mua thanh cong!", if res.Success then "Success" else "Error")
+					UIComponents.ShowToast(
+						res.Message or (if res.Success then "Purchase complete!" else "Purchase failed."),
+						if res.Success then "Success" else "Error"
+					)
 				end
 			end,
 		})
+		buyBtn.Button.AnchorPoint = Vector2.new(0, 0)
 	end
 end
 
@@ -2659,7 +3454,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 				WorldId = selectedRaidWorld,
 			})
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Created Room!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Raid room created!" else "Failed to create room."), if res.Success then "Success" else "Error")
 				local okR, resR = safeInvoke(Remotes.FunctionNames.DungeonAction, { Action = "GetRaidRooms" })
 				if okR and resR and resR.Success and resR.Data and resR.Data.Rooms then
 					cachedRaidRooms = resR.Data.Rooms
@@ -2679,7 +3474,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 		OnActivated = function()
 			local ok, res = safeInvoke(Remotes.FunctionNames.DungeonAction, { Action = "StartRaidRoom" })
 			if ok and res then
-				UIComponents.ShowToast(res.Message or "Start Raid!", if res.Success then "Success" else "Error")
+				UIComponents.ShowToast(res.Message or (if res.Success then "Raid started!" else "Failed to start Raid."), if res.Success then "Success" else "Error")
 				if res.Success and modalShell then
 					modalShell.Close()
 				end
@@ -2716,16 +3511,19 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 	scroll.ZIndex = 55
 	scroll.Parent = rightPanel
 	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 8)
 	layout.Parent = scroll
 
 	if #cachedRaidRooms == 0 then
-		makeLabel(scroll, "Chua co phong Raid nao. Bam CREATE RAID ROOM hoac Refresh!", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(5, 20), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+		local emptyLbl = makeLabel(scroll, "No active Raid rooms yet. Click CREATE RAID ROOM or Refresh!", UDim2.new(1, -10, 0, 40), UDim2.fromOffset(5, 20), 13, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.4)
+		emptyLbl.TextWrapped = true
 		return
 	end
 
-	for _, room in ipairs(cachedRaidRooms) do
+	for idx, room in ipairs(cachedRaidRooms) do
 		local card = makeCardFrame(scroll, tostring(room.RoomId), UDim2.new(1, -6, 0, 62), UDim2.new(), UITheme.Colors.CardSurface, UITheme.Colors.RecessedBorder)
+		card.LayoutOrder = idx
 		makeLabel(card, string.format("%s (%s)", tostring(room.BossName or room.WorldId), tostring(room.WorldId)), UDim2.new(1, -160, 0, 22), UDim2.fromOffset(10, 8), 14, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 		makeLabel(card, string.format("Host: %s | %d/%d", tostring(room.HostName or "?"), tonumber(room.MemberCount) or 1, tonumber(room.MaxMembers) or 4), UDim2.new(1, -160, 0, 18), UDim2.fromOffset(10, 34), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
@@ -2742,7 +3540,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 					RoomId = room.RoomId,
 				})
 				if ok and res then
-					UIComponents.ShowToast(res.Message or "Joined!", if res.Success then "Success" else "Error")
+					UIComponents.ShowToast(res.Message or (if res.Success then "Joined Raid room!" else "Failed to join room."), if res.Success then "Success" else "Error")
 				end
 			end,
 		})
@@ -2760,7 +3558,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 					RoomId = room.RoomId,
 				})
 				if ok and res then
-					UIComponents.ShowToast(res.Message or "Started!", if res.Success then "Success" else "Error")
+					UIComponents.ShowToast(res.Message or (if res.Success then "Raid started!" else "Failed to start Raid."), if res.Success then "Success" else "Error")
 					if res.Success and modalShell then
 						modalShell.Close()
 					end
@@ -2862,6 +3660,8 @@ refreshStationContent = function(station: StationType)
 		buildMineStation(targetCont, profile)
 	elseif station == "Trial" then
 		buildTrialStation(targetCont, profile)
+	elseif station == "TrialShop" then
+		buildTrialShopStation(targetCont, profile)
 	elseif station == "Raid" then
 		buildRaidStation(targetCont, profile)
 	elseif station == "Leaderboards" then
@@ -2872,7 +3672,7 @@ end
 local function applyOpenContext(context: any?)
 	local targetStation: StationType = "Egg"
 	if type(context) == "table" then
-		if type(context.Station) == "string" and stationContainers[context.Station] then
+		if type(context.Station) == "string" and stationContainers[context.Station :: StationType] then
 			targetStation = context.Station :: StationType
 		end
 		if type(context.WorldId) == "string" and (context.WorldId == "DragonBall" or context.WorldId == "OnePiece" or context.WorldId == "JujutsuKaisen") then
@@ -2928,14 +3728,55 @@ function WorldStationModalsUI.Init(_controllers: any)
 	local shell = UIComponents.CreateModalShell({
 		ModalId = "WorldStation",
 		Title = "SUMMON EGG",
-		GlowTheme = "Station",
-		HeaderStyle = "CyanStation",
+		GlowTheme = "Units",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(880, 530),
 		OnOpened = function(context: any?)
 			applyOpenContext(context)
 		end,
 	})
 	modalShell = shell
+
+	-- Match RPG bronze-gold double border + crimson-gold plaque aesthetic from UnitsModalUI:
+	for _, child in ipairs(shell.RootWrapper:GetChildren()) do
+		if child:IsA("GuiObject") and string.sub(child.Name, 1, 13) == "OuterGlowHalo" then
+			child.Visible = false
+		end
+	end
+
+	local outerGlowStroke = shell.ModalBody:FindFirstChild("OuterGlowStroke")
+	if outerGlowStroke and outerGlowStroke:IsA("UIStroke") then
+		outerGlowStroke.Color = Color3.fromRGB(217, 154, 58)
+		outerGlowStroke.Thickness = 3.5
+	end
+
+	local innerGoldBorder = Instance.new("Frame")
+	innerGoldBorder.Name = "DoubleInnerBorder"
+	innerGoldBorder.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerGoldBorder.Position = UDim2.fromScale(0.5, 0.5)
+	innerGoldBorder.Size = UDim2.new(1, -8, 1, -8)
+	innerGoldBorder.BackgroundTransparency = 1
+	innerGoldBorder.ZIndex = 51
+	innerGoldBorder.Parent = shell.ModalBody
+
+	local innerCorner = Instance.new("UICorner")
+	innerCorner.CornerRadius = UDim.new(0, 14)
+	innerCorner.Parent = innerGoldBorder
+
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerStroke.Color = Color3.fromRGB(112, 76, 26)
+	innerStroke.Thickness = 2.4
+	innerStroke.Transparency = 0.15
+	innerStroke.Parent = innerGoldBorder
+
+	local topBanner = shell.RootWrapper:FindFirstChild("CrimsonGoldBanner")
+	if topBanner and topBanner:IsA("GuiObject") then
+		topBanner.ZIndex = 61
+	end
+	if shell.CloseButton.ZIndex < 65 then
+		shell.CloseButton.ZIndex = 65
+	end
 
 	local bodyHost = Instance.new("Frame")
 	bodyHost.Name = "StationBodyHost"

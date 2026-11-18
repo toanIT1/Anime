@@ -30,6 +30,7 @@ type RewardBundle = {
 	RaidShards: number?,
 	MaterialId: string?,
 	MaterialCount: number?,
+	UnlockAllDevTestKit: boolean?,
 }
 
 type GamepassEntry = {
@@ -596,6 +597,208 @@ local function handleClaimOnlineReward(player: Player, payload: { [string]: any 
 	}
 end
 
+local function grantDevTestUnits(data: Types.PlayerProfileData)
+	if not data.Units then
+		data.Units = {}
+	end
+	if not data.DiscoveredIndex then
+		data.DiscoveredIndex = {}
+	end
+
+	local ownedByUnitId: { [string]: boolean } = {}
+	for _, existingUnit in pairs(data.Units) do
+		ownedByUnitId[existingUnit.UnitId] = true
+	end
+
+	local unitIds: { string } = {}
+	for unitId, _ in pairs(GameConfig.Units) do
+		table.insert(unitIds, unitId)
+	end
+	table.sort(unitIds)
+
+	local maxLevel = GameConfig.ServerLimits.MaxUnitLevel
+	local nowUnix = os.time()
+
+	for _, unitId in ipairs(unitIds) do
+		local def = GameConfig.Units[unitId]
+		if def then
+			data.DiscoveredIndex[unitId] = true
+			if not ownedByUnitId[unitId] then
+				local isLowTierTestSample = (def.Rarity == "Common" or def.Rarity == "Uncommon") and not def.IsEvolvedForm
+				local targetRank: Types.RankTier = if isLowTierTestSample then "B" else "S"
+				local guid = HttpService:GenerateGUID(false)
+				data.Units[guid] = {
+					GUID = guid,
+					UnitId = unitId,
+					Level = if isLowTierTestSample then 1 else maxLevel,
+					EXP = 0,
+					Potential = targetRank,
+					StatRanks = {
+						Damage = targetRank,
+						HP = targetRank,
+						Speed = targetRank,
+					},
+					IsEvolved = def.IsEvolvedForm == true,
+					IsLocked = false,
+					EquippedGear = {},
+					ObtainedAt = nowUnix,
+				}
+			end
+		end
+	end
+end
+
+local function grantDevTestEquipments(data: Types.PlayerProfileData)
+	if not data.Equipments then
+		data.Equipments = {}
+	end
+
+	local currentCount = 0
+	for _ in pairs(data.Equipments) do
+		currentCount += 1
+	end
+	local maxCap = GameConfig.ServerLimits.DefaultEquipBagCapacity
+
+	type EquipTemplate = { EquipId: string, Name: string, BaseStat: number }
+	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
+		[Types.EquipmentSlot]: { [Types.EquipmentRarity]: EquipTemplate },
+	}
+	local necklaceEffects = GameConfig.Forge.NecklaceEffects
+
+	local function addGearPiece(slot: Types.EquipmentSlot, rarity: Types.EquipmentRarity, enhanceLevel: number, effectId: string?)
+		if currentCount >= maxCap then
+			return
+		end
+		local slotMap = templatesBySlot[slot]
+		local tpl = if slotMap then slotMap[rarity] else nil
+		if not tpl then
+			return
+		end
+
+		local resolvedEffect = effectId
+		if slot == "Necklace" and not resolvedEffect and #necklaceEffects > 0 then
+			resolvedEffect = necklaceEffects[1].Id
+		end
+
+		local guid = HttpService:GenerateGUID(false)
+		data.Equipments[guid] = {
+			GUID = guid,
+			EquipId = tpl.EquipId,
+			Slot = slot,
+			Rarity = rarity,
+			EnhanceLevel = enhanceLevel,
+			BonusStatValue = tpl.BaseStat,
+			SpecialEffectId = resolvedEffect,
+			IsLocked = false,
+			EquippedByUnitGUID = nil,
+		}
+		currentCount += 1
+	end
+
+	-- 1. Full Mythical +10 sets for up to 5 squad members (covering all Necklace effects)
+	local nonNeckSlots: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots" }
+	for _, slot in ipairs(nonNeckSlots) do
+		for _ = 1, 5 do
+			addGearPiece(slot, "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, nil)
+		end
+	end
+	for _, effectEntry in ipairs(necklaceEffects) do
+		addGearPiece("Necklace", "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, effectEntry.Id)
+	end
+	if #necklaceEffects > 0 then
+		addGearPiece("Necklace", "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, necklaceEffects[#necklaceEffects].Id)
+	end
+
+	-- 2. +0 samples across every slot & rarity for Forge enhancement testing
+	local allSlots: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots", "Necklace" }
+	local allRarities: { Types.EquipmentRarity } = { "Mythical", "Epic", "Rare" }
+	for _, rarity in ipairs(allRarities) do
+		for _, slot in ipairs(allSlots) do
+			addGearPiece(slot, rarity, 0, nil)
+		end
+	end
+end
+
+local function applyFullDevTestKit(data: Types.PlayerProfileData)
+	-- Materials (Ores, Evolution Cores, Forge Hammers & B+ Potential Vouchers)
+	if not data.Materials then
+		data.Materials = {}
+	end
+	local materialGrants: { [string]: number } = {
+		CopperOre = 9999,
+		IronOre = 9999,
+		MythrilOre = 9999,
+		CelestialOre = 9999,
+		SaiyanCore = 999,
+		HakiCrystal = 999,
+		CursedFinger = 999,
+		IronHammer = 200,
+		MasterHammer = 200,
+		ProtectionHammer = 200,
+		BPlusResetVoucher = 200,
+	}
+	for matId, minAmount in pairs(materialGrants) do
+		data.Materials[matId] = math.max(data.Materials[matId] or 0, minAmount)
+	end
+
+	-- Worlds, Mining Zones & Max Pickaxe
+	if not data.UnlockedWorlds then
+		data.UnlockedWorlds = {} :: { [Types.WorldId]: boolean }
+	end
+	for _, worldId in ipairs(GameConfig.WorldOrder) do
+		data.UnlockedWorlds[worldId] = true
+	end
+	if not data.UnlockedMineZones then
+		data.UnlockedMineZones = {}
+	end
+	for zoneIdx = 1, #GameConfig.Mining.Zones do
+		data.UnlockedMineZones[zoneIdx] = true
+	end
+	data.PickaxeLevel = math.max(data.PickaxeLevel or 1, #GameConfig.Mining.Pickaxes)
+	data.CompletedTutorial = true
+
+	-- All Gamepasses
+	if not data.OwnedGamepasses then
+		data.OwnedGamepasses = {}
+	end
+	for gpKey, _ in pairs(GamepassMap) do
+		data.OwnedGamepasses[gpKey] = true
+	end
+
+	-- Achievements, Bag/Squad Bonuses & Commander Skills
+	if not data.Achievements.ClaimedTiers then
+		data.Achievements.ClaimedTiers = {} :: { [Types.AchievementBranch]: number }
+	end
+	data.Achievements.PlaytimeSeconds = math.max(data.Achievements.PlaytimeSeconds or 0, 20000)
+	data.Achievements.MonstersKilled = math.max(data.Achievements.MonstersKilled or 0, 2000)
+	data.Achievements.HighestTrialWave = math.max(data.Achievements.HighestTrialWave or 0, 35)
+	data.Achievements.TotalEggsOpened = math.max(data.Achievements.TotalEggsOpened or 0, 2000)
+	data.Achievements.TotalRaidsCleared = math.max(data.Achievements.TotalRaidsCleared or 0, 60)
+
+	local branches: { Types.AchievementBranch } = { "Playtime", "Kills", "Trial", "Eggs", "Raids" }
+	for _, branch in ipairs(branches) do
+		data.Achievements.ClaimedTiers[branch] = 3
+	end
+
+	if not data.CommanderSkillLevels then
+		data.CommanderSkillLevels = {} :: { [Types.CommanderSkillId]: number }
+	end
+	data.CommanderSkillLevels.HealShield = math.max(data.CommanderSkillLevels.HealShield or 1, 6)
+	data.CommanderSkillLevels.RageBuff = math.max(data.CommanderSkillLevels.RageBuff or 0, 5)
+	data.CommanderSkillLevels.ShockwaveStun = math.max(data.CommanderSkillLevels.ShockwaveStun or 0, 4)
+
+	-- World Index Completion Bonuses + All 45 Units & Gear
+	if not data.ClaimedWorldIndexRewards then
+		data.ClaimedWorldIndexRewards = {} :: { [Types.WorldId]: boolean }
+	end
+	data.ClaimedWorldIndexRewards.DragonBall = true
+	data.ClaimedWorldIndexRewards.OnePiece = true
+	data.ClaimedWorldIndexRewards.JujutsuKaisen = true
+
+	grantDevTestUnits(data)
+	grantDevTestEquipments(data)
+end
+
 local function handleRedeemCode(player: Player, payload: { [string]: any }): ActionResponse
 	local reg = registry
 	if not reg or not reg.ProfileManager then
@@ -619,6 +822,7 @@ local function handleRedeemCode(player: Player, payload: { [string]: any }): Act
 		return { Success = false, Message = "Invalid or expired code." }
 	end
 
+	local isFullKit = codeReward.UnlockAllDevTestKit == true
 	local failMessage = "Code already redeemed."
 	local ok = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
 		if data.RedeemedCodes[normalizedCode] then
@@ -628,11 +832,23 @@ local function handleRedeemCode(player: Player, payload: { [string]: any }): Act
 
 		data.RedeemedCodes[normalizedCode] = true
 		grantRewardBundle(data, codeReward)
+		if isFullKit then
+			applyFullDevTestKit(data)
+		end
 		return true
-	end, "Retention")
+	end, if isFullKit then "Full" else "Retention")
 
 	if not ok then
 		return { Success = false, Message = failMessage }
+	end
+
+	if isFullKit then
+		refreshSquadStats(player)
+		return {
+			Success = true,
+			Message = string.format("Redeemed %s! Unlocked all Units, Gear, Materials, Worlds & Achievements.", normalizedCode),
+			Data = { Code = normalizedCode },
+		}
 	end
 
 	return {

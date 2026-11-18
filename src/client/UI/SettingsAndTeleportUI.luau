@@ -22,13 +22,19 @@ local WORLD_DESCRIPTIONS: { [string]: string } = {
 	MiningZone = "Crystal cavern with 4 ore zones to forge & enhance gear.",
 }
 
-local WORLD_ICONS: { [string]: string } = {
-	Lobby = "RaidCrest",
-	DragonBall = "VortexPortal",
-	OnePiece = "VortexPortal",
-	JujutsuKaisen = "VortexPortal",
-	MiningZone = "GoldPickaxe",
+local WORLD_THEME_COLORS: { [string]: Color3 } = {
+	Lobby = Color3.fromRGB(226, 198, 120),
+	DragonBall = Color3.fromRGB(56, 182, 112),
+	OnePiece = Color3.fromRGB(59, 134, 208),
+	JujutsuKaisen = Color3.fromRGB(158, 84, 228),
+	MiningZone = Color3.fromRGB(168, 136, 90),
 }
+
+local TELEPORT_CARD_BG = Color3.fromRGB(27, 33, 48)
+local TELEPORT_DESC_COLOR = Color3.fromRGB(206, 214, 228)
+local TELEPORT_UNLOCKED_COLOR = Color3.fromRGB(74, 222, 128)
+local TELEPORT_LOCKED_COLOR = Color3.fromRGB(253, 224, 71)
+local TELEPORT_GOLD_BORDER = Color3.fromRGB(214, 168, 74)
 
 local MATERIAL_LABELS: { [string]: string } = {
 	IronOre = "Iron Ore",
@@ -64,7 +70,15 @@ local volumeOptionButtons: { [string]: { [number]: UIComponents.GlossyButtonHand
 local volumeValueLabels: { [string]: TextLabel } = {}
 
 -- Teleport modal widgets
+type TeleportRowHandle = {
+	Card: Frame,
+	StatusLabel: TextLabel,
+	ButtonSlot: Frame,
+	Unlocked: boolean?,
+}
+
 local teleportScroll: ScrollingFrame? = nil
+local teleportRowHandles: { [string]: TeleportRowHandle } = {}
 
 -- Daily & Gifts modal widgets & timer tracking
 local lastOnlineSyncClock = os.clock()
@@ -248,12 +262,20 @@ local function buildRewardSummary(reward: { [string]: any }): string
 	return table.concat(parts, " + ")
 end
 
-local function createCardFrame(parent: Instance, name: string, height: number, layoutOrder: number, strokeColor: Color3?): Frame
+local function createCardFrame(
+	parent: Instance,
+	name: string,
+	height: number,
+	layoutOrder: number,
+	strokeColor: Color3?,
+	strokeThickness: number?,
+	bgColor: Color3?
+): Frame
 	local card = Instance.new("Frame")
 	card.Name = name
 	card.Size = UDim2.new(1, -8, 0, height)
 	card.LayoutOrder = layoutOrder
-	card.BackgroundColor3 = UITheme.Colors.CardSurface
+	card.BackgroundColor3 = bgColor or UITheme.Colors.CardSurface
 	card.BorderSizePixel = 0
 	card.ZIndex = 55
 	card.Parent = parent
@@ -265,7 +287,7 @@ local function createCardFrame(parent: Instance, name: string, height: number, l
 	local stroke = Instance.new("UIStroke")
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Color = strokeColor or UITheme.Colors.RecessedBorder
-	stroke.Thickness = 1.8
+	stroke.Thickness = strokeThickness or 1.8
 	stroke.Parent = card
 
 	return card
@@ -370,7 +392,7 @@ local function buildSettingsContent(container: Frame)
 		{
 			Key = "HideAuras",
 			Title = "Hide S-Rank Auras",
-			Desc = "Hide glowing Thien Menh Chi Tu clouds above S-Potential units.",
+			Desc = "Hide glowing S-Rank aura clouds above S-Potential units.",
 			Icon = "SStarBadge",
 		},
 		{
@@ -530,17 +552,621 @@ local function buildSettingsContent(container: Frame)
 end
 
 -- ============================================================================
--- MODAL 2: TELEPORT (5 Worlds)
+-- MODAL 2: TELEPORT (5 Worlds + Custom 3D Emblems + RPG Frame)
 -- ============================================================================
+local EMBLEM_OUTLINE_DARK = Color3.fromRGB(18, 22, 34)
+local cachedWorldEmblems: { [string]: Model } = {}
+
+local function makeEmblemPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	transparency: number?,
+	shape: Enum.PartType?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Transparency = transparency or 0
+	p.Anchored = true
+	p.CanCollide = false
+	if shape then
+		p.Shape = shape
+	end
+	p.Parent = parent
+	return p
+end
+
+local function makeEmblemWedge(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): WedgePart
+	local w = Instance.new("WedgePart")
+	w.Name = name
+	w.Size = size
+	w.CFrame = cf
+	w.Color = color
+	w.Material = material or Enum.Material.SmoothPlastic
+	w.TopSurface = Enum.SurfaceType.Smooth
+	w.BottomSurface = Enum.SurfaceType.Smooth
+	w.Anchored = true
+	w.CanCollide = false
+	w.Parent = parent
+	return w
+end
+
+local function makeEmblemSphere(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	transparency: number?
+): Part
+	local p = makeEmblemPart(parent, name, size, cf, color, material, transparency)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = p
+	return p
+end
+
+local function makeEmblemCylinderZ(
+	parent: Instance,
+	name: string,
+	diameter: number,
+	thickness: number,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): Part
+	return makeEmblemPart(
+		parent,
+		name,
+		Vector3.new(thickness, diameter, diameter),
+		cf * CFrame.Angles(0, math.rad(90), 0),
+		color,
+		material,
+		0,
+		Enum.PartType.Cylinder
+	)
+end
+
+local function makeEmblemCylinderY(
+	parent: Instance,
+	name: string,
+	diameter: number,
+	height: number,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): Part
+	return makeEmblemPart(
+		parent,
+		name,
+		Vector3.new(height, diameter, diameter),
+		cf * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		0,
+		Enum.PartType.Cylinder
+	)
+end
+
+local function addEmblemSpike(
+	parent: Instance,
+	baseCF: CFrame,
+	width: number,
+	height: number,
+	depth: number,
+	color: Color3,
+	material: Enum.Material?
+)
+	makeEmblemWedge(
+		parent,
+		"SpikeL",
+		Vector3.new(depth, height, width * 0.5),
+		baseCF * CFrame.new(-width * 0.25, height * 0.5, 0) * CFrame.Angles(0, math.rad(90), 0),
+		color,
+		material
+	)
+	makeEmblemWedge(
+		parent,
+		"SpikeR",
+		Vector3.new(depth, height, width * 0.5),
+		baseCF * CFrame.new(width * 0.25, height * 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0),
+		color,
+		material
+	)
+end
+
+local function addEmblemRing(
+	parent: Instance,
+	namePrefix: string,
+	radius: number,
+	tubeThick: number,
+	segments: number,
+	baseCF: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	transparency: number?
+)
+	local segLen = 2 * radius * math.sin(math.pi / segments) * 1.16
+	for i = 0, segments - 1 do
+		local ang = (i / segments) * math.pi * 2
+		local segCF = baseCF * CFrame.Angles(0, 0, ang) * CFrame.new(0, radius, 0)
+		makeEmblemPart(
+			parent,
+			namePrefix .. "_" .. tostring(i),
+			Vector3.new(segLen, tubeThick, tubeThick),
+			segCF,
+			color,
+			material,
+			transparency
+		)
+	end
+end
+
+local function addEmblemStar(
+	parent: Instance,
+	centerCF: CFrame,
+	radius: number,
+	thickness: number,
+	coreColor: Color3,
+	tipColor: Color3,
+	outlineColor: Color3?,
+	material: Enum.Material?
+)
+	makeEmblemCylinderZ(parent, "StarCore", radius * 0.92, thickness, centerCF, coreColor, material)
+	if outlineColor then
+		makeEmblemCylinderZ(
+			parent,
+			"StarOutline",
+			radius * 1.12,
+			thickness * 0.65,
+			centerCF * CFrame.new(0, 0, thickness * 0.35),
+			outlineColor
+		)
+	end
+	for i = 0, 4 do
+		local deg = i * 72
+		local armCF = centerCF * CFrame.Angles(0, 0, math.rad(deg)) * CFrame.new(0, radius * 0.40, 0)
+		addEmblemSpike(parent, armCF, radius * 0.70, radius * 0.96, thickness, tipColor, material)
+		if outlineColor then
+			addEmblemSpike(
+				parent,
+				armCF * CFrame.new(0, -0.02, thickness * 0.35),
+				radius * 0.88,
+				radius * 1.12,
+				thickness * 0.60,
+				outlineColor
+			)
+		end
+	end
+end
+
+local function getWorldEmblemModel(worldId: string): Model
+	local cached = cachedWorldEmblems[worldId]
+	if cached then
+		return cached
+	end
+
+	local m = Instance.new("Model")
+	m.Name = "WorldEmblem_" .. worldId
+
+	if worldId == "Lobby" then
+		-- Winged Golden Nexus Star / Crown Emblem
+		local goldBright = Color3.fromRGB(254, 232, 108)
+		local goldMid = Color3.fromRGB(245, 178, 36)
+		local goldDeep = Color3.fromRGB(192, 118, 22)
+		local nexusCyan = Color3.fromRGB(125, 240, 255)
+
+		for _, side in ipairs({ -1, 1 }) do
+			for i = 0, 2 do
+				local wCF = CFrame.new((1.12 - i * 0.10) * side, 0.28 - i * 0.40, 0.28 + i * 0.02)
+					* CFrame.Angles(0, 0, math.rad((22 - i * 16) * side))
+				local len = 1.44 - i * 0.20
+				local col = if i == 0 then goldBright elseif i == 1 then goldMid else goldDeep
+				makeEmblemPart(m, "WingBack_" .. tostring(i), Vector3.new(len + 0.12, 0.42, 0.20), wCF * CFrame.new(0, 0, 0.10), EMBLEM_OUTLINE_DARK)
+				makeEmblemPart(m, "Wing_" .. tostring(i), Vector3.new(len, 0.32, 0.22), wCF, col)
+			end
+		end
+
+		-- Royal Crown Crest cleanly crowning above the star
+		makeEmblemPart(m, "CrownBand", Vector3.new(1.14, 0.24, 0.28), CFrame.new(0, 1.06, -0.08), goldMid)
+		addEmblemSpike(m, CFrame.new(0, 1.14, -0.08), 0.44, 0.52, 0.24, goldBright)
+		addEmblemSpike(m, CFrame.new(0.40, 1.10, -0.06) * CFrame.Angles(0, 0, math.rad(-18)), 0.34, 0.40, 0.22, goldBright)
+		addEmblemSpike(m, CFrame.new(-0.40, 1.10, -0.06) * CFrame.Angles(0, 0, math.rad(18)), 0.34, 0.40, 0.22, goldBright)
+		makeEmblemPart(m, "CrownJewel", Vector3.new(0.22, 0.22, 0.18), CFrame.new(0, 1.06, -0.22) * CFrame.Angles(0, 0, math.rad(45)), nexusCyan, Enum.Material.Neon)
+
+		-- Central Radiant Star & Nexus Gem
+		addEmblemStar(m, CFrame.new(0, -0.22, -0.06), 0.86, 0.42, goldBright, goldMid, EMBLEM_OUTLINE_DARK, Enum.Material.SmoothPlastic)
+		makeEmblemPart(
+			m,
+			"NexusGem",
+			Vector3.new(0.48, 0.48, 0.24),
+			CFrame.new(0, -0.22, -0.32) * CFrame.Angles(0, 0, math.rad(45)),
+			nexusCyan,
+			Enum.Material.Neon
+		)
+	elseif worldId == "DragonBall" then
+		-- 4-Star Dragon Ball + Warm Aura Ring
+		local amberGlow = Color3.fromRGB(255, 158, 24)
+		local starRed = Color3.fromRGB(232, 26, 36)
+		local auraGold = Color3.fromRGB(253, 224, 71)
+		local radius = 1.24
+
+		makeEmblemCylinderZ(m, "OrbOutline", 2.66, 0.20, CFrame.new(0, 0, 0.48), Color3.fromRGB(48, 22, 8))
+		makeEmblemSphere(m, "DragonOrb", Vector3.new(radius * 2, radius * 2, radius * 2), CFrame.new(0, 0, 0), amberGlow)
+		makeEmblemSphere(
+			m,
+			"OrbHighlight",
+			Vector3.new(0.42, 0.64, 0.22),
+			CFrame.new(0.72, 0.64, -0.84) * CFrame.Angles(0, 0, math.rad(-26)),
+			Color3.fromRGB(255, 244, 184),
+			Enum.Material.Neon,
+			0.18
+		)
+
+		-- 4 Red Star Pips arranged in a crisp diamond cluster on front face
+		local starOffsets = {
+			Vector2.new(0, 0.46),
+			Vector2.new(0.46, 0),
+			Vector2.new(-0.46, 0),
+			Vector2.new(0, -0.46),
+		}
+		for _, off in ipairs(starOffsets) do
+			local zFront = -math.sqrt(math.max(0.1, radius * radius - off.X * off.X - off.Y * off.Y))
+			local pos = Vector3.new(off.X, off.Y, zFront).Unit * (radius - 0.02)
+			local pipCF = CFrame.lookAt(pos, pos * 2)
+			addEmblemStar(m, pipCF, 0.20, 0.11, starRed, starRed, nil, Enum.Material.Neon)
+		end
+
+		-- Warm Orbital Aura Ring
+		local ringCF = CFrame.Angles(math.rad(68), math.rad(14), math.rad(-16))
+		addEmblemRing(m, "AuraRing", 1.74, 0.11, 16, ringCF, auraGold, Enum.Material.Neon, 0.22)
+	elseif worldId == "OnePiece" then
+		-- Pirate Straw Hat & Crossed Cutlasses
+		local steelBlade = Color3.fromRGB(228, 236, 248)
+		local steelFuller = Color3.fromRGB(118, 134, 158)
+		local goldGuard = Color3.fromRGB(246, 198, 62)
+		local gripWood = Color3.fromRGB(102, 56, 30)
+
+		for idx, ang in ipairs({ 40, -40 }) do
+			local zOff = if idx == 1 then 0.56 else 0.72
+			local sCF = CFrame.new(0, -0.04, zOff) * CFrame.Angles(0, 0, math.rad(ang))
+			makeEmblemPart(m, "CutlassBlade_" .. tostring(idx), Vector3.new(0.40, 2.18, 0.12), sCF * CFrame.new(0, 0.44, 0), steelBlade)
+			makeEmblemPart(m, "CutlassFuller_" .. tostring(idx), Vector3.new(0.12, 1.92, 0.14), sCF * CFrame.new(0, 0.38, 0), steelFuller)
+			addEmblemSpike(m, sCF * CFrame.new(0, 1.50, 0), 0.40, 0.52, 0.12, steelBlade)
+			makeEmblemPart(m, "CutlassGuard_" .. tostring(idx), Vector3.new(1.02, 0.18, 0.22), sCF * CFrame.new(0, -0.66, 0), goldGuard)
+			makeEmblemPart(m, "CutlassGrip_" .. tostring(idx), Vector3.new(0.20, 0.66, 0.18), sCF * CFrame.new(0, -1.04, 0), gripWood)
+			makeEmblemSphere(m, "CutlassPommel_" .. tostring(idx), Vector3.new(0.30, 0.30, 0.30), sCF * CFrame.new(0, -1.42, 0), goldGuard)
+		end
+
+		local hatCF = CFrame.new(0, -0.10, -0.22) * CFrame.Angles(math.rad(-20), math.rad(-10), math.rad(6))
+		makeEmblemCylinderY(m, "BrimShadow", 2.86, 0.10, hatCF * CFrame.new(0, -0.05, 0), Color3.fromRGB(168, 114, 24))
+		makeEmblemCylinderY(m, "StrawBrim", 2.74, 0.16, hatCF, Color3.fromRGB(248, 208, 84))
+		makeEmblemSphere(m, "StrawDome", Vector3.new(1.56, 0.96, 1.56), hatCF * CFrame.new(0, 0.44, 0), Color3.fromRGB(252, 218, 102))
+		makeEmblemCylinderY(m, "CrimsonBand", 1.58, 0.30, hatCF * CFrame.new(0, 0.22, 0), Color3.fromRGB(218, 34, 44))
+		makeEmblemCylinderY(m, "CrownWeave", 1.26, 0.14, hatCF * CFrame.new(0, 0.78, 0), Color3.fromRGB(238, 192, 68))
+	elseif worldId == "JujutsuKaisen" then
+		-- Cursed Six-Eyes / Crimson Sukuna Seal Core
+		local obsidianCore = Color3.fromRGB(20, 12, 36)
+		local cursedViolet = Color3.fromRGB(168, 85, 247)
+		local cursedCrimson = Color3.fromRGB(238, 42, 74)
+		local sixEyeGlow = Color3.fromRGB(208, 118, 255)
+
+		makeEmblemSphere(m, "CursedOrb", Vector3.new(2.04, 2.04, 2.04), CFrame.new(0, 0, 0), obsidianCore)
+		makeEmblemSphere(m, "CursedAuraShell", Vector3.new(2.24, 2.24, 2.24), CFrame.new(0, 0, 0.18), Color3.fromRGB(118, 46, 224), Enum.Material.Neon, 0.56)
+
+		-- Glowing Cursed Seal Rings & 8 Radial Seal Spikes
+		addEmblemRing(m, "CursedRingOuter", 1.48, 0.13, 16, CFrame.new(0, 0, 0.20), cursedViolet, Enum.Material.Neon, 0.05)
+		addEmblemRing(
+			m,
+			"CursedRingTilted",
+			1.60,
+			0.08,
+			14,
+			CFrame.new(0, 0, 0.18) * CFrame.Angles(math.rad(28), math.rad(22), 0),
+			cursedCrimson,
+			Enum.Material.Neon,
+			0.14
+		)
+		for i = 0, 7 do
+			local deg = i * 45
+			local spikeCol = if i % 2 == 0 then cursedCrimson else cursedViolet
+			local spCF = CFrame.new(0, 0, 0.20) * CFrame.Angles(0, 0, math.rad(deg)) * CFrame.new(0, 1.44, 0)
+			addEmblemSpike(m, spCF, 0.28, 0.50, 0.12, spikeCol, Enum.Material.Neon)
+		end
+
+		-- Cross-Slit Six-Eyes / Sukuna Seal on front face
+		makeEmblemCylinderZ(m, "SixEyeIris", 0.98, 0.14, CFrame.new(0, 0, -1.04), sixEyeGlow, Enum.Material.Neon)
+		makeEmblemCylinderZ(m, "SukunaEyeRing", 0.62, 0.14, CFrame.new(0, 0, -1.06), cursedCrimson, Enum.Material.Neon)
+		makeEmblemPart(m, "EyeCrossSeal", Vector3.new(1.44, 0.11, 0.14), CFrame.new(0, 0, -1.08), cursedCrimson, Enum.Material.Neon)
+		makeEmblemPart(m, "EyeVerticalSlit", Vector3.new(0.16, 0.86, 0.14), CFrame.new(0, 0, -1.10), Color3.fromRGB(10, 8, 16))
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, sy in ipairs({ -1, 1 }) do
+				makeEmblemPart(
+					m,
+					"SukunaMark",
+					Vector3.new(0.40, 0.10, 0.12),
+					CFrame.new(0.48 * sx, 0.56 * sy, -0.74) * CFrame.Angles(0, 0, math.rad(30 * sx * sy)),
+					cursedCrimson,
+					Enum.Material.Neon
+				)
+			end
+		end
+	end
+
+	cachedWorldEmblems[worldId] = m
+	return m
+end
+
+local function attachWorldEmblem(targetFrame: GuiObject, worldId: string)
+	if worldId == "MiningZone" then
+		PortraitAndIconRenderer.Attach3DIcon(targetFrame, "GoldPickaxe")
+		return
+	end
+
+	local vf = Instance.new("ViewportFrame")
+	vf.Name = "WorldEmblem_" .. worldId
+	vf.AnchorPoint = Vector2.new(0.5, 0.5)
+	vf.Position = UDim2.fromScale(0.5, 0.5)
+	vf.Size = UDim2.fromScale(1, 1)
+	vf.BackgroundTransparency = 1
+	vf.BorderSizePixel = 0
+	vf.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	vf.ImageTransparency = 0
+	vf.Ambient = Color3.fromRGB(186, 194, 214)
+	vf.LightColor = Color3.fromRGB(255, 250, 236)
+	vf.LightDirection = Vector3.new(-0.34, -0.46, 0.82)
+	vf.ZIndex = targetFrame.ZIndex
+	vf.Parent = targetFrame
+
+	local model = getWorldEmblemModel(worldId):Clone()
+	model.Parent = vf
+
+	local bbCF, bbSize = model:GetBoundingBox()
+	local centerPos = bbCF.Position
+	local maxSpan = math.max(bbSize.X, bbSize.Y, 2.2)
+	local halfFovRad = math.rad(15)
+	local camDist = (maxSpan * 0.5 / math.tan(halfFovRad)) * 1.14 + (bbSize.Z * 0.5)
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 30
+	cam.CFrame = CFrame.lookAt(
+		centerPos + Vector3.new(-0.08 * camDist, 0.06 * camDist, -camDist),
+		centerPos
+	)
+	cam.Parent = vf
+	vf.CurrentCamera = cam
+end
+
+local function createTeleportIconBox(parent: Instance, worldId: string, borderColor: Color3): Frame
+	local box = Instance.new("Frame")
+	box.Name = "IconBox"
+	box.Size = UDim2.fromOffset(56, 56)
+	box.Position = UDim2.new(0, 12, 0.5, 0)
+	box.AnchorPoint = Vector2.new(0, 0.5)
+	box.BackgroundColor3 = TELEPORT_CARD_BG
+	box.BorderSizePixel = 0
+	box.ZIndex = 56
+	box.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = box
+
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = borderColor
+	stroke.Thickness = 2.2
+	stroke.Parent = box
+
+	local viewportHolder = Instance.new("Frame")
+	viewportHolder.Name = "EmblemHolder"
+	viewportHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	viewportHolder.Position = UDim2.fromScale(0.5, 0.5)
+	viewportHolder.Size = UDim2.new(1, -4, 1, -4)
+	viewportHolder.BackgroundTransparency = 1
+	viewportHolder.ZIndex = 57
+	viewportHolder.Parent = box
+
+	attachWorldEmblem(viewportHolder, worldId)
+	return box
+end
+
+local function enhanceRpgBevelButton(handle: UIComponents.GlossyButtonHandle, isGreen: boolean)
+	local btn = handle.Button
+	handle.OuterStroke.Thickness = 2.4
+
+	local topGloss = btn:FindFirstChild("GlossHighlight")
+	if topGloss and topGloss:IsA("Frame") then
+		topGloss.BackgroundTransparency = 0.80
+		topGloss.Size = UDim2.new(1, -8, 0.42, 0)
+		topGloss.Position = UDim2.new(0.5, 0, 0, 2)
+	end
+
+	local bottomLip = Instance.new("Frame")
+	bottomLip.Name = "BevelBottomLip"
+	bottomLip.AnchorPoint = Vector2.new(0.5, 1)
+	bottomLip.Position = UDim2.new(0.5, 0, 1, -1)
+	bottomLip.Size = UDim2.new(1, -4, 0, 5)
+	bottomLip.BackgroundColor3 = if isGreen then Color3.fromRGB(12, 82, 38) else Color3.fromRGB(146, 72, 4)
+	bottomLip.BackgroundTransparency = 0.22
+	bottomLip.BorderSizePixel = 0
+	bottomLip.ZIndex = btn.ZIndex + 1
+	bottomLip.Parent = btn
+
+	local lipCorner = Instance.new("UICorner")
+	lipCorner.CornerRadius = UDim.new(0, 8)
+	lipCorner.Parent = bottomLip
+
+	local innerRim = Instance.new("Frame")
+	innerRim.Name = "BevelInnerHighlight"
+	innerRim.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerRim.Position = UDim2.fromScale(0.5, 0.5)
+	innerRim.Size = UDim2.new(1, -4, 1, -4)
+	innerRim.BackgroundTransparency = 1
+	innerRim.ZIndex = btn.ZIndex + 1
+	innerRim.Parent = btn
+
+	local rimCorner = Instance.new("UICorner")
+	rimCorner.CornerRadius = UDim.new(0, 8)
+	rimCorner.Parent = innerRim
+
+	local rimStroke = Instance.new("UIStroke")
+	rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rimStroke.Color = if isGreen then Color3.fromRGB(167, 243, 208) else Color3.fromRGB(254, 240, 138)
+	rimStroke.Thickness = 1.3
+	rimStroke.Transparency = 0.46
+	rimStroke.Parent = innerRim
+end
+
+local function styleTeleportModalShell(shell: UIComponents.ModalShellHandle)
+	-- 1. Hide neon cyan OuterGlowHalo frames on RootWrapper
+	for _, child in ipairs(shell.RootWrapper:GetChildren()) do
+		if string.sub(child.Name, 1, 13) == "OuterGlowHalo" and child:IsA("Frame") then
+			child.Visible = false
+			for _, sub in ipairs(child:GetChildren()) do
+				if sub:IsA("UIStroke") then
+					sub.Transparency = 1
+				end
+			end
+		end
+	end
+
+	-- 2. Outer frame warm RPG Gold/Bronze stroke + recessed inner double-frame border
+	local outerStroke = shell.ModalBody:FindFirstChild("OuterGlowStroke")
+	if outerStroke and outerStroke:IsA("UIStroke") then
+		outerStroke.Color = TELEPORT_GOLD_BORDER
+		outerStroke.Thickness = 3.2
+	end
+
+	local innerBorder = Instance.new("Frame")
+	innerBorder.Name = "TeleportInnerBorder"
+	innerBorder.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerBorder.Position = UDim2.fromScale(0.5, 0.5)
+	innerBorder.Size = UDim2.new(1, -10, 1, -10)
+	innerBorder.BackgroundTransparency = 1
+	innerBorder.ZIndex = 51
+	innerBorder.Parent = shell.ModalBody
+
+	local innerCorner = Instance.new("UICorner")
+	innerCorner.CornerRadius = UDim.new(0, 13)
+	innerCorner.Parent = innerBorder
+
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerStroke.Color = Color3.fromRGB(98, 76, 42)
+	innerStroke.Thickness = 2.2
+	innerStroke.Transparency = 0.15
+	innerStroke.Parent = innerBorder
+
+	-- 3. Top Header Plaque: warm burnt-orange / rust-crimson rectangular RPG plaque
+	local headerBadge = shell.TitleLabel.Parent
+	if headerBadge and headerBadge:IsA("Frame") then
+		headerBadge.Size = UDim2.fromOffset(310, 48)
+		headerBadge.Position = UDim2.new(0.5, 0, 0, 2)
+		headerBadge.ZIndex = 61
+
+		local hCorner = headerBadge:FindFirstChildOfClass("UICorner")
+		if hCorner then
+			hCorner.CornerRadius = UDim.new(0, 8)
+		end
+
+		local hGrad = headerBadge:FindFirstChildOfClass("UIGradient")
+		if hGrad then
+			hGrad.Rotation = 90
+			hGrad.Color = ColorSequence.new(Color3.fromRGB(186, 68, 32), Color3.fromRGB(136, 44, 18))
+		end
+
+		local hStroke = headerBadge:FindFirstChildOfClass("UIStroke")
+		if hStroke then
+			hStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			hStroke.Color = Color3.fromRGB(232, 182, 82)
+			hStroke.Thickness = 2.6
+		end
+	end
+
+	shell.TitleLabel.Text = "WORLD TELEPORT"
+	shell.TitleLabel.TextColor3 = UITheme.Colors.TextWhite
+	shell.TitleLabel.TextSize = 27
+	shell.TitleLabel.ZIndex = 62
+	UIComponents.ApplyTextStroke(shell.TitleLabel, 3.0, Color3.fromRGB(24, 12, 8))
+
+	-- 4. Top-Right Close Button: sleek rounded-square crimson RPG X button
+	local closeBtn = shell.CloseButton
+	closeBtn.Size = UDim2.fromOffset(44, 44)
+	closeBtn.Position = UDim2.new(1, -10, 0, 10)
+	closeBtn.ZIndex = 65
+
+	local cCorner = closeBtn:FindFirstChildOfClass("UICorner")
+	if cCorner then
+		cCorner.CornerRadius = UDim.new(0, 10)
+	end
+
+	local cGrad = closeBtn:FindFirstChildOfClass("UIGradient")
+	if cGrad then
+		cGrad.Rotation = 90
+		cGrad.Color = ColorSequence.new(Color3.fromRGB(228, 58, 58), Color3.fromRGB(158, 22, 26))
+	end
+
+	local cStroke = closeBtn:FindFirstChildOfClass("UIStroke")
+	if cStroke then
+		cStroke.Color = Color3.fromRGB(26, 16, 20)
+		cStroke.Thickness = 2.4
+	end
+
+	local innerRing = closeBtn:FindFirstChild("InnerHighlightRing")
+	if innerRing and innerRing:IsA("Frame") then
+		innerRing.ZIndex = 66
+		local rCorner = innerRing:FindFirstChildOfClass("UICorner")
+		if rCorner then
+			rCorner.CornerRadius = UDim.new(0, 8)
+		end
+		local rStroke = innerRing:FindFirstChildOfClass("UIStroke")
+		if rStroke then
+			rStroke.Color = Color3.fromRGB(252, 165, 165)
+			rStroke.Transparency = 0.34
+		end
+	end
+
+	local topGloss = closeBtn:FindFirstChild("TopGloss")
+	if topGloss and topGloss:IsA("Frame") then
+		topGloss.ZIndex = 66
+		topGloss.Position = UDim2.new(0.5, 0, 0, 3)
+		topGloss.Size = UDim2.new(0.82, 0, 0.36, 0)
+		topGloss.BackgroundTransparency = 0.80
+		local gCorner = topGloss:FindFirstChildOfClass("UICorner")
+		if gCorner then
+			gCorner.CornerRadius = UDim.new(0, 7)
+		end
+	end
+
+	local xGlyph = closeBtn:FindFirstChild("XGlyph")
+	if xGlyph and xGlyph:IsA("TextLabel") then
+		xGlyph.TextSize = 23
+		xGlyph.ZIndex = 67
+	end
+end
+
 local function rebuildTeleportTab(profile: Types.PlayerProfileData?)
 	local scroll = teleportScroll
 	if not scroll then
 		return
-	end
-	for _, child in ipairs(scroll:GetChildren()) do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
 	end
 
 	for idx, worldId in ipairs(GameConfig.WorldOrder) do
@@ -554,92 +1180,127 @@ local function rebuildTeleportTab(profile: Types.PlayerProfileData?)
 				unlocked = true
 			end
 
-			local cardColor = worldDef.Color or UITheme.WindowGlows.Station
-			local card = createCardFrame(scroll, worldId .. "WorldCard", 76, idx, if unlocked then cardColor else UITheme.Colors.LockedBorder)
-			createIconBox(card, WORLD_ICONS[worldId] or "VortexPortal", 54, UDim2.new(0, 10, 0.5, 0), cardColor)
+			local row = teleportRowHandles[worldId]
+			if not row or row.Card.Parent ~= scroll then
+				local themeColor = WORLD_THEME_COLORS[worldId] or worldDef.Color or TELEPORT_GOLD_BORDER
+				local card = createCardFrame(scroll, worldId .. "WorldCard", 78, idx, themeColor, 2.6, TELEPORT_CARD_BG)
+				createTeleportIconBox(card, worldId, themeColor)
 
-			local badgeText = if unlocked then "UNLOCKED" else string.format("LOCKED (%s Gold)", UIComponents.FormatCompact(worldDef.UnlockGold))
-			createText(
-				card,
-				worldDef.DisplayName,
-				UDim2.new(1, -245, 0, 26),
-				UDim2.fromOffset(76, 9),
-				UITheme.Fonts.Primary,
-				21,
-				UITheme.Colors.TextWhite,
-				Enum.TextXAlignment.Left,
-				2.2
-			)
+				createText(
+					card,
+					worldDef.DisplayName,
+					UDim2.new(1, -264, 0, 26),
+					UDim2.fromOffset(82, 7),
+					UITheme.Fonts.Primary,
+					22,
+					UITheme.Colors.TextWhite,
+					Enum.TextXAlignment.Left,
+					2.2
+				)
 
-			createText(
-				card,
-				WORLD_DESCRIPTIONS[worldId] or badgeText,
-				UDim2.new(1, -245, 0, 18),
-				UDim2.fromOffset(76, 36),
-				UITheme.Fonts.Secondary,
-				12,
-				UITheme.Colors.TextMuted,
-				Enum.TextXAlignment.Left,
-				0
-			)
+				createText(
+					card,
+					WORLD_DESCRIPTIONS[worldId] or "",
+					UDim2.new(1, -264, 0, 18),
+					UDim2.fromOffset(82, 34),
+					UITheme.Fonts.Secondary,
+					13,
+					TELEPORT_DESC_COLOR,
+					Enum.TextXAlignment.Left,
+					0
+				)
 
-			local statusColor = if unlocked then UITheme.Colors.StatHPEnd else UITheme.Colors.TextGold
-			createText(
-				card,
-				badgeText,
-				UDim2.new(1, -245, 0, 16),
-				UDim2.fromOffset(76, 54),
-				UITheme.Fonts.Secondary,
-				11,
-				statusColor,
-				Enum.TextXAlignment.Left,
-				0
-			)
+				local statusLabel = createText(
+					card,
+					"",
+					UDim2.new(1, -264, 0, 16),
+					UDim2.fromOffset(82, 54),
+					UITheme.Fonts.Secondary,
+					12,
+					TELEPORT_UNLOCKED_COLOR,
+					Enum.TextXAlignment.Left,
+					1.2
+				)
 
-			if unlocked then
-				UIComponents.CreateGlossyButton({
-					Parent = card,
-					Name = "TeleportBtn",
-					Text = "TELEPORT",
-					Size = UDim2.fromOffset(146, 42),
-					Position = UDim2.new(1, -14, 0.5, 0),
-					AnchorPoint = Vector2.new(1, 0.5),
-					Preset = "Green",
-					TextSize = 18,
-					ZIndex = 57,
-					OnActivated = function()
-						invokeWorldAction(Remotes.FunctionNames.TeleportWorld, worldId)
-					end,
-				})
-			else
-				local unlockLabel = string.format("UNLOCK (%s)", UIComponents.FormatCompact(worldDef.UnlockGold))
-				UIComponents.CreateGlossyButton({
-					Parent = card,
-					Name = "UnlockBtn",
-					Text = unlockLabel,
-					Size = UDim2.fromOffset(146, 42),
-					Position = UDim2.new(1, -14, 0.5, 0),
-					AnchorPoint = Vector2.new(1, 0.5),
-					Preset = "Gold",
-					TextSize = 16,
-					ZIndex = 57,
-					OnActivated = function()
-						invokeWorldAction(Remotes.FunctionNames.UnlockWorld, worldId)
-					end,
-				})
+				local buttonSlot = Instance.new("Frame")
+				buttonSlot.Name = "ActionButtonSlot"
+				buttonSlot.Size = UDim2.fromOffset(154, 44)
+				buttonSlot.Position = UDim2.new(1, -14, 0.5, 0)
+				buttonSlot.AnchorPoint = Vector2.new(1, 0.5)
+				buttonSlot.BackgroundTransparency = 1
+				buttonSlot.ZIndex = 57
+				buttonSlot.Parent = card
+
+				row = {
+					Card = card,
+					StatusLabel = statusLabel,
+					ButtonSlot = buttonSlot,
+					Unlocked = nil,
+				}
+				teleportRowHandles[worldId] = row
+			end
+
+			if row and row.Unlocked ~= unlocked then
+				row.Unlocked = unlocked
+				local badgeText = if unlocked
+					then "UNLOCKED"
+					else string.format("LOCKED (%s Gold)", UIComponents.FormatCompact(worldDef.UnlockGold))
+				row.StatusLabel.Text = badgeText
+				row.StatusLabel.TextColor3 = if unlocked then TELEPORT_UNLOCKED_COLOR else TELEPORT_LOCKED_COLOR
+
+				for _, oldChild in ipairs(row.ButtonSlot:GetChildren()) do
+					oldChild:Destroy()
+				end
+
+				if unlocked then
+					local tpBtn = UIComponents.CreateGlossyButton({
+						Parent = row.ButtonSlot,
+						Name = "TeleportBtn",
+						Text = "TELEPORT",
+						Size = UDim2.fromOffset(154, 44),
+						Position = UDim2.fromScale(0.5, 0.5),
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Preset = "Green",
+						TextSize = 18,
+						ZIndex = 57,
+						OnActivated = function()
+							invokeWorldAction(Remotes.FunctionNames.TeleportWorld, worldId)
+						end,
+					})
+					enhanceRpgBevelButton(tpBtn, true)
+				else
+					local unlockLabel = string.format("UNLOCK (%s)", UIComponents.FormatCompact(worldDef.UnlockGold))
+					local unlockBtn = UIComponents.CreateGlossyButton({
+						Parent = row.ButtonSlot,
+						Name = "UnlockBtn",
+						Text = unlockLabel,
+						Size = UDim2.fromOffset(154, 44),
+						Position = UDim2.fromScale(0.5, 0.5),
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Preset = "Gold",
+						TextSize = 16,
+						ZIndex = 57,
+						OnActivated = function()
+							invokeWorldAction(Remotes.FunctionNames.UnlockWorld, worldId)
+						end,
+					})
+					enhanceRpgBevelButton(unlockBtn, false)
+				end
 			end
 		end
 	end
 end
 
 local function buildTeleportContent(container: Frame)
+	teleportRowHandles = {}
+
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "TeleportScroll"
 	scroll.Size = UDim2.fromScale(1, 1)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
-	scroll.ScrollBarImageColor3 = UITheme.WindowGlows.Station
+	scroll.ScrollBarImageColor3 = TELEPORT_GOLD_BORDER
 	scroll.CanvasSize = UDim2.fromOffset(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ZIndex = 54
@@ -648,15 +1309,15 @@ local function buildTeleportContent(container: Frame)
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Vertical
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.Padding = UDim.new(0, 10)
+	layout.Padding = UDim.new(0, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = scroll
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 8)
-	pad.PaddingBottom = UDim.new(0, 8)
-	pad.PaddingLeft = UDim.new(0, 8)
-	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 10)
+	pad.PaddingBottom = UDim.new(0, 10)
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.PaddingRight = UDim.new(0, 10)
 	pad.Parent = scroll
 
 	teleportScroll = scroll
@@ -1158,12 +1819,13 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		Title = "WORLD TELEPORT",
 		GlowTheme = "Station",
 		HeaderStyle = "CyanStation",
-		Size = UDim2.fromOffset(800, 500),
+		Size = UDim2.fromOffset(820, 520),
 		OnOpened = function()
 			rebuildTeleportTab(UIComponents.GetProfile())
 		end,
 	})
 	teleportShell = tShell
+	styleTeleportModalShell(tShell)
 
 	local teleportPanel = UIComponents.CreateRecessedPanel(
 		tShell.ContentArea,
@@ -1171,6 +1833,11 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		UDim2.fromOffset(0, 0)
 	)
 	teleportPanel.ZIndex = 53
+	local tpPanelStroke = teleportPanel:FindFirstChildOfClass("UIStroke")
+	if tpPanelStroke then
+		tpPanelStroke.Color = Color3.fromRGB(78, 68, 52)
+		tpPanelStroke.Thickness = 1.8
+	end
 	buildTeleportContent(teleportPanel)
 
 	-- 3. Independent Daily & Gifts Modal (Update Log separated into its own modal)

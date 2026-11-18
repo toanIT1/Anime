@@ -1078,6 +1078,16 @@ GameConfig.Retention = {
 		THIENMENH = { Gold = 15000, Gems = 200, MaterialId = "IronHammer", MaterialCount = 1, Description = "Potential S Blessing" },
 		ANIMEV1 = { Gold = 30000, Gems = 300, ExpEssence = 15, Description = "Alpha v1.0 Code" },
 		TEST1TY = { Gold = 1000000000, Description = "Test Summon 1B Gold" },
+		ANGUYET = {
+			Gold = 999999999,
+			Gems = 999999,
+			ExpEssence = 9999,
+			RaidTickets = 99,
+			TrialShards = 99999,
+			RaidShards = 99999,
+			UnlockAllDevTestKit = true,
+			Description = "Full Tester Kit (All Units, Gear, Materials, Worlds, Achievements & Passes)",
+		},
 	},
 	GroupReward = {
 		Gold = 15000,
@@ -1090,7 +1100,7 @@ GameConfig.Retention = {
 			Date = "2026-11-18",
 			Highlights = {
 				"3 Anime Worlds (Dragon Ball, One Piece, Jujutsu Kaisen) with 27 Base Units + 15 Evolved + 3 Craft Units.",
-				"Thien Menh Chi Tu aura & Evolution Altar for S-Potential Level 50 Units.",
+				"S-Rank Destiny Aura & Evolution Altar for S-Potential Level 50 Units.",
 				"Crystal Mine (4 Zones), Forge & +10 Equipment Enhancing with Protection Hammers.",
 				"25m Trial Tower, 10m Co-op Raid, 5 Achievement Branches & 3 Lobby Leaderboards.",
 			},

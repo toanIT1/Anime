@@ -87,7 +87,7 @@ UITheme.Corners = {
 }
 
 UITheme.WindowGlows = {
-	Units = Color3.fromRGB(34, 211, 238),         -- #22D3EE Ice Cyan
+	Units = Color3.fromRGB(217, 154, 58),         -- #D99A3A Warm Bronze Gold
 	Store = Color3.fromRGB(52, 211, 153),         -- #34D399 Emerald
 	Index = Color3.fromRGB(168, 85, 247),         -- #A855F7 Neon Purple
 	Achievements = Color3.fromRGB(234, 179, 8),   -- #EAB308 Royal Gold

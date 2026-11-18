@@ -16,7 +16,7 @@ local COMMANDER_CLICK_RANGE = 55
 local UNIT_ATTACK_RANGE = 55
 local ENEMY_SYNC_RADIUS = 300
 local SYNC_INTERVAL_SECONDS = 0.15
-local FORMATION_RADIUS = 7.5
+local FORMATION_RADIUS = 4.0
 local TELEPORT_SNAP_DISTANCE = 60
 local IDLE_SEARCH_RETRY_SECONDS = 0.25
 local MIN_UNIT_ATTACK_INTERVAL = 0.25
@@ -140,7 +140,7 @@ local function computeFormationPosition(cmdPos: Vector3, cmdLook: Vector3, index
 		angle = -halfSpread + (2 * halfSpread * t)
 	end
 
-	local radius = FORMATION_RADIUS + math.max(0, total - 3) * 1.25
+	local radius = FORMATION_RADIUS + math.max(0, total - 3) * 0.7
 	local offset = (-flatForward * math.cos(angle) + flatRight * math.sin(angle)) * radius
 	return cmdPos + offset
 end

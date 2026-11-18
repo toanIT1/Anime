@@ -44,6 +44,7 @@ export type HeaderBannerStyle =
 	| "TrapezoidGold"
 	| "SilverBadge"
 	| "CyanStation"
+	| "CrimsonGoldBanner"
 
 export type ModalShellProps = {
 	ModalId: string,
@@ -117,7 +118,7 @@ local function updateResponsiveScale()
 		return
 	end
 
-	local modalS = math.clamp(math.min(vp.X / 1366, vp.Y / 768), 0.56, 1.22)
+	local modalS = math.clamp(math.min(vp.X / 1080, vp.Y / 620), 0.66, 1.18)
 	local hudS = math.clamp(math.min(vp.X / 1280, math.max(0.85, vp.Y / 650)), 0.82, 1.22)
 
 	-- Full-screen layers use Size = 1 / scale from screen center so edge/center anchors stay aligned to true viewport bounds.
@@ -478,7 +479,7 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
 	btn.Text = ""
-	btn.ZIndex = 60
+	btn.ZIndex = 65
 	btn.Parent = parent
 
 	local corner = Instance.new("UICorner")
@@ -505,7 +506,7 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	innerRing.Position = UDim2.fromScale(0.5, 0.5)
 	innerRing.Size = UDim2.new(1, -6, 1, -6)
 	innerRing.BackgroundTransparency = 1
-	innerRing.ZIndex = 61
+	innerRing.ZIndex = 66
 	innerRing.Parent = btn
 
 	local innerCorner = Instance.new("UICorner")
@@ -526,7 +527,7 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	gloss.BackgroundTransparency = 0.76
 	gloss.BorderSizePixel = 0
-	gloss.ZIndex = 61
+	gloss.ZIndex = 66
 	gloss.Parent = btn
 
 	local glossCorner = Instance.new("UICorner")
@@ -541,7 +542,7 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	xLabel.Text = "X"
 	xLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 	xLabel.TextSize = 24
-	xLabel.ZIndex = 62
+	xLabel.ZIndex = 67
 	xLabel.Parent = btn
 	UIComponents.ApplyTextStroke(xLabel, 2.4)
 
@@ -1033,6 +1034,65 @@ local function buildHeaderBanner(modalBody: Frame, title: string, style: HeaderB
 		lbl.ZIndex = 62
 		lbl.Parent = banner
 		UIComponents.ApplyTextStroke(lbl, UITheme.Stroke.HeaderThickness, UITheme.Stroke.TitleBannerBrown)
+		return lbl
+	elseif style == "CrimsonGoldBanner" then
+		for side = -1, 1, 2 do
+			local ear = Instance.new("Frame")
+			ear.Name = if side < 0 then "CrimsonBannerEarLeft" else "CrimsonBannerEarRight"
+			ear.AnchorPoint = Vector2.new(0.5, 0.5)
+			ear.Position = UDim2.new(0.5, side * 212, 0, 5)
+			ear.Size = UDim2.fromOffset(26, 28)
+			ear.Rotation = side * 14
+			ear.BackgroundColor3 = Color3.fromRGB(145, 24, 24)
+			ear.BorderSizePixel = 0
+			ear.ZIndex = 60
+			ear.Parent = modalBody
+
+			local earCorner = Instance.new("UICorner")
+			earCorner.CornerRadius = UDim.new(0, 6)
+			earCorner.Parent = ear
+
+			local earStroke = Instance.new("UIStroke")
+			earStroke.Color = Color3.fromRGB(245, 190, 66)
+			earStroke.Thickness = 2.2
+			earStroke.Parent = ear
+		end
+
+		local banner = Instance.new("Frame")
+		banner.Name = "CrimsonGoldBanner"
+		banner.AnchorPoint = Vector2.new(0.5, 0.5)
+		banner.Position = UDim2.new(0.5, 0, 0, 2)
+		banner.Size = UDim2.fromOffset(430, 48)
+		banner.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		banner.BorderSizePixel = 0
+		banner.ZIndex = 61
+		banner.Parent = modalBody
+
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 12)
+		c.Parent = banner
+
+		local g = Instance.new("UIGradient")
+		g.Rotation = 90
+		g.Color = ColorSequence.new(Color3.fromRGB(185, 28, 28), Color3.fromRGB(127, 29, 29))
+		g.Parent = banner
+
+		local s = Instance.new("UIStroke")
+		s.Color = Color3.fromRGB(245, 190, 66)
+		s.Thickness = 2.6
+		s.Parent = banner
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "TitleLabel"
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = UITheme.Fonts.Primary
+		lbl.Text = title
+		lbl.TextColor3 = Color3.fromRGB(254, 240, 138)
+		lbl.TextSize = 25
+		lbl.ZIndex = 62
+		lbl.Parent = banner
+		UIComponents.ApplyTextStroke(lbl, 3.0, Color3.fromRGB(69, 26, 3))
 		return lbl
 	else
 		local badge = Instance.new("Frame")

@@ -1,12 +1,12 @@
 --!strict
 
-local InsertService = game:GetService("InsertService")
+local AssetService = game:GetService("AssetService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Types = require(ReplicatedStorage.Shared.Types)
 
 export type CatalogUnitPreset = {
 	Name: string,
@@ -15,18 +15,42 @@ export type CatalogUnitPreset = {
 	AssetIds: { number },
 }
 
-type PreparedPresetAssets = {
-	Description: HumanoidDescription,
-	Accessories: { Accessory },
-	FallbackShirt: Shirt?,
-	FallbackPants: Pants?,
-	FallbackTShirt: ShirtGraphic?,
-	FallbackFace: Decal?,
+type R15UnitPalette = {
+	Skin: Color3,
+	Torso: Color3,
+	LowerTorso: Color3,
+	UpperArm: Color3,
+	LowerArm: Color3,
+	Hand: Color3,
+	UpperLeg: Color3,
+	LowerLeg: Color3,
+	Foot: Color3,
+	Collar: Color3?,
+	Wristband: Color3?,
+	BootCuff: Color3?,
+	Belt: Color3?,
+	Hair: Color3?,
+	HairNeon: boolean?,
+	HeightScale: number?,
+	WidthScale: number?,
+	DepthScale: number?,
+}
+
+type GraftOptions = {
+	SkipFaceAndHairIfCatalog: boolean,
+}
+
+type SculptAppearanceOptions = {
+	ApplyUpper: boolean?,
+	ApplyLower: boolean?,
+	PreserveHeadColor: boolean?,
 }
 
 local UnitModelFactory = {}
 
-local MAX_BUILD_WORKERS = 4
+local R15_VERSION = 2
+local PROCEDURAL_BUILD_WORKERS = 4
+local MAX_BUILD_WORKERS = 2
 
 local CHARACTER_CATALOG_DATA: { CatalogUnitPreset } = {
 	{ Name = "Son Goku", UnitId = "DB_Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 132901309709437, 94461657872694 } },
@@ -59,8 +83,755 @@ local DISABLED_HUMANOID_STATES: { Enum.HumanoidStateType } = {
 	Enum.HumanoidStateType.Dead,
 }
 
+local R6_CORE_PART_NAMES: { [string]: boolean } = {
+	HumanoidRootPart = true,
+	Torso = true,
+	Head = true,
+	LeftArm = true,
+	RightArm = true,
+	LeftLeg = true,
+	RightLeg = true,
+}
+
+local WEAPON_DETAIL_PREFIXES: { string } = {
+	"Weapon",
+	"Kanabo",
+	"Clima",
+	"Hammer",
+	"Cleaver",
+	"InvertedSpear",
+	"Kabuto",
+	"EnergyOrb",
+}
+
+local TORSO_DETAIL_PREFIXES: { string } = {
+	"Back",
+	"Cape",
+	"Hagoromo",
+	"AuraSpike",
+}
+
+local HIP_DETAIL_PREFIXES: { string } = {
+	"HipKatana",
+}
+
+local BLOCKY_HAIR_PREFIXES: { string } = {
+	"HairOrCrown",
+	"HairSpike",
+	"TallSpike",
+	"HairBack",
+	"HairBang",
+}
+
+local SKIN_ANIME = Color3.fromRGB(255, 214, 178)
+local SKIN_WARM = Color3.fromRGB(245, 200, 162)
+local SKIN_TAN = Color3.fromRGB(224, 174, 130)
+local SKIN_NAMEK = Color3.fromRGB(102, 187, 106)
+local SKIN_PANDA = Color3.fromRGB(242, 242, 248)
+local SKIN_CHOPPER = Color3.fromRGB(212, 162, 114)
+local SKIN_KAIDO = Color3.fromRGB(236, 198, 172)
+local SKIN_KAIDO_FLAME = Color3.fromRGB(255, 148, 78)
+
+local GLOVE_WHITE = Color3.fromRGB(242, 244, 250)
+local BOOT_DARK = Color3.fromRGB(28, 32, 44)
+local SANDAL_WOOD = Color3.fromRGB(168, 128, 86)
+
+local function makePalette(cfg: {
+	Skin: Color3?,
+	Torso: Color3,
+	LowerTorso: Color3?,
+	UpperArm: Color3?,
+	LowerArm: Color3?,
+	Hand: Color3?,
+	Leg: Color3,
+	LowerLeg: Color3?,
+	Foot: Color3?,
+	Collar: Color3?,
+	Wristband: Color3?,
+	BootCuff: Color3?,
+	Belt: Color3?,
+	Hair: Color3?,
+	HairNeon: boolean?,
+	HeightScale: number?,
+	WidthScale: number?,
+	DepthScale: number?,
+}): R15UnitPalette
+	local skin = cfg.Skin or SKIN_ANIME
+	return {
+		Skin = skin,
+		Torso = cfg.Torso,
+		LowerTorso = cfg.LowerTorso or cfg.Leg,
+		UpperArm = cfg.UpperArm or cfg.Torso,
+		LowerArm = cfg.LowerArm or skin,
+		Hand = cfg.Hand or skin,
+		UpperLeg = cfg.Leg,
+		LowerLeg = cfg.LowerLeg or cfg.Leg,
+		Foot = cfg.Foot or BOOT_DARK,
+		Collar = cfg.Collar,
+		Wristband = cfg.Wristband,
+		BootCuff = cfg.BootCuff,
+		Belt = cfg.Belt,
+		Hair = cfg.Hair,
+		HairNeon = cfg.HairNeon,
+		HeightScale = cfg.HeightScale,
+		WidthScale = cfg.WidthScale,
+		DepthScale = cfg.DepthScale,
+	}
+end
+
+local UNIT_PALETTES: { [string]: R15UnitPalette } = {
+	-- Dragon Ball (15)
+	DB_Krillin = makePalette({
+		Torso = Color3.fromRGB(238, 114, 38),
+		LowerTorso = Color3.fromRGB(238, 114, 38),
+		UpperArm = Color3.fromRGB(36, 78, 178),
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(238, 114, 38),
+		Foot = Color3.fromRGB(34, 42, 62),
+		Collar = Color3.fromRGB(36, 78, 178),
+		Wristband = Color3.fromRGB(36, 78, 178),
+		BootCuff = Color3.fromRGB(238, 240, 248),
+		Belt = Color3.fromRGB(36, 78, 178),
+	}),
+	DB_Yamcha = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(232, 108, 44),
+		LowerTorso = Color3.fromRGB(232, 108, 44),
+		UpperArm = SKIN_WARM,
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(232, 108, 44),
+		Foot = Color3.fromRGB(32, 36, 48),
+		Collar = Color3.fromRGB(48, 88, 184),
+		Wristband = Color3.fromRGB(48, 88, 184),
+		BootCuff = Color3.fromRGB(236, 238, 244),
+		Belt = Color3.fromRGB(48, 88, 184),
+		Hair = Color3.fromRGB(28, 28, 36),
+	}),
+	DB_Tien = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(64, 152, 92),
+		LowerTorso = Color3.fromRGB(52, 128, 78),
+		UpperArm = SKIN_WARM,
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(52, 128, 78),
+		Foot = Color3.fromRGB(36, 40, 52),
+		Wristband = Color3.fromRGB(224, 68, 68),
+		BootCuff = Color3.fromRGB(240, 240, 246),
+		Belt = Color3.fromRGB(238, 206, 92),
+	}),
+	DB_Piccolo = makePalette({
+		Skin = SKIN_NAMEK,
+		Torso = Color3.fromRGB(116, 62, 168),
+		LowerTorso = Color3.fromRGB(116, 62, 168),
+		UpperArm = SKIN_NAMEK,
+		LowerArm = SKIN_NAMEK,
+		Leg = Color3.fromRGB(116, 62, 168),
+		Foot = Color3.fromRGB(132, 82, 56),
+		Collar = Color3.fromRGB(238, 240, 248),
+		Belt = Color3.fromRGB(214, 64, 72),
+		HeightScale = 1.08,
+		WidthScale = 1.04,
+	}),
+	DB_Gohan = makePalette({
+		Torso = Color3.fromRGB(112, 66, 178),
+		LowerTorso = Color3.fromRGB(112, 66, 178),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(112, 66, 178),
+		Foot = Color3.fromRGB(34, 42, 64),
+		Wristband = Color3.fromRGB(218, 62, 68),
+		BootCuff = Color3.fromRGB(238, 240, 246),
+		Belt = Color3.fromRGB(218, 62, 68),
+		Hair = Color3.fromRGB(26, 28, 36),
+	}),
+	DB_Gohan_Evo = makePalette({
+		Torso = Color3.fromRGB(108, 62, 172),
+		LowerTorso = Color3.fromRGB(92, 52, 148),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(92, 52, 148),
+		Foot = Color3.fromRGB(36, 40, 56),
+		Wristband = Color3.fromRGB(228, 56, 78),
+		BootCuff = Color3.fromRGB(235, 240, 248),
+		Belt = Color3.fromRGB(228, 56, 78),
+		Hair = Color3.fromRGB(232, 238, 248),
+		HairNeon = true,
+	}),
+	DB_Trunks = makePalette({
+		Torso = Color3.fromRGB(68, 118, 212),
+		LowerTorso = Color3.fromRGB(42, 46, 58),
+		UpperArm = Color3.fromRGB(68, 118, 212),
+		LowerArm = Color3.fromRGB(68, 118, 212),
+		Leg = Color3.fromRGB(42, 46, 58),
+		Foot = Color3.fromRGB(212, 176, 72),
+		Collar = Color3.fromRGB(54, 96, 182),
+		BootCuff = Color3.fromRGB(212, 176, 72),
+		Belt = Color3.fromRGB(212, 176, 72),
+		Hair = Color3.fromRGB(186, 152, 238),
+	}),
+	DB_Trunks_Evo = makePalette({
+		Torso = Color3.fromRGB(72, 132, 228),
+		LowerTorso = Color3.fromRGB(42, 46, 58),
+		UpperArm = Color3.fromRGB(72, 132, 228),
+		LowerArm = Color3.fromRGB(72, 132, 228),
+		Leg = Color3.fromRGB(42, 46, 58),
+		Foot = Color3.fromRGB(255, 214, 72),
+		Collar = Color3.fromRGB(72, 218, 255),
+		BootCuff = Color3.fromRGB(255, 214, 72),
+		Belt = Color3.fromRGB(255, 214, 72),
+		Hair = Color3.fromRGB(255, 224, 72),
+		HairNeon = true,
+	}),
+	DB_Vegeta = makePalette({
+		Torso = Color3.fromRGB(238, 242, 248),
+		LowerTorso = Color3.fromRGB(42, 78, 178),
+		UpperArm = Color3.fromRGB(42, 78, 178),
+		LowerArm = Color3.fromRGB(42, 78, 178),
+		Hand = GLOVE_WHITE,
+		Leg = Color3.fromRGB(42, 78, 178),
+		Foot = GLOVE_WHITE,
+		Collar = Color3.fromRGB(245, 198, 62),
+		Wristband = GLOVE_WHITE,
+		BootCuff = Color3.fromRGB(245, 198, 62),
+		Belt = Color3.fromRGB(245, 198, 62),
+		Hair = Color3.fromRGB(24, 26, 34),
+	}),
+	DB_Vegeta_Evo = makePalette({
+		Torso = Color3.fromRGB(58, 52, 98),
+		LowerTorso = Color3.fromRGB(46, 42, 82),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Hand = GLOVE_WHITE,
+		Leg = Color3.fromRGB(46, 42, 82),
+		Foot = GLOVE_WHITE,
+		Wristband = Color3.fromRGB(178, 68, 245),
+		BootCuff = Color3.fromRGB(255, 198, 72),
+		Belt = Color3.fromRGB(255, 198, 72),
+		Hair = Color3.fromRGB(168, 74, 242),
+		HairNeon = true,
+	}),
+	DB_Goku = makePalette({
+		Torso = Color3.fromRGB(238, 114, 38),
+		LowerTorso = Color3.fromRGB(238, 114, 38),
+		UpperArm = Color3.fromRGB(32, 82, 198),
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(238, 114, 38),
+		Foot = Color3.fromRGB(32, 48, 112),
+		Collar = Color3.fromRGB(32, 82, 198),
+		Wristband = Color3.fromRGB(32, 82, 198),
+		BootCuff = Color3.fromRGB(238, 62, 62),
+		Belt = Color3.fromRGB(32, 82, 198),
+		Hair = Color3.fromRGB(24, 24, 30),
+	}),
+	DB_Goku_Evo = makePalette({
+		Torso = Color3.fromRGB(36, 72, 168),
+		LowerTorso = Color3.fromRGB(36, 72, 168),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(36, 72, 168),
+		Foot = Color3.fromRGB(30, 42, 92),
+		Wristband = Color3.fromRGB(108, 206, 255),
+		BootCuff = Color3.fromRGB(115, 206, 255),
+		Belt = Color3.fromRGB(108, 206, 255),
+		Hair = Color3.fromRGB(224, 238, 255),
+		HairNeon = true,
+	}),
+	DB_Broly = makePalette({
+		Torso = SKIN_ANIME,
+		LowerTorso = Color3.fromRGB(68, 212, 92),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(122, 56, 152),
+		Foot = Color3.fromRGB(36, 42, 48),
+		Collar = Color3.fromRGB(58, 62, 74),
+		Wristband = Color3.fromRGB(68, 212, 92),
+		BootCuff = Color3.fromRGB(240, 212, 82),
+		Belt = Color3.fromRGB(68, 212, 92),
+		Hair = Color3.fromRGB(28, 36, 32),
+		HeightScale = 1.12,
+		WidthScale = 1.16,
+		DepthScale = 1.12,
+	}),
+	DB_Broly_Evo = makePalette({
+		Torso = SKIN_ANIME,
+		LowerTorso = Color3.fromRGB(52, 238, 108),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(98, 42, 138),
+		Foot = Color3.fromRGB(32, 38, 44),
+		Wristband = Color3.fromRGB(92, 255, 112),
+		BootCuff = Color3.fromRGB(245, 255, 138),
+		Belt = Color3.fromRGB(52, 238, 108),
+		Hair = Color3.fromRGB(108, 255, 86),
+		HairNeon = true,
+		HeightScale = 1.16,
+		WidthScale = 1.20,
+		DepthScale = 1.16,
+	}),
+	DB_Vegito_Craft = makePalette({
+		Torso = Color3.fromRGB(36, 86, 198),
+		LowerTorso = Color3.fromRGB(36, 86, 198),
+		UpperArm = Color3.fromRGB(238, 114, 38),
+		LowerArm = GLOVE_WHITE,
+		Hand = GLOVE_WHITE,
+		Leg = Color3.fromRGB(36, 86, 198),
+		Foot = GLOVE_WHITE,
+		Collar = Color3.fromRGB(238, 114, 38),
+		Wristband = Color3.fromRGB(255, 212, 68),
+		BootCuff = Color3.fromRGB(255, 212, 68),
+		Belt = Color3.fromRGB(255, 212, 68),
+		Hair = Color3.fromRGB(48, 188, 255),
+		HairNeon = true,
+		HeightScale = 1.06,
+		WidthScale = 1.06,
+	}),
+
+	-- One Piece (15)
+	OP_Usopp = makePalette({
+		Skin = SKIN_TAN,
+		Torso = Color3.fromRGB(146, 118, 72),
+		LowerTorso = Color3.fromRGB(108, 86, 56),
+		UpperArm = SKIN_TAN,
+		LowerArm = SKIN_TAN,
+		Leg = Color3.fromRGB(108, 86, 56),
+		Foot = Color3.fromRGB(72, 56, 42),
+		Wristband = Color3.fromRGB(238, 240, 248),
+		Belt = Color3.fromRGB(255, 168, 52),
+		Hair = Color3.fromRGB(28, 28, 34),
+	}),
+	OP_Chopper = makePalette({
+		Skin = SKIN_CHOPPER,
+		Torso = Color3.fromRGB(110, 198, 255),
+		LowerTorso = Color3.fromRGB(162, 68, 78),
+		UpperArm = SKIN_CHOPPER,
+		LowerArm = SKIN_CHOPPER,
+		Hand = Color3.fromRGB(78, 52, 34),
+		Leg = Color3.fromRGB(162, 68, 78),
+		LowerLeg = SKIN_CHOPPER,
+		Foot = Color3.fromRGB(64, 42, 28),
+		Belt = Color3.fromRGB(240, 224, 120),
+		HeightScale = 0.88,
+		WidthScale = 0.94,
+	}),
+	OP_Nami = makePalette({
+		Torso = Color3.fromRGB(72, 168, 232),
+		LowerTorso = Color3.fromRGB(48, 82, 152),
+		UpperArm = SKIN_ANIME,
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(48, 82, 152),
+		LowerLeg = SKIN_ANIME,
+		Foot = Color3.fromRGB(196, 118, 68),
+		Wristband = Color3.fromRGB(255, 216, 72),
+		Belt = Color3.fromRGB(255, 216, 72),
+		Hair = Color3.fromRGB(245, 138, 56),
+	}),
+	OP_Sanji = makePalette({
+		Torso = Color3.fromRGB(34, 38, 52),
+		LowerTorso = Color3.fromRGB(30, 34, 46),
+		UpperArm = Color3.fromRGB(34, 38, 52),
+		LowerArm = Color3.fromRGB(34, 38, 52),
+		Leg = Color3.fromRGB(30, 34, 46),
+		Foot = Color3.fromRGB(24, 26, 36),
+		Collar = Color3.fromRGB(68, 124, 212),
+		Belt = Color3.fromRGB(232, 192, 56),
+		Hair = Color3.fromRGB(248, 218, 78),
+	}),
+	OP_Law = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(228, 198, 64),
+		LowerTorso = Color3.fromRGB(36, 38, 48),
+		UpperArm = Color3.fromRGB(36, 38, 48),
+		LowerArm = Color3.fromRGB(36, 38, 48),
+		Hand = SKIN_WARM,
+		Leg = Color3.fromRGB(48, 62, 108),
+		Foot = Color3.fromRGB(28, 30, 38),
+		Collar = Color3.fromRGB(36, 38, 48),
+		Wristband = Color3.fromRGB(92, 224, 245),
+		Belt = Color3.fromRGB(92, 224, 245),
+		Hair = Color3.fromRGB(28, 30, 38),
+	}),
+	OP_Law_Evo = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(240, 212, 72),
+		LowerTorso = Color3.fromRGB(32, 34, 44),
+		UpperArm = Color3.fromRGB(32, 34, 44),
+		LowerArm = Color3.fromRGB(32, 34, 44),
+		Hand = SKIN_WARM,
+		Leg = Color3.fromRGB(42, 54, 96),
+		Foot = Color3.fromRGB(24, 26, 36),
+		Collar = Color3.fromRGB(32, 34, 44),
+		Wristband = Color3.fromRGB(115, 245, 255),
+		Belt = Color3.fromRGB(115, 245, 255),
+		Hair = Color3.fromRGB(28, 30, 38),
+	}),
+	OP_Zoro = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(36, 98, 56),
+		LowerTorso = Color3.fromRGB(198, 52, 62),
+		UpperArm = Color3.fromRGB(36, 98, 56),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(32, 36, 44),
+		Foot = Color3.fromRGB(26, 28, 34),
+		Collar = Color3.fromRGB(48, 128, 72),
+		BootCuff = Color3.fromRGB(36, 98, 56),
+		Belt = Color3.fromRGB(198, 52, 62),
+		Hair = Color3.fromRGB(54, 178, 86),
+	}),
+	OP_Zoro_Evo = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(28, 72, 46),
+		LowerTorso = Color3.fromRGB(186, 82, 245),
+		UpperArm = Color3.fromRGB(28, 72, 46),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(28, 30, 38),
+		Foot = Color3.fromRGB(22, 24, 30),
+		Collar = Color3.fromRGB(186, 82, 245),
+		Wristband = Color3.fromRGB(186, 82, 245),
+		Belt = Color3.fromRGB(186, 82, 245),
+		Hair = Color3.fromRGB(48, 218, 98),
+	}),
+	OP_Shanks = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(238, 240, 248),
+		LowerTorso = Color3.fromRGB(198, 46, 56),
+		UpperArm = Color3.fromRGB(238, 240, 248),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(68, 56, 48),
+		Foot = SANDAL_WOOD,
+		Collar = Color3.fromRGB(32, 34, 44),
+		Belt = Color3.fromRGB(198, 46, 56),
+		Hair = Color3.fromRGB(204, 42, 52),
+	}),
+	OP_Shanks_Evo = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(238, 240, 248),
+		LowerTorso = Color3.fromRGB(148, 28, 38),
+		UpperArm = Color3.fromRGB(238, 240, 248),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(48, 38, 34),
+		Foot = SANDAL_WOOD,
+		Collar = Color3.fromRGB(168, 28, 42),
+		Wristband = Color3.fromRGB(255, 86, 86),
+		Belt = Color3.fromRGB(255, 86, 86),
+		Hair = Color3.fromRGB(232, 38, 48),
+	}),
+	OP_Luffy = makePalette({
+		Torso = Color3.fromRGB(224, 52, 56),
+		LowerTorso = Color3.fromRGB(248, 212, 72),
+		UpperArm = Color3.fromRGB(224, 52, 56),
+		LowerArm = SKIN_ANIME,
+		Leg = Color3.fromRGB(52, 92, 178),
+		LowerLeg = SKIN_ANIME,
+		Foot = SANDAL_WOOD,
+		Belt = Color3.fromRGB(248, 212, 72),
+		Hair = Color3.fromRGB(24, 24, 30),
+	}),
+	OP_Luffy_Evo = makePalette({
+		Torso = Color3.fromRGB(242, 244, 252),
+		LowerTorso = Color3.fromRGB(168, 86, 232),
+		UpperArm = Color3.fromRGB(248, 248, 255),
+		LowerArm = Color3.fromRGB(248, 248, 255),
+		Hand = Color3.fromRGB(248, 248, 255),
+		Leg = Color3.fromRGB(238, 240, 250),
+		LowerLeg = Color3.fromRGB(248, 248, 255),
+		Foot = Color3.fromRGB(248, 248, 255),
+		Wristband = Color3.fromRGB(255, 214, 96),
+		Belt = Color3.fromRGB(168, 86, 232),
+		Hair = Color3.fromRGB(248, 248, 255),
+		HairNeon = true,
+	}),
+	OP_Kaido = makePalette({
+		Skin = SKIN_KAIDO,
+		Torso = SKIN_KAIDO,
+		LowerTorso = Color3.fromRGB(240, 186, 72),
+		UpperArm = SKIN_KAIDO,
+		LowerArm = SKIN_KAIDO,
+		Leg = Color3.fromRGB(48, 52, 78),
+		Foot = Color3.fromRGB(34, 36, 48),
+		Wristband = Color3.fromRGB(72, 76, 92),
+		BootCuff = Color3.fromRGB(240, 186, 72),
+		Belt = Color3.fromRGB(240, 186, 72),
+		Hair = Color3.fromRGB(24, 26, 36),
+		HeightScale = 1.15,
+		WidthScale = 1.18,
+		DepthScale = 1.14,
+	}),
+	OP_Kaido_Evo = makePalette({
+		Skin = SKIN_KAIDO_FLAME,
+		Torso = Color3.fromRGB(255, 128, 56),
+		LowerTorso = Color3.fromRGB(255, 216, 78),
+		UpperArm = Color3.fromRGB(255, 148, 72),
+		LowerArm = Color3.fromRGB(255, 148, 72),
+		Leg = Color3.fromRGB(58, 38, 42),
+		Foot = Color3.fromRGB(42, 26, 30),
+		Wristband = Color3.fromRGB(255, 216, 78),
+		BootCuff = Color3.fromRGB(255, 118, 42),
+		Belt = Color3.fromRGB(255, 216, 78),
+		Hair = Color3.fromRGB(255, 112, 42),
+		HairNeon = true,
+		HeightScale = 1.18,
+		WidthScale = 1.22,
+		DepthScale = 1.16,
+	}),
+	OP_Roger_Craft = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(204, 48, 54),
+		LowerTorso = Color3.fromRGB(255, 206, 72),
+		UpperArm = Color3.fromRGB(212, 46, 52),
+		LowerArm = Color3.fromRGB(212, 46, 52),
+		Hand = SKIN_WARM,
+		Leg = Color3.fromRGB(36, 38, 48),
+		Foot = Color3.fromRGB(24, 26, 34),
+		Collar = Color3.fromRGB(255, 206, 72),
+		Wristband = Color3.fromRGB(255, 206, 72),
+		BootCuff = Color3.fromRGB(255, 206, 72),
+		Belt = Color3.fromRGB(255, 206, 72),
+		Hair = Color3.fromRGB(26, 28, 34),
+		HeightScale = 1.08,
+		WidthScale = 1.08,
+	}),
+
+	-- Jujutsu Kaisen (15)
+	JJK_Miwa = makePalette({
+		Torso = Color3.fromRGB(32, 44, 72),
+		LowerTorso = Color3.fromRGB(28, 38, 62),
+		UpperArm = Color3.fromRGB(32, 44, 72),
+		LowerArm = Color3.fromRGB(32, 44, 72),
+		Leg = Color3.fromRGB(28, 38, 62),
+		LowerLeg = SKIN_ANIME,
+		Foot = Color3.fromRGB(48, 38, 34),
+		Collar = Color3.fromRGB(238, 240, 248),
+		Belt = Color3.fromRGB(214, 232, 255),
+		Hair = Color3.fromRGB(118, 196, 245),
+	}),
+	JJK_Panda = makePalette({
+		Skin = SKIN_PANDA,
+		Torso = SKIN_PANDA,
+		LowerTorso = Color3.fromRGB(32, 34, 42),
+		UpperArm = Color3.fromRGB(32, 34, 42),
+		LowerArm = Color3.fromRGB(32, 34, 42),
+		Hand = Color3.fromRGB(28, 30, 38),
+		Leg = Color3.fromRGB(32, 34, 42),
+		Foot = Color3.fromRGB(24, 26, 32),
+		Wristband = Color3.fromRGB(212, 62, 72),
+		Belt = Color3.fromRGB(212, 62, 72),
+		HeightScale = 1.06,
+		WidthScale = 1.16,
+		DepthScale = 1.12,
+	}),
+	JJK_Nobara = makePalette({
+		Torso = Color3.fromRGB(34, 38, 62),
+		LowerTorso = Color3.fromRGB(34, 38, 62),
+		UpperArm = Color3.fromRGB(34, 38, 62),
+		LowerArm = Color3.fromRGB(34, 38, 62),
+		Leg = Color3.fromRGB(34, 38, 62),
+		LowerLeg = Color3.fromRGB(28, 30, 42),
+		Foot = Color3.fromRGB(92, 56, 38),
+		Collar = Color3.fromRGB(218, 178, 86),
+		Belt = Color3.fromRGB(142, 92, 56),
+		Hair = Color3.fromRGB(168, 92, 62),
+	}),
+	JJK_Nanami = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(214, 192, 118),
+		LowerTorso = Color3.fromRGB(186, 166, 102),
+		UpperArm = Color3.fromRGB(214, 192, 118),
+		LowerArm = Color3.fromRGB(214, 192, 118),
+		Leg = Color3.fromRGB(186, 166, 102),
+		Foot = Color3.fromRGB(58, 42, 32),
+		Collar = Color3.fromRGB(68, 138, 212),
+		Wristband = Color3.fromRGB(238, 240, 246),
+		Belt = Color3.fromRGB(68, 138, 212),
+		Hair = Color3.fromRGB(232, 206, 108),
+		HeightScale = 1.04,
+	}),
+	JJK_Megumi = makePalette({
+		Torso = Color3.fromRGB(34, 40, 64),
+		LowerTorso = Color3.fromRGB(28, 32, 52),
+		UpperArm = Color3.fromRGB(34, 40, 64),
+		LowerArm = Color3.fromRGB(34, 40, 64),
+		Leg = Color3.fromRGB(28, 32, 52),
+		Foot = Color3.fromRGB(22, 24, 34),
+		Collar = Color3.fromRGB(98, 66, 178),
+		Wristband = Color3.fromRGB(98, 66, 178),
+		Belt = Color3.fromRGB(98, 66, 178),
+		Hair = Color3.fromRGB(26, 30, 48),
+	}),
+	JJK_Megumi_Evo = makePalette({
+		Torso = Color3.fromRGB(24, 28, 48),
+		LowerTorso = Color3.fromRGB(20, 22, 38),
+		UpperArm = Color3.fromRGB(24, 28, 48),
+		LowerArm = Color3.fromRGB(24, 28, 48),
+		Leg = Color3.fromRGB(20, 22, 38),
+		Foot = Color3.fromRGB(18, 20, 30),
+		Collar = Color3.fromRGB(132, 92, 232),
+		Wristband = Color3.fromRGB(132, 92, 232),
+		Belt = Color3.fromRGB(132, 92, 232),
+		Hair = Color3.fromRGB(22, 24, 42),
+	}),
+	JJK_Yuji = makePalette({
+		Torso = Color3.fromRGB(32, 36, 52),
+		LowerTorso = Color3.fromRGB(30, 32, 46),
+		UpperArm = Color3.fromRGB(32, 36, 52),
+		LowerArm = Color3.fromRGB(32, 36, 52),
+		Leg = Color3.fromRGB(30, 32, 46),
+		Foot = Color3.fromRGB(214, 58, 68),
+		Collar = Color3.fromRGB(224, 68, 82),
+		Wristband = Color3.fromRGB(224, 68, 82),
+		Belt = Color3.fromRGB(224, 68, 82),
+		Hair = Color3.fromRGB(242, 132, 148),
+	}),
+	JJK_Yuji_Evo = makePalette({
+		Torso = Color3.fromRGB(36, 28, 44),
+		LowerTorso = Color3.fromRGB(28, 24, 38),
+		UpperArm = Color3.fromRGB(36, 28, 44),
+		LowerArm = Color3.fromRGB(224, 62, 82),
+		Leg = Color3.fromRGB(28, 24, 38),
+		Foot = Color3.fromRGB(242, 68, 86),
+		Collar = Color3.fromRGB(255, 86, 118),
+		Wristband = Color3.fromRGB(255, 86, 118),
+		Belt = Color3.fromRGB(255, 86, 118),
+		Hair = Color3.fromRGB(248, 148, 168),
+		HairNeon = true,
+	}),
+	JJK_Yuta = makePalette({
+		Torso = Color3.fromRGB(238, 240, 248),
+		LowerTorso = Color3.fromRGB(28, 32, 46),
+		UpperArm = Color3.fromRGB(238, 240, 248),
+		LowerArm = Color3.fromRGB(238, 240, 248),
+		Leg = Color3.fromRGB(28, 32, 46),
+		Foot = Color3.fromRGB(22, 24, 34),
+		Collar = Color3.fromRGB(28, 32, 46),
+		Wristband = Color3.fromRGB(168, 72, 232),
+		Belt = Color3.fromRGB(168, 72, 232),
+		Hair = Color3.fromRGB(32, 36, 52),
+	}),
+	JJK_Yuta_Evo = makePalette({
+		Torso = Color3.fromRGB(250, 250, 255),
+		LowerTorso = Color3.fromRGB(28, 30, 44),
+		UpperArm = Color3.fromRGB(250, 250, 255),
+		LowerArm = Color3.fromRGB(250, 250, 255),
+		Leg = Color3.fromRGB(28, 30, 44),
+		Foot = Color3.fromRGB(22, 24, 34),
+		Collar = Color3.fromRGB(198, 92, 255),
+		Wristband = Color3.fromRGB(198, 92, 255),
+		Belt = Color3.fromRGB(198, 92, 255),
+		Hair = Color3.fromRGB(24, 28, 44),
+	}),
+	JJK_Gojo = makePalette({
+		Torso = Color3.fromRGB(26, 32, 48),
+		LowerTorso = Color3.fromRGB(22, 26, 40),
+		UpperArm = Color3.fromRGB(26, 32, 48),
+		LowerArm = Color3.fromRGB(26, 32, 48),
+		Leg = Color3.fromRGB(22, 26, 40),
+		Foot = Color3.fromRGB(18, 20, 30),
+		Collar = Color3.fromRGB(38, 46, 68),
+		Wristband = Color3.fromRGB(82, 182, 255),
+		Belt = Color3.fromRGB(82, 182, 255),
+		Hair = Color3.fromRGB(238, 244, 255),
+		HeightScale = 1.04,
+	}),
+	JJK_Gojo_Evo = makePalette({
+		Torso = Color3.fromRGB(28, 36, 56),
+		LowerTorso = Color3.fromRGB(24, 28, 44),
+		UpperArm = Color3.fromRGB(28, 36, 56),
+		LowerArm = Color3.fromRGB(28, 36, 56),
+		Leg = Color3.fromRGB(24, 28, 44),
+		Foot = Color3.fromRGB(18, 22, 34),
+		Collar = Color3.fromRGB(192, 92, 255),
+		Wristband = Color3.fromRGB(192, 92, 255),
+		Belt = Color3.fromRGB(192, 92, 255),
+		Hair = Color3.fromRGB(245, 248, 255),
+		HairNeon = true,
+		HeightScale = 1.06,
+	}),
+	JJK_Sukuna = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(238, 234, 236),
+		LowerTorso = Color3.fromRGB(188, 38, 52),
+		UpperArm = SKIN_WARM,
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(32, 28, 38),
+		Foot = SANDAL_WOOD,
+		Collar = Color3.fromRGB(28, 24, 34),
+		Wristband = Color3.fromRGB(28, 24, 34),
+		Belt = Color3.fromRGB(188, 38, 52),
+		Hair = Color3.fromRGB(238, 124, 142),
+	}),
+	JJK_Sukuna_Evo = makePalette({
+		Skin = Color3.fromRGB(238, 206, 184),
+		Torso = Color3.fromRGB(178, 32, 48),
+		LowerTorso = Color3.fromRGB(255, 168, 68),
+		UpperArm = Color3.fromRGB(238, 206, 184),
+		LowerArm = Color3.fromRGB(238, 206, 184),
+		Leg = Color3.fromRGB(28, 24, 32),
+		Foot = SANDAL_WOOD,
+		Collar = Color3.fromRGB(32, 24, 36),
+		Wristband = Color3.fromRGB(32, 24, 36),
+		Belt = Color3.fromRGB(255, 168, 68),
+		Hair = Color3.fromRGB(245, 132, 152),
+		HeightScale = 1.10,
+		WidthScale = 1.10,
+		DepthScale = 1.08,
+	}),
+	JJK_Toji_Craft = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(36, 38, 46),
+		LowerTorso = Color3.fromRGB(218, 220, 228),
+		UpperArm = Color3.fromRGB(36, 38, 46),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(218, 220, 228),
+		Foot = Color3.fromRGB(32, 34, 42),
+		Wristband = Color3.fromRGB(168, 224, 255),
+		Belt = Color3.fromRGB(168, 224, 255),
+		Hair = Color3.fromRGB(26, 28, 36),
+		HeightScale = 1.06,
+		WidthScale = 1.08,
+	}),
+
+	-- Extra non-GameConfig Catalog presets fallback palettes
+	["Master Roshi"] = makePalette({
+		Skin = SKIN_WARM,
+		Torso = Color3.fromRGB(238, 128, 42),
+		LowerTorso = Color3.fromRGB(44, 48, 62),
+		UpperArm = Color3.fromRGB(238, 128, 42),
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(44, 48, 62),
+		LowerLeg = SKIN_WARM,
+		Foot = SANDAL_WOOD,
+		Collar = Color3.fromRGB(245, 240, 220),
+		Belt = Color3.fromRGB(245, 240, 220),
+	}),
+	["Nico Robin"] = makePalette({
+		Skin = Color3.fromRGB(255, 214, 175),
+		Torso = Color3.fromRGB(88, 56, 146),
+		LowerTorso = Color3.fromRGB(32, 36, 54),
+		UpperArm = Color3.fromRGB(88, 56, 146),
+		LowerArm = Color3.fromRGB(88, 56, 146),
+		Leg = Color3.fromRGB(32, 36, 54),
+		Foot = Color3.fromRGB(28, 30, 40),
+		Collar = Color3.fromRGB(238, 212, 124),
+		Belt = Color3.fromRGB(238, 212, 124),
+	}),
+	["Portgas D. Ace"] = makePalette({
+		Skin = SKIN_WARM,
+		Torso = SKIN_WARM,
+		LowerTorso = Color3.fromRGB(34, 36, 46),
+		UpperArm = SKIN_WARM,
+		LowerArm = SKIN_WARM,
+		Leg = Color3.fromRGB(34, 36, 46),
+		LowerLeg = SKIN_WARM,
+		Foot = Color3.fromRGB(28, 30, 38),
+		Collar = Color3.fromRGB(214, 48, 56),
+		Wristband = Color3.fromRGB(238, 124, 38),
+		Belt = Color3.fromRGB(238, 124, 38),
+	}),
+}
+
 local assetTypeCache: { [number]: number } = {}
-local stagingWorldModel: WorldModel? = nil
+local knownNonAssetCache: { [number]: boolean } = {}
+local bundleItemsCache: { [number]: { number } } = {}
+local catalogUpgradedKeys: { [string]: boolean } = {}
 local buildStarted = false
 
 local function ensureUnitsAssetFolder(): Folder
@@ -84,20 +855,11 @@ local function ensureUnitsAssetFolder(): Folder
 	return units :: Folder
 end
 
-local function ensureStagingWorldModel(): WorldModel
-	if stagingWorldModel and stagingWorldModel.Parent then
-		return stagingWorldModel
+local function appendCsvId(existingCsv: string, idStr: string): string
+	if existingCsv == "" then
+		return idStr
 	end
-	local existing = ServerStorage:FindFirstChild("_UnitRigStagingWorldModel")
-	if existing and existing:IsA("WorldModel") then
-		stagingWorldModel = existing
-		return existing
-	end
-	local wm = Instance.new("WorldModel")
-	wm.Name = "_UnitRigStagingWorldModel"
-	wm.Parent = ServerStorage
-	stagingWorldModel = wm
-	return wm
+	return existingCsv .. "," .. idStr
 end
 
 local function fetchAssetTypeId(assetId: number): number?
@@ -105,298 +867,199 @@ local function fetchAssetTypeId(assetId: number): number?
 	if cached then
 		return cached
 	end
-
-	local ok, info = pcall(function()
-		return MarketplaceService:GetProductInfo(assetId, Enum.InfoType.Asset)
-	end)
-	if ok and type(info) == "table" and type(info.AssetTypeId) == "number" then
-		assetTypeCache[assetId] = info.AssetTypeId
-		return info.AssetTypeId
+	if knownNonAssetCache[assetId] then
+		return nil
 	end
 
-	return nil
-end
-
-local function loadCatalogContainer(assetId: number): Instance?
-	for attempt = 1, 2 do
-		local ok, loaded = pcall(function()
-			return InsertService:LoadAsset(assetId)
+	for attempt = 1, 3 do
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfo(assetId, Enum.InfoType.Asset)
 		end)
-		if ok and typeof(loaded) == "Instance" then
-			return loaded
+		if ok and type(info) == "table" and type(info.AssetTypeId) == "number" then
+			assetTypeCache[assetId] = info.AssetTypeId
+			return info.AssetTypeId
 		end
-		if attempt == 1 then
-			task.wait(0.2)
+
+		local errText = string.lower(tostring(info))
+		if string.find(errText, "404") or string.find(errText, "bad request") or string.find(errText, "invalid") then
+			knownNonAssetCache[assetId] = true
+			return nil
+		end
+		if attempt < 3 then
+			task.wait(0.35 * attempt)
 		end
 	end
+
 	return nil
 end
 
-local function preparePresetAssets(preset: CatalogUnitPreset): PreparedPresetAssets
+local function fetchBundleAssetIds(bundleId: number): { number }?
+	local cached = bundleItemsCache[bundleId]
+	if cached then
+		return cached
+	end
+
+	for attempt = 1, 2 do
+		local ok, details = pcall(function()
+			return AssetService:GetBundleDetailsAsync(bundleId)
+		end)
+		if ok and type(details) == "table" and type(details.Items) == "table" then
+			local extracted: { number } = {}
+			for _, item in ipairs(details.Items) do
+				if type(item) == "table" and item.Type == "Asset" and type(item.Id) == "number" then
+					table.insert(extracted, item.Id)
+				end
+			end
+			bundleItemsCache[bundleId] = extracted
+			return extracted
+		end
+		if attempt < 2 then
+			task.wait(0.35)
+		end
+	end
+
+	return nil
+end
+
+local function applySingleAssetIdToDescription(
+	assetId: number,
+	assetTypeId: number,
+	desc: HumanoidDescription
+)
+	local idStr = tostring(assetId)
+
+	-- Keep desc.Head = 0 (standard R15 Head) and skip Layered Clothing (64..72, 76..77) to prevent headless/invisible limbs
+	if assetTypeId == 11 then
+		desc.Shirt = assetId
+	elseif assetTypeId == 12 then
+		desc.Pants = assetId
+	elseif assetTypeId == 18 then
+		desc.Face = assetId
+	elseif assetTypeId == 2 then
+		desc.GraphicTShirt = assetId
+	elseif assetTypeId == 27 then
+		desc.Torso = assetId
+	elseif assetTypeId == 28 then
+		desc.RightArm = assetId
+	elseif assetTypeId == 29 then
+		desc.LeftArm = assetId
+	elseif assetTypeId == 30 then
+		desc.LeftLeg = assetId
+	elseif assetTypeId == 31 then
+		desc.RightLeg = assetId
+	elseif assetTypeId == 78 then
+		desc.MoodAnimation = assetId
+	elseif assetTypeId == 8 then
+		desc.HatAccessory = appendCsvId(desc.HatAccessory, idStr)
+	elseif assetTypeId == 41 then
+		desc.HairAccessory = appendCsvId(desc.HairAccessory, idStr)
+	elseif assetTypeId == 42 then
+		desc.FaceAccessory = appendCsvId(desc.FaceAccessory, idStr)
+	elseif assetTypeId == 43 then
+		desc.NeckAccessory = appendCsvId(desc.NeckAccessory, idStr)
+	elseif assetTypeId == 44 then
+		desc.ShouldersAccessory = appendCsvId(desc.ShouldersAccessory, idStr)
+	elseif assetTypeId == 45 then
+		desc.FrontAccessory = appendCsvId(desc.FrontAccessory, idStr)
+	elseif assetTypeId == 46 then
+		desc.BackAccessory = appendCsvId(desc.BackAccessory, idStr)
+	elseif assetTypeId == 47 then
+		desc.WaistAccessory = appendCsvId(desc.WaistAccessory, idStr)
+	end
+end
+
+local function buildDescriptionForCatalogPreset(preset: CatalogUnitPreset, modelKey: string?): HumanoidDescription
 	local desc = Instance.new("HumanoidDescription")
 
-	-- Force Blocky R15 proportions (0 = classic default blocky body parts)
+	-- Default standard R15 Head & body parts (never apply DynamicHead 17/79)
 	desc.Head = 0
 	desc.Torso = 0
 	desc.LeftArm = 0
 	desc.RightArm = 0
 	desc.LeftLeg = 0
 	desc.RightLeg = 0
+	desc.BodyTypeScale = 0.30
+	desc.HeadScale = 0.98
 
 	local r = preset.SkinRGB[1] or 255
 	local g = preset.SkinRGB[2] or 204
 	local b = preset.SkinRGB[3] or 153
 	local skinColor = Color3.fromRGB(r, g, b)
+	local palette = if modelKey then UNIT_PALETTES[modelKey] else nil
+
 	desc.HeadColor = skinColor
-	desc.TorsoColor = skinColor
-	desc.LeftArmColor = skinColor
-	desc.RightArmColor = skinColor
-	desc.LeftLegColor = skinColor
-	desc.RightLegColor = skinColor
+	desc.TorsoColor = if palette then palette.Torso else skinColor
+	desc.LeftArmColor = if palette then palette.UpperArm else skinColor
+	desc.RightArmColor = if palette then palette.UpperArm else skinColor
+	desc.LeftLegColor = if palette then palette.UpperLeg else skinColor
+	desc.RightLegColor = if palette then palette.UpperLeg else skinColor
 
-	local accessories: { Accessory } = {}
-	local fallbackShirt: Shirt? = nil
-	local fallbackPants: Pants? = nil
-	local fallbackTShirt: ShirtGraphic? = nil
-	local fallbackFace: Decal? = nil
-
-	for _, assetId in ipairs(preset.AssetIds) do
-		local container = loadCatalogContainer(assetId)
-		if container then
-			local foundAnyAccessory = false
-			for _, inst in ipairs(container:GetDescendants()) do
-				if inst:IsA("Accessory") and inst:FindFirstAncestorWhichIsA("Accessory") == nil then
-					table.insert(accessories, inst:Clone())
-					foundAnyAccessory = true
-				end
-			end
-
-			if not foundAnyAccessory then
-				local shirt = container:FindFirstChildWhichIsA("Shirt", true)
-				local pants = container:FindFirstChildWhichIsA("Pants", true)
-				local tshirt = container:FindFirstChildWhichIsA("ShirtGraphic", true)
-				local decal = container:FindFirstChildWhichIsA("Decal", true)
-				local headMesh = container:FindFirstChildWhichIsA("SpecialMesh", true)
-
-				if shirt then
-					desc.Shirt = assetId
-					if fallbackShirt then
-						fallbackShirt:Destroy()
-					end
-					fallbackShirt = shirt:Clone()
-				elseif pants then
-					desc.Pants = assetId
-					if fallbackPants then
-						fallbackPants:Destroy()
-					end
-					fallbackPants = pants:Clone()
-				elseif tshirt then
-					desc.GraphicTShirt = assetId
-					if fallbackTShirt then
-						fallbackTShirt:Destroy()
-					end
-					fallbackTShirt = tshirt:Clone()
-				elseif decal then
-					desc.Face = assetId
-					if fallbackFace then
-						fallbackFace:Destroy()
-					end
-					fallbackFace = decal:Clone()
-				elseif headMesh then
-					desc.Head = assetId
-				end
-			end
-
-			container:Destroy()
+	for _, catalogId in ipairs(preset.AssetIds) do
+		local assetTypeId = fetchAssetTypeId(catalogId)
+		if assetTypeId then
+			applySingleAssetIdToDescription(catalogId, assetTypeId, desc)
 		else
-			-- Fallback to MarketplaceService type check if LoadAsset returned nil
-			local assetTypeId = fetchAssetTypeId(assetId)
-			local idStr = tostring(assetId)
-			if assetTypeId == 11 then
-				desc.Shirt = assetId
-			elseif assetTypeId == 12 then
-				desc.Pants = assetId
-			elseif assetTypeId == 18 then
-				desc.Face = assetId
-			elseif assetTypeId == 2 then
-				desc.GraphicTShirt = assetId
-			elseif assetTypeId == 17 then
-				desc.Head = assetId
-			elseif assetTypeId == 41 then
-				desc.HairAccessory = if desc.HairAccessory == "" then idStr else desc.HairAccessory .. "," .. idStr
-			elseif assetTypeId == 8 then
-				desc.HatAccessory = if desc.HatAccessory == "" then idStr else desc.HatAccessory .. "," .. idStr
-			elseif assetTypeId == 42 then
-				desc.FaceAccessory = if desc.FaceAccessory == "" then idStr else desc.FaceAccessory .. "," .. idStr
-			elseif assetTypeId == 43 then
-				desc.NeckAccessory = if desc.NeckAccessory == "" then idStr else desc.NeckAccessory .. "," .. idStr
-			elseif assetTypeId == 44 then
-				desc.ShouldersAccessory = if desc.ShouldersAccessory == "" then idStr else desc.ShouldersAccessory .. "," .. idStr
-			elseif assetTypeId == 45 then
-				desc.FrontAccessory = if desc.FrontAccessory == "" then idStr else desc.FrontAccessory .. "," .. idStr
-			elseif assetTypeId == 46 then
-				desc.BackAccessory = if desc.BackAccessory == "" then idStr else desc.BackAccessory .. "," .. idStr
-			elseif assetTypeId == 47 then
-				desc.WaistAccessory = if desc.WaistAccessory == "" then idStr else desc.WaistAccessory .. "," .. idStr
-			end
-		end
-	end
-
-	return {
-		Description = desc,
-		Accessories = accessories,
-		FallbackShirt = fallbackShirt,
-		FallbackPants = fallbackPants,
-		FallbackTShirt = fallbackTShirt,
-		FallbackFace = fallbackFace,
-	}
-end
-
-local function findMatchingRigAttachment(model: Model, targetAccessory: Accessory, attachmentName: string): (BasePart?, Attachment?)
-	for _, desc in ipairs(model:GetDescendants()) do
-		if desc:IsA("Attachment") and desc.Name == attachmentName and not desc:IsDescendantOf(targetAccessory) then
-			local parentPart = desc.Parent
-			if parentPart and parentPart:IsA("BasePart") then
-				return parentPart, desc
-			end
-		end
-	end
-	return nil, nil
-end
-
-local function hasValidRigJoint(model: Model, handle: BasePart, accessory: Accessory): boolean
-	for _, child in ipairs(handle:GetChildren()) do
-		if child:IsA("Weld") or child:IsA("Motor6D") then
-			local p0 = child.Part0
-			local p1 = child.Part1
-			if p0 and p1 then
-				if (p0 == handle and p1:IsDescendantOf(model) and not p1:IsDescendantOf(accessory))
-					or (p1 == handle and p0:IsDescendantOf(model) and not p0:IsDescendantOf(accessory))
-				then
-					return true
-				end
-			end
-		elseif child:IsA("WeldConstraint") then
-			local p0 = child.Part0
-			local p1 = child.Part1
-			if p0 and p1 then
-				if (p0 == handle and p1:IsDescendantOf(model) and not p1:IsDescendantOf(accessory))
-					or (p1 == handle and p0:IsDescendantOf(model) and not p0:IsDescendantOf(accessory))
-				then
-					return true
+			-- Expand rigid/classic assets from BundleId while skipping DynamicHead & Layered Clothing
+			local bundleAssetIds = fetchBundleAssetIds(catalogId)
+			if bundleAssetIds then
+				for _, subAssetId in ipairs(bundleAssetIds) do
+					local subTypeId = fetchAssetTypeId(subAssetId)
+					if subTypeId then
+						applySingleAssetIdToDescription(subAssetId, subTypeId, desc)
+					end
 				end
 			end
 		end
 	end
-	return false
+
+	return desc
 end
 
-local function ensureAccessoryWelded(model: Model, accessory: Accessory)
-	local handleInst = accessory:FindFirstChild("Handle")
-	if not handleInst or not handleInst:IsA("BasePart") then
-		return
-	end
-	local handle = handleInst :: BasePart
-
-	-- If Humanoid:AddAccessory already created a live weld, make sure Handle CFrame is aligned too
-	local existingWeld = handle:FindFirstChild("AccessoryWeld")
-	if existingWeld and existingWeld:IsA("Weld") and existingWeld.Part0 and existingWeld.Part1 then
-		local p0 = existingWeld.Part0
-		local p1 = existingWeld.Part1
-		if p0 == handle and p1:IsDescendantOf(model) then
-			handle.CFrame = p1.CFrame * existingWeld.C1 * existingWeld.C0:Inverse()
-			return
-		elseif p1 == handle and p0:IsDescendantOf(model) then
-			handle.CFrame = p0.CFrame * existingWeld.C0 * existingWeld.C1:Inverse()
-			return
+local function extractNativeR15Animations(model: Model)
+	local animateScript = model:FindFirstChild("Animate")
+	if not animateScript then
+		-- Preserve already-extracted R15Anims on cloned models (e.g. _Evo Catalog clones)
+		if not model:FindFirstChild("R15Anims") then
+			local animFolder = Instance.new("Folder")
+			animFolder.Name = "R15Anims"
+			animFolder.Parent = model
 		end
-	end
-
-	if hasValidRigJoint(model, handle, accessory) then
 		return
 	end
 
-	local accAtt = handle:FindFirstChildOfClass("Attachment")
-	if accAtt then
-		local bodyPart, bodyAtt = findMatchingRigAttachment(model, accessory, accAtt.Name)
-		if bodyPart and bodyAtt then
-			handle.CFrame = bodyPart.CFrame * bodyAtt.CFrame * accAtt.CFrame:Inverse()
-			local weld = Instance.new("Weld")
-			weld.Name = "AccessoryWeld"
-			weld.Part0 = handle
-			weld.Part1 = bodyPart
-			weld.C0 = accAtt.CFrame
-			weld.C1 = bodyAtt.CFrame
-			weld.Parent = handle
-			return
+	local existingFolder = model:FindFirstChild("R15Anims")
+	if existingFolder then
+		existingFolder:Destroy()
+	end
+
+	local animFolder = Instance.new("Folder")
+	animFolder.Name = "R15Anims"
+	animFolder.Parent = model
+
+	local function captureAnim(groupNames: { string }, outName: string)
+		for _, gName in ipairs(groupNames) do
+			local group = animateScript:FindFirstChild(gName)
+			if group then
+				local anim = group:FindFirstChildOfClass("Animation")
+				if anim and anim.AnimationId ~= "" then
+					local cloned = anim:Clone()
+					cloned.Name = outName
+					cloned.Parent = animFolder
+					return
+				end
+			end
 		end
 	end
 
-	-- Fallback for WrapLayer 3D Bodysuits or custom accessories without standard named Attachment
-	local fallbackTarget = model:FindFirstChild("UpperTorso")
-		or model:FindFirstChild("Head")
-		or model:FindFirstChild("HumanoidRootPart")
-	if fallbackTarget and fallbackTarget:IsA("BasePart") then
-		handle.CFrame = fallbackTarget.CFrame
-		local weld = Instance.new("Weld")
-		weld.Name = "AccessoryWeld"
-		weld.Part0 = handle
-		weld.Part1 = fallbackTarget
-		weld.C0 = CFrame.identity
-		weld.C1 = CFrame.identity
-		weld.Parent = handle
-	end
+	captureAnim({ "idle", "Idle" }, "Idle")
+	captureAnim({ "run", "Run" }, "Run")
+	captureAnim({ "walk", "Walk" }, "Walk")
+	captureAnim({ "toolslash", "ToolSlash", "cheer", "Cheer", "toolnone" }, "Attack")
+
+	animateScript:Destroy()
 end
 
-local function cleanupPreparedFallbacks(prepared: PreparedPresetAssets)
-	if prepared.FallbackShirt then
-		prepared.FallbackShirt:Destroy()
-		prepared.FallbackShirt = nil
-	end
-	if prepared.FallbackPants then
-		prepared.FallbackPants:Destroy()
-		prepared.FallbackPants = nil
-	end
-	if prepared.FallbackTShirt then
-		prepared.FallbackTShirt:Destroy()
-		prepared.FallbackTShirt = nil
-	end
-	if prepared.FallbackFace then
-		prepared.FallbackFace:Destroy()
-		prepared.FallbackFace = nil
-	end
-end
-
-local function applyFallback2DClothingIfMissing(model: Model, prepared: PreparedPresetAssets)
-	if prepared.FallbackShirt then
-		if model:FindFirstChildOfClass("Shirt") == nil then
-			prepared.FallbackShirt.Parent = model
-			prepared.FallbackShirt = nil
-		end
-	end
-	if prepared.FallbackPants then
-		if model:FindFirstChildOfClass("Pants") == nil then
-			prepared.FallbackPants.Parent = model
-			prepared.FallbackPants = nil
-		end
-	end
-	if prepared.FallbackTShirt then
-		if model:FindFirstChildOfClass("ShirtGraphic") == nil then
-			prepared.FallbackTShirt.Parent = model
-			prepared.FallbackTShirt = nil
-		end
-	end
-	if prepared.FallbackFace then
-		local head = model:FindFirstChild("Head")
-		if head and head:IsA("BasePart") and head:FindFirstChildOfClass("Decal") == nil then
-			prepared.FallbackFace.Parent = head
-			prepared.FallbackFace = nil
-		end
-	end
-	cleanupPreparedFallbacks(prepared)
-end
-
-local function configureR15Physics(model: Model, modelKey: string, preset: CatalogUnitPreset)
+local function configureR15Model(model: Model, modelKey: string, displayName: string, isCatalog: boolean)
 	model.Name = modelKey
 
 	local hrp = model:FindFirstChild("HumanoidRootPart")
@@ -405,10 +1068,7 @@ local function configureR15Physics(model: Model, modelKey: string, preset: Catal
 		hrp.Transparency = 1
 	end
 
-	local defaultAnimate = model:FindFirstChild("Animate")
-	if defaultAnimate then
-		defaultAnimate:Destroy()
-	end
+	extractNativeR15Animations(model)
 
 	local accessoryCount = 0
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -420,17 +1080,22 @@ local function configureR15Physics(model: Model, modelKey: string, preset: Catal
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.Massless = true
-		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") then
+		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") or desc:IsA("WrapLayer") then
 			desc:Destroy()
 		end
 	end
 
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
+		if not hum:FindFirstChildOfClass("Animator") then
+			local animator = Instance.new("Animator")
+			animator.Parent = hum
+		end
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 		hum.AutoRotate = false
-		hum.PlatformStand = true
+		hum.WalkSpeed = 0
+		hum.JumpPower = 0
 		for _, stateType in ipairs(DISABLED_HUMANOID_STATES) do
 			pcall(function()
 				hum:SetStateEnabled(stateType, false)
@@ -438,11 +1103,694 @@ local function configureR15Physics(model: Model, modelKey: string, preset: Catal
 		end
 	end
 
+	local unitDef = GameConfig.Units[modelKey]
 	model:SetAttribute("IsCatalogR15", true)
-	model:SetAttribute("IsArtistModel", true)
-	model:SetAttribute("CatalogName", preset.Name)
+	model:SetAttribute("R15Version", R15_VERSION)
+	model:SetAttribute("IsArtistModel", isCatalog)
+	model:SetAttribute("CatalogName", displayName)
 	model:SetAttribute("UnitId", modelKey)
 	model:SetAttribute("AccessoryCount", accessoryCount)
+	if unitDef then
+		model:SetAttribute("IsEvolvedForm", unitDef.IsEvolvedForm == true)
+		model:SetAttribute("Rarity", unitDef.Rarity)
+		model:SetAttribute("WorldId", unitDef.WorldId)
+	end
+end
+
+local function startsWithAny(name: string, prefixes: { string }): boolean
+	for _, prefix in ipairs(prefixes) do
+		if string.sub(name, 1, #prefix) == prefix then
+			return true
+		end
+	end
+	return false
+end
+
+local function resolveUnitPalette(unitDef: Types.UnitDefinition): R15UnitPalette
+	local presetPalette = UNIT_PALETTES[unitDef.Id]
+	if presetPalette then
+		return presetPalette
+	end
+
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local unitModels = if assets then assets:FindFirstChild("UnitModels") else nil
+	local blockySource = if unitModels then unitModels:FindFirstChild(unitDef.Id) else nil
+	if blockySource and blockySource:IsA("Model") then
+		local headPart = blockySource:FindFirstChild("Head")
+		local torsoPart = blockySource:FindFirstChild("Torso")
+		local armPart = blockySource:FindFirstChild("RightArm")
+		local legPart = blockySource:FindFirstChild("RightLeg")
+		return makePalette({
+			Skin = if headPart and headPart:IsA("BasePart") then headPart.Color else SKIN_ANIME,
+			Torso = if torsoPart and torsoPart:IsA("BasePart") then torsoPart.Color else unitDef.PrimaryColor,
+			UpperArm = if armPart and armPart:IsA("BasePart") then armPart.Color else unitDef.AccentColor,
+			Leg = if legPart and legPart:IsA("BasePart") then legPart.Color else Color3.fromRGB(36, 40, 52),
+			Belt = unitDef.AccentColor,
+		})
+	end
+
+	return makePalette({
+		Torso = unitDef.PrimaryColor,
+		UpperArm = unitDef.AccentColor,
+		Leg = Color3.fromRGB(36, 40, 52),
+		Belt = unitDef.AccentColor,
+	})
+end
+
+local function weldDecorativePart(parentFolder: Instance, targetLimb: BasePart, name: string, size: Vector3, localCF: CFrame, color: Color3, material: Enum.Material?)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.Color = color
+	part.Material = material or Enum.Material.SmoothPlastic
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Massless = true
+	part.CFrame = targetLimb.CFrame * localCF
+	part.Parent = parentFolder
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = targetLimb
+	weld.Part1 = part
+	weld.Parent = part
+end
+
+local function resolvePaletteByKey(modelKey: string): R15UnitPalette?
+	if UNIT_PALETTES[modelKey] then
+		return UNIT_PALETTES[modelKey]
+	end
+	local unitDef = GameConfig.Units[modelKey]
+	if unitDef then
+		return resolveUnitPalette(unitDef)
+	end
+	return nil
+end
+
+local function applySculptedR15Appearance(model: Model, palette: R15UnitPalette, options: SculptAppearanceOptions?)
+	local applyUpper = if options and options.ApplyUpper ~= nil then options.ApplyUpper else true
+	local applyLower = if options and options.ApplyLower ~= nil then options.ApplyLower else true
+	local preserveHeadColor = if options and options.PreserveHeadColor ~= nil then options.PreserveHeadColor else false
+
+	local oldAccents = model:FindFirstChild("SculptedR15Accents")
+	if oldAccents then
+		oldAccents:Destroy()
+	end
+
+	local limbColors: { [string]: Color3 } = {}
+	if not preserveHeadColor then
+		limbColors.Head = palette.Skin
+	end
+	if applyUpper then
+		limbColors.UpperTorso = palette.Torso
+		limbColors.LeftUpperArm = palette.UpperArm
+		limbColors.RightUpperArm = palette.UpperArm
+		limbColors.LeftLowerArm = palette.LowerArm
+		limbColors.RightLowerArm = palette.LowerArm
+		limbColors.LeftHand = palette.Hand
+		limbColors.RightHand = palette.Hand
+	end
+	if applyLower then
+		limbColors.LowerTorso = palette.LowerTorso
+		limbColors.LeftUpperLeg = palette.UpperLeg
+		limbColors.RightUpperLeg = palette.UpperLeg
+		limbColors.LeftLowerLeg = palette.LowerLeg
+		limbColors.RightLowerLeg = palette.LowerLeg
+		limbColors.LeftFoot = palette.Foot
+		limbColors.RightFoot = palette.Foot
+	end
+
+	for limbName, color in pairs(limbColors) do
+		local limb = model:FindFirstChild(limbName)
+		if limb and limb:IsA("BasePart") then
+			limb.Color = color
+			limb.Material = Enum.Material.SmoothPlastic
+			limb.TopSurface = Enum.SurfaceType.Smooth
+			limb.BottomSurface = Enum.SurfaceType.Smooth
+		end
+	end
+
+	local accentsFolder = Instance.new("Folder")
+	accentsFolder.Name = "SculptedR15Accents"
+	accentsFolder.Parent = model
+
+	if applyUpper then
+		local upperTorso = model:FindFirstChild("UpperTorso")
+		if upperTorso and upperTorso:IsA("BasePart") and palette.Collar then
+			local sz = upperTorso.Size
+			weldDecorativePart(
+				accentsFolder,
+				upperTorso,
+				"CollarTrim",
+				Vector3.new(sz.X * 0.62, sz.Y * 0.16, sz.Z * 1.06),
+				CFrame.new(0, sz.Y * 0.44, 0),
+				palette.Collar
+			)
+		end
+
+		if palette.Wristband then
+			for _, armName in ipairs({ "LeftLowerArm", "RightLowerArm" }) do
+				local arm = model:FindFirstChild(armName)
+				if arm and arm:IsA("BasePart") then
+					local sz = arm.Size
+					weldDecorativePart(
+						accentsFolder,
+						arm,
+						armName .. "_Wristband",
+						Vector3.new(sz.X * 1.07, math.max(0.14, sz.Y * 0.24), sz.Z * 1.07),
+						CFrame.new(0, -sz.Y * 0.32, 0),
+						palette.Wristband
+					)
+				end
+			end
+		end
+	end
+
+	if applyLower then
+		if palette.BootCuff then
+			for _, legName in ipairs({ "LeftLowerLeg", "RightLowerLeg" }) do
+				local leg = model:FindFirstChild(legName)
+				if leg and leg:IsA("BasePart") then
+					local sz = leg.Size
+					weldDecorativePart(
+						accentsFolder,
+						leg,
+						legName .. "_BootCuff",
+						Vector3.new(sz.X * 1.07, math.max(0.14, sz.Y * 0.22), sz.Z * 1.07),
+						CFrame.new(0, -sz.Y * 0.34, 0),
+						palette.BootCuff
+					)
+				end
+			end
+		end
+
+		local lowerTorso = model:FindFirstChild("LowerTorso")
+		if lowerTorso and lowerTorso:IsA("BasePart") and palette.Belt and not model:FindFirstChild("WaistSash", true) then
+			local sz = lowerTorso.Size
+			weldDecorativePart(
+				accentsFolder,
+				lowerTorso,
+				"SculptedBelt",
+				Vector3.new(sz.X * 1.05, math.max(0.18, sz.Y * 0.42), sz.Z * 1.07),
+				CFrame.new(0, sz.Y * 0.18, 0),
+				palette.Belt
+			)
+		end
+	end
+
+	if #accentsFolder:GetChildren() == 0 then
+		accentsFolder:Destroy()
+	end
+end
+
+local function buildArticulatedR15Fallback(unitDef: Types.UnitDefinition, palette: R15UnitPalette): Model
+	local model = Instance.new("Model")
+	model.Name = unitDef.Id
+
+	local hScale = palette.HeightScale or 1.0
+	local wScale = palette.WidthScale or 1.0
+	local dScale = palette.DepthScale or 1.0
+
+	local function makeSegment(name: string, size: Vector3, pos: Vector3, color: Color3): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = Vector3.new(size.X * wScale, size.Y * hScale, size.Z * dScale)
+		p.Color = color
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Massless = true
+		p.CFrame = CFrame.new(pos.X * wScale, pos.Y * hScale, pos.Z * dScale)
+		p.Parent = model
+		return p
+	end
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(1.86 * wScale, 1.90 * hScale, 0.96 * dScale)
+	root.Transparency = 1
+	root.Anchored = false
+	root.CanCollide = false
+	root.CanTouch = false
+	root.CanQuery = false
+	root.Massless = true
+	root.CFrame = CFrame.new(0, 3.00 * hScale, 0)
+	root.Parent = model
+
+	-- BodyTypeScale = 0.30, HeadScale = 0.98 sculpted R15 proportions
+	local lowerTorso = makeSegment("LowerTorso", Vector3.new(1.74, 0.56, 0.92), Vector3.new(0, 2.28, 0), palette.LowerTorso)
+	local upperTorso = makeSegment("UpperTorso", Vector3.new(1.88, 1.34, 0.98), Vector3.new(0, 3.23, 0), palette.Torso)
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.18, 1.18, 1.18)
+	head.Color = palette.Skin
+	head.Material = Enum.Material.SmoothPlastic
+	head.TopSurface = Enum.SurfaceType.Smooth
+	head.BottomSurface = Enum.SurfaceType.Smooth
+	head.Anchored = false
+	head.CanCollide = false
+	head.CanTouch = false
+	head.CanQuery = false
+	head.Massless = true
+	head.CFrame = CFrame.new(0, 4.49 * hScale, 0)
+	head.Parent = model
+
+	local leftUpperArm = makeSegment("LeftUpperArm", Vector3.new(0.78, 0.90, 0.78), Vector3.new(-1.35, 3.40, 0), palette.UpperArm)
+	local leftLowerArm = makeSegment("LeftLowerArm", Vector3.new(0.72, 0.78, 0.72), Vector3.new(-1.35, 2.56, 0), palette.LowerArm)
+	local leftHand = makeSegment("LeftHand", Vector3.new(0.70, 0.32, 0.70), Vector3.new(-1.35, 2.01, 0), palette.Hand)
+
+	local rightUpperArm = makeSegment("RightUpperArm", Vector3.new(0.78, 0.90, 0.78), Vector3.new(1.35, 3.40, 0), palette.UpperArm)
+	local rightLowerArm = makeSegment("RightLowerArm", Vector3.new(0.72, 0.78, 0.72), Vector3.new(1.35, 2.56, 0), palette.LowerArm)
+	local rightHand = makeSegment("RightHand", Vector3.new(0.70, 0.32, 0.70), Vector3.new(1.35, 2.01, 0), palette.Hand)
+
+	local leftUpperLeg = makeSegment("LeftUpperLeg", Vector3.new(0.84, 0.85, 0.84), Vector3.new(-0.46, 1.575, 0), palette.UpperLeg)
+	local leftLowerLeg = makeSegment("LeftLowerLeg", Vector3.new(0.78, 0.85, 0.78), Vector3.new(-0.46, 0.725, 0), palette.LowerLeg)
+	local leftFoot = makeSegment("LeftFoot", Vector3.new(0.80, 0.30, 0.92), Vector3.new(-0.46, 0.15, 0), palette.Foot)
+
+	local rightUpperLeg = makeSegment("RightUpperLeg", Vector3.new(0.84, 0.85, 0.84), Vector3.new(0.46, 1.575, 0), palette.UpperLeg)
+	local rightLowerLeg = makeSegment("RightLowerLeg", Vector3.new(0.78, 0.85, 0.78), Vector3.new(0.46, 0.725, 0), palette.LowerLeg)
+	local rightFoot = makeSegment("RightFoot", Vector3.new(0.80, 0.30, 0.92), Vector3.new(0.46, 0.15, 0), palette.Foot)
+
+	local function connectMotor(motorName: string, part0: BasePart, part1: BasePart, worldPivot: Vector3)
+		local scaledPivot = Vector3.new(worldPivot.X * wScale, worldPivot.Y * hScale, worldPivot.Z * dScale)
+		local pivotCF = CFrame.new(scaledPivot)
+		local motor = Instance.new("Motor6D")
+		motor.Name = motorName
+		motor.Part0 = part0
+		motor.Part1 = part1
+		motor.C0 = part0.CFrame:ToObjectSpace(pivotCF)
+		motor.C1 = part1.CFrame:ToObjectSpace(pivotCF)
+		motor.Parent = part1
+	end
+
+	connectMotor("Root", root, lowerTorso, Vector3.new(0, 2.28, 0))
+	connectMotor("Waist", lowerTorso, upperTorso, Vector3.new(0, 2.56, 0))
+	connectMotor("Neck", upperTorso, head, Vector3.new(0, 3.90, 0))
+
+	connectMotor("LeftShoulder", upperTorso, leftUpperArm, Vector3.new(-1.35, 3.65, 0))
+	connectMotor("LeftElbow", leftUpperArm, leftLowerArm, Vector3.new(-1.35, 2.95, 0))
+	connectMotor("LeftWrist", leftLowerArm, leftHand, Vector3.new(-1.35, 2.17, 0))
+
+	connectMotor("RightShoulder", upperTorso, rightUpperArm, Vector3.new(1.35, 3.65, 0))
+	connectMotor("RightElbow", rightUpperArm, rightLowerArm, Vector3.new(1.35, 2.95, 0))
+	connectMotor("RightWrist", rightLowerArm, rightHand, Vector3.new(1.35, 2.17, 0))
+
+	connectMotor("LeftHip", lowerTorso, leftUpperLeg, Vector3.new(-0.46, 2.00, 0))
+	connectMotor("LeftKnee", leftUpperLeg, leftLowerLeg, Vector3.new(-0.46, 1.15, 0))
+	connectMotor("LeftAnkle", leftLowerLeg, leftFoot, Vector3.new(-0.46, 0.30, 0))
+
+	connectMotor("RightHip", lowerTorso, rightUpperLeg, Vector3.new(0.46, 2.00, 0))
+	connectMotor("RightKnee", rightUpperLeg, rightLowerLeg, Vector3.new(0.46, 1.15, 0))
+	connectMotor("RightAnkle", rightLowerLeg, rightFoot, Vector3.new(0.46, 0.30, 0))
+
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R15
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.AutoRotate = false
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	hum.Parent = model
+
+	local animator = Instance.new("Animator")
+	animator.Parent = hum
+
+	model.PrimaryPart = root
+	return model
+end
+
+local function hasCatalogHairAccessory(model: Model): boolean
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("Accessory") then
+			if child.AccessoryType == Enum.AccessoryType.Hair then
+				return true
+			end
+			local lower = string.lower(child.Name)
+			if string.find(lower, "hair") or string.find(lower, "wig") then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function clearDefaultFaceDecal(headPart: BasePart)
+	for _, child in ipairs(headPart:GetChildren()) do
+		if child:IsA("Decal") and string.lower(child.Name) == "face" then
+			child:Destroy()
+		end
+	end
+end
+
+local function graftProceduralDetailsOntoR15(r15Model: Model, unitId: string, options: GraftOptions?)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local unitModels = if assets then assets:FindFirstChild("UnitModels") else nil
+	local blockySource = if unitModels then unitModels:FindFirstChild(unitId) else nil
+	if not blockySource or not blockySource:IsA("Model") then
+		return
+	end
+
+	local oldHead = blockySource:FindFirstChild("Head")
+	local oldTorso = blockySource:FindFirstChild("Torso")
+	local oldRightArm = blockySource:FindFirstChild("RightArm")
+	local oldRightLeg = blockySource:FindFirstChild("RightLeg")
+
+	local r15Head = r15Model:FindFirstChild("Head")
+	local r15UpperTorso = r15Model:FindFirstChild("UpperTorso")
+	local r15LowerTorso = r15Model:FindFirstChild("LowerTorso") or r15UpperTorso
+	local r15RightHand = r15Model:FindFirstChild("RightHand") or r15Model:FindFirstChild("RightLowerArm")
+	local r15RightFoot = r15Model:FindFirstChild("RightFoot") or r15Model:FindFirstChild("RightLowerLeg")
+
+	if not (r15Head and r15Head:IsA("BasePart") and r15UpperTorso and r15UpperTorso:IsA("BasePart")) then
+		return
+	end
+
+	local skipCatalogFaceAndHair = if options then options.SkipFaceAndHairIfCatalog else false
+	local catalogHasHair = skipCatalogFaceAndHair and hasCatalogHairAccessory(r15Model)
+
+	local existingDetails = r15Model:FindFirstChild("GraftedR15Details")
+	if existingDetails then
+		existingDetails:Destroy()
+	end
+
+	local detailsFolder = Instance.new("Folder")
+	detailsFolder.Name = "GraftedR15Details"
+	detailsFolder.Parent = r15Model
+
+	local headScaleUniform = if oldHead and oldHead:IsA("BasePart") and oldHead.Size.Y > 0.01
+		then (r15Head :: BasePart).Size.Y / oldHead.Size.Y
+		else 0.85
+	local torsoScaleUniform = if oldTorso and oldTorso:IsA("BasePart") and oldTorso.Size.X > 0.01
+		then (r15UpperTorso :: BasePart).Size.X / oldTorso.Size.X
+		else 0.94
+
+	local function cloneAndWeldPart(
+		srcPart: BasePart,
+		refOriginCF: CFrame,
+		targetLimb: BasePart,
+		posScale: Vector3,
+		sizeScale: number
+	): Part
+		local cloned = srcPart:Clone()
+		for _, child in ipairs(cloned:GetChildren()) do
+			if child:IsA("WeldConstraint") or child:IsA("Weld") or child:IsA("Motor6D") then
+				child:Destroy()
+			end
+		end
+		local relCF = refOriginCF:ToObjectSpace(srcPart.CFrame)
+		local scaledPos = Vector3.new(
+			relCF.Position.X * posScale.X,
+			relCF.Position.Y * posScale.Y,
+			relCF.Position.Z * posScale.Z
+		)
+		local rotOnly = relCF - relCF.Position
+		cloned.Size = srcPart.Size * sizeScale
+		cloned.CFrame = targetLimb.CFrame * CFrame.new(scaledPos) * rotOnly
+		cloned.Anchored = false
+		cloned.CanCollide = false
+		cloned.CanTouch = false
+		cloned.CanQuery = false
+		cloned.Massless = true
+		cloned.Parent = detailsFolder
+
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = targetLimb
+		w.Part1 = cloned
+		w.Parent = cloned
+		return cloned
+	end
+
+	local hasFaceDetails = blockySource:FindFirstChild("FaceDetails") ~= nil
+	local hasBlindfold = blockySource:FindFirstChild("GojoBlindfold") ~= nil
+	if not skipCatalogFaceAndHair and (hasFaceDetails or hasBlindfold) then
+		clearDefaultFaceDecal(r15Head :: BasePart)
+	end
+
+	for _, desc in ipairs(blockySource:GetDescendants()) do
+		if desc:IsA("BasePart") and not R6_CORE_PART_NAMES[desc.Name] then
+			local parentFolder = desc.Parent
+			if parentFolder and parentFolder.Name == "FaceDetails" then
+				if not skipCatalogFaceAndHair and oldHead and oldHead:IsA("BasePart") then
+					local headPosScale = Vector3.new(
+						(r15Head :: BasePart).Size.X / oldHead.Size.X,
+						(r15Head :: BasePart).Size.Y / oldHead.Size.Y,
+						(r15Head :: BasePart).Size.Z / oldHead.Size.Z
+					)
+					cloneAndWeldPart(desc, oldHead.CFrame, r15Head :: BasePart, headPosScale, headScaleUniform)
+				end
+			elseif parentFolder and parentFolder.Name == "OutfitDetails" then
+				if desc.Name == "WaistSash" and r15LowerTorso and r15LowerTorso:IsA("BasePart") then
+					-- Fit waist sash snugly around R15 LowerTorso so it articulates cleanly with the Waist joint
+					local sash = desc:Clone()
+					for _, child in ipairs(sash:GetChildren()) do
+						if child:IsA("WeldConstraint") or child:IsA("Weld") or child:IsA("Motor6D") then
+							child:Destroy()
+						end
+					end
+					local ltSize = r15LowerTorso.Size
+					sash.Size = Vector3.new(ltSize.X * 1.06, math.clamp(ltSize.Y * 0.56, 0.18, 0.34), ltSize.Z * 1.08)
+					sash.CFrame = r15LowerTorso.CFrame * CFrame.new(0, ltSize.Y * 0.14, 0)
+					sash.Anchored = false
+					sash.CanCollide = false
+					sash.CanTouch = false
+					sash.CanQuery = false
+					sash.Massless = true
+					sash.Parent = detailsFolder
+
+					local w = Instance.new("WeldConstraint")
+					w.Part0 = r15LowerTorso
+					w.Part1 = sash
+					w.Parent = sash
+				elseif oldTorso and oldTorso:IsA("BasePart") then
+					local torsoPosScale = Vector3.new(
+						(r15UpperTorso :: BasePart).Size.X / oldTorso.Size.X,
+						(r15UpperTorso :: BasePart).Size.Y / oldTorso.Size.Y,
+						(r15UpperTorso :: BasePart).Size.Z / oldTorso.Size.Z
+					)
+					cloneAndWeldPart(desc, oldTorso.CFrame, r15UpperTorso :: BasePart, torsoPosScale, torsoScaleUniform)
+				end
+			elseif desc.Name == "IfritGlow" then
+				if oldRightLeg and oldRightLeg:IsA("BasePart") and r15RightFoot and r15RightFoot:IsA("BasePart") then
+					local footRefCF = oldRightLeg.CFrame * CFrame.new(0, -oldRightLeg.Size.Y * 0.35, 0)
+					cloneAndWeldPart(desc, footRefCF, r15RightFoot, Vector3.one * torsoScaleUniform, torsoScaleUniform)
+				end
+			elseif startsWithAny(desc.Name, WEAPON_DETAIL_PREFIXES) then
+				if oldRightArm and oldRightArm:IsA("BasePart") and r15RightHand and r15RightHand:IsA("BasePart") then
+					local handRefCF = oldRightArm.CFrame * CFrame.new(0, -oldRightArm.Size.Y * 0.42, 0)
+					cloneAndWeldPart(desc, handRefCF, r15RightHand, Vector3.one * torsoScaleUniform, torsoScaleUniform)
+				end
+			elseif startsWithAny(desc.Name, HIP_DETAIL_PREFIXES) then
+				if oldTorso and oldTorso:IsA("BasePart") and r15LowerTorso and r15LowerTorso:IsA("BasePart") then
+					local hipRefCF = oldTorso.CFrame * CFrame.new(0, -oldTorso.Size.Y * 0.34, 0)
+					cloneAndWeldPart(desc, hipRefCF, r15LowerTorso, Vector3.one * torsoScaleUniform, torsoScaleUniform)
+				end
+			elseif startsWithAny(desc.Name, TORSO_DETAIL_PREFIXES) then
+				if oldTorso and oldTorso:IsA("BasePart") then
+					local torsoPosScale = Vector3.new(
+						(r15UpperTorso :: BasePart).Size.X / oldTorso.Size.X,
+						(r15UpperTorso :: BasePart).Size.Y / oldTorso.Size.Y,
+						(r15UpperTorso :: BasePart).Size.Z / oldTorso.Size.Z
+					)
+					cloneAndWeldPart(desc, oldTorso.CFrame, r15UpperTorso :: BasePart, torsoPosScale, torsoScaleUniform)
+				end
+			else
+				-- Hair, hats, horns, blindfolds, glasses, ears -> weld to R15 Head
+				local isBlockyHair = startsWithAny(desc.Name, BLOCKY_HAIR_PREFIXES)
+				if not (catalogHasHair and isBlockyHair) and oldHead and oldHead:IsA("BasePart") then
+					cloneAndWeldPart(desc, oldHead.CFrame, r15Head :: BasePart, Vector3.one * headScaleUniform, headScaleUniform)
+				end
+			end
+		end
+	end
+
+	if #detailsFolder:GetChildren() == 0 then
+		detailsFolder:Destroy()
+	end
+end
+
+local function attachEvolvedAuraAccent(model: Model, unitDef: Types.UnitDefinition)
+	local existingAura = model:FindFirstChild("EvolvedAuraAttachment", true)
+	if existingAura then
+		existingAura:Destroy()
+	end
+
+	local upperTorso = model:FindFirstChild("UpperTorso") or model.PrimaryPart
+	if not upperTorso or not upperTorso:IsA("BasePart") then
+		return
+	end
+
+	local attach = Instance.new("Attachment")
+	attach.Name = "EvolvedAuraAttachment"
+	attach.Parent = upperTorso
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "EvolvedEnergyParticles"
+	emitter.Color = ColorSequence.new(unitDef.PrimaryColor, unitDef.AccentColor)
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0.5, 0.25),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = NumberRange.new(0.65, 1.15)
+	emitter.Rate = 8
+	emitter.Speed = NumberRange.new(1.2, 2.8)
+	emitter.SpreadAngle = Vector2.new(35, 35)
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.LightEmission = 0.85
+	emitter.Parent = attach
+end
+
+local function buildProceduralR15Unit(unitDef: Types.UnitDefinition, targetFolder: Folder): Model?
+	if catalogUpgradedKeys[unitDef.Id] then
+		return nil
+	end
+	local preExisting = targetFolder:FindFirstChild(unitDef.Id)
+	if preExisting then
+		return nil
+	end
+
+	local palette = resolveUnitPalette(unitDef)
+
+	local desc = Instance.new("HumanoidDescription")
+	desc.Head = 0
+	desc.Torso = 0
+	desc.LeftArm = 0
+	desc.RightArm = 0
+	desc.LeftLeg = 0
+	desc.RightLeg = 0
+	desc.BodyTypeScale = 0.30
+	desc.HeadScale = 0.98
+	desc.ProportionScale = 0.25
+	if palette.HeightScale then
+		desc.HeightScale = palette.HeightScale
+	end
+	if palette.WidthScale then
+		desc.WidthScale = palette.WidthScale
+	end
+	if palette.DepthScale then
+		desc.DepthScale = palette.DepthScale
+	end
+
+	desc.HeadColor = palette.Skin
+	desc.TorsoColor = palette.Torso
+	desc.LeftArmColor = palette.UpperArm
+	desc.RightArmColor = palette.UpperArm
+	desc.LeftLegColor = palette.UpperLeg
+	desc.RightLegColor = palette.UpperLeg
+
+	local ok, result = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	end)
+	desc:Destroy()
+
+	local model: Model
+	if ok and typeof(result) == "Instance" and result:IsA("Model") then
+		model = result :: Model
+	else
+		-- Offline/headless safety fallback: build genuine 15-part articulated R15 rig directly
+		model = buildArticulatedR15Fallback(unitDef, palette)
+	end
+
+	if catalogUpgradedKeys[unitDef.Id] or targetFolder:FindFirstChild(unitDef.Id) then
+		model:Destroy()
+		return nil
+	end
+
+	graftProceduralDetailsOntoR15(model, unitDef.Id, { SkipFaceAndHairIfCatalog = false })
+	applySculptedR15Appearance(model, palette)
+	if unitDef.IsEvolvedForm or unitDef.Rarity == "Craft" then
+		attachEvolvedAuraAccent(model, unitDef)
+	end
+	configureR15Model(model, unitDef.Id, unitDef.Name, false)
+	model.Parent = targetFolder
+	return model
+end
+
+local function buildEvolvedCatalogClone(baseCatalogModel: Model, evoUnitDef: Types.UnitDefinition, targetFolder: Folder): Model
+	local existing = targetFolder:FindFirstChild(evoUnitDef.Id)
+	if existing and existing:IsA("Model") and existing:GetAttribute("IsArtistModel") == true then
+		return existing
+	end
+
+	local evoClone = baseCatalogModel:Clone()
+	local oldSculpted = evoClone:FindFirstChild("SculptedR15Accents")
+	if oldSculpted then
+		oldSculpted:Destroy()
+	end
+	local oldDetails = evoClone:FindFirstChild("GraftedR15Details")
+	if oldDetails then
+		oldDetails:Destroy()
+	end
+
+	local palette = resolveUnitPalette(evoUnitDef)
+	local evoHairColor = palette.Hair or evoUnitDef.AccentColor
+
+	-- Shift base Catalog hair accessories toward evolved hair form (e.g. TUI Silver, Beast White, Rage Gold, Ultra Ego Purple, LSSJ Green, Gear 5 White)
+	for _, child in ipairs(evoClone:GetChildren()) do
+		if child:IsA("Accessory") then
+			local lowerName = string.lower(child.Name)
+			local isHair = child.AccessoryType == Enum.AccessoryType.Hair
+				or string.find(lowerName, "hair") ~= nil
+				or string.find(lowerName, "wig") ~= nil
+			if isHair then
+				local handle = child:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					handle.Color = evoHairColor
+					local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+					if mesh then
+						if palette.HairNeon then
+							mesh.VertexColor = Vector3.new(
+								0.6 + evoHairColor.R * 1.4,
+								0.6 + evoHairColor.G * 1.4,
+								0.6 + evoHairColor.B * 1.4
+							)
+						else
+							mesh.VertexColor = Vector3.new(evoHairColor.R, evoHairColor.G, evoHairColor.B)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Graft evolved weapons, back gear (HagoromoScarf, Cape), belt sashes, and headgear without overwriting Catalog face/hair
+	graftProceduralDetailsOntoR15(evoClone, evoUnitDef.Id, { SkipFaceAndHairIfCatalog = true })
+
+	-- Ensure evolved Catalog clones never stay naked skin-colored when base Shirt/Pants are absent
+	local hasShirt = baseCatalogModel:GetAttribute("HasClassicShirt") == true
+	local hasPants = baseCatalogModel:GetAttribute("HasClassicPants") == true
+	if (not hasShirt) or (not hasPants) then
+		applySculptedR15Appearance(evoClone, palette, {
+			ApplyUpper = not hasShirt,
+			ApplyLower = not hasPants,
+			PreserveHeadColor = true,
+		})
+	end
+
+	attachEvolvedAuraAccent(evoClone, evoUnitDef)
+	configureR15Model(evoClone, evoUnitDef.Id, evoUnitDef.Name, true)
+	evoClone:SetAttribute("HasClassicShirt", hasShirt)
+	evoClone:SetAttribute("HasClassicPants", hasPants)
+	evoClone:SetAttribute("BaseCharacterKey", evoUnitDef.CharacterKey)
+	evoClone:SetAttribute("IsEvolvedForm", true)
+
+	if existing then
+		existing:Destroy()
+	end
+	evoClone.Parent = targetFolder
+	catalogUpgradedKeys[evoUnitDef.Id] = true
+	return evoClone
 end
 
 local function resolveModelKey(preset: CatalogUnitPreset): string
@@ -457,55 +1805,64 @@ local function resolveModelKey(preset: CatalogUnitPreset): string
 	return preset.Name
 end
 
-local function buildPresetIntoFolder(preset: CatalogUnitPreset, targetFolder: Folder): Model?
+local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFolder: Folder): (Model?, number)
 	local modelKey = resolveModelKey(preset)
 	local existing = targetFolder:FindFirstChild(modelKey)
-	if existing and existing:IsA("Model") and (existing:GetAttribute("AccessoryCount") or 0) > 0 then
-		return existing
-	end
+	local baseModel: Model? = nil
 
-	local prepared = preparePresetAssets(preset)
-	local ok, result = pcall(function()
-		return Players:CreateHumanoidModelFromDescription(prepared.Description, Enum.HumanoidRigType.R15)
-	end)
-	prepared.Description:Destroy()
+	if existing and existing:IsA("Model") and existing:GetAttribute("IsArtistModel") == true then
+		baseModel = existing
+	else
+		local desc = buildDescriptionForCatalogPreset(preset, modelKey)
+		local hasShirt = (desc.Shirt ~= 0)
+		local hasPants = (desc.Pants ~= 0)
+		local ok, result = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+		end)
+		desc:Destroy()
 
-	if not ok or typeof(result) ~= "Instance" or not result:IsA("Model") then
-		for _, acc in ipairs(prepared.Accessories) do
-			acc:Destroy()
+		if not ok or typeof(result) ~= "Instance" or not result:IsA("Model") then
+			warn(string.format("[UnitModelFactory] Failed to build Catalog R15 model for %s (%s): %s", modelKey, preset.Name, tostring(result)))
+			return nil, 0
 		end
-		cleanupPreparedFallbacks(prepared)
-		warn(string.format("[UnitModelFactory] Failed to build R15 model for %s (%s): %s", modelKey, preset.Name, tostring(result)))
-		return nil
-	end
 
-	local model = result :: Model
-	applyFallback2DClothingIfMissing(model, prepared)
-
-	-- Stage inside WorldModel so Humanoid:AddAccessory resolves Attachments & WrapLayers cleanly
-	model.Parent = ensureStagingWorldModel()
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	for _, accessory in ipairs(prepared.Accessories) do
-		if humanoid then
-			local addOk = pcall(function()
-				humanoid:AddAccessory(accessory)
-			end)
-			if not addOk or accessory.Parent ~= model then
-				accessory.Parent = model
+		local model = result :: Model
+		if (not hasShirt) or (not hasPants) then
+			local palette = resolvePaletteByKey(modelKey)
+			if palette then
+				applySculptedR15Appearance(model, palette, {
+					ApplyUpper = not hasShirt,
+					ApplyLower = not hasPants,
+					PreserveHeadColor = true,
+				})
 			end
-		else
-			accessory.Parent = model
 		end
-		ensureAccessoryWelded(model, accessory)
+
+		configureR15Model(model, modelKey, preset.Name, true)
+		model:SetAttribute("HasClassicShirt", hasShirt)
+		model:SetAttribute("HasClassicPants", hasPants)
+		catalogUpgradedKeys[modelKey] = true
+
+		local latestExisting = targetFolder:FindFirstChild(modelKey)
+		if latestExisting then
+			latestExisting:Destroy()
+		end
+		model.Parent = targetFolder
+		baseModel = model
 	end
 
-	configureR15Physics(model, modelKey, preset)
-
-	if existing then
-		existing:Destroy()
+	-- Inherit this Catalog R15 base into all evolved variants sharing CharacterKey == modelKey (e.g. DB_Goku_Evo -> DB_Goku)
+	local evoCount = 0
+	if baseModel then
+		for unitId, unitDef in pairs(GameConfig.Units) do
+			if unitId ~= modelKey and unitDef.CharacterKey == modelKey then
+				buildEvolvedCatalogClone(baseModel, unitDef, targetFolder)
+				evoCount += 1
+			end
+		end
 	end
-	model.Parent = targetFolder
-	return model
+
+	return baseModel, evoCount
 end
 
 function UnitModelFactory.GetCatalogData(): { CatalogUnitPreset }
@@ -524,8 +1881,46 @@ function UnitModelFactory.BuildAll()
 
 	local unitsFolder = ensureUnitsAssetFolder()
 	local presets = UnitModelFactory.GetCatalogData()
+
+	-- Phase 1: Build sculpted, articulated R15 models immediately for 100% of all 45 units in GameConfig.Units
+	local allUnitDefs: { Types.UnitDefinition } = {}
+	for _, unitDef in pairs(GameConfig.Units) do
+		table.insert(allUnitDefs, unitDef)
+	end
+	table.sort(allUnitDefs, function(a: Types.UnitDefinition, b: Types.UnitDefinition)
+		return a.Id < b.Id
+	end)
+
+	local procNextIndex = 1
+	local procBuiltCount = 0
+	local procFinishedWorkers = 0
+
+	for _ = 1, PROCEDURAL_BUILD_WORKERS do
+		task.spawn(function()
+			while true do
+				local idx = procNextIndex
+				if idx > #allUnitDefs then
+					break
+				end
+				procNextIndex += 1
+
+				local unitDef = allUnitDefs[idx]
+				local built = buildProceduralR15Unit(unitDef, unitsFolder)
+				if built then
+					procBuiltCount += 1
+				end
+			end
+			procFinishedWorkers += 1
+			if procFinishedWorkers == PROCEDURAL_BUILD_WORKERS then
+				print(string.format("[UnitModelFactory] Procedural R15 pass ready: %d/%d units in ReplicatedStorage.Assets.Units.", procBuiltCount, #allUnitDefs))
+			end
+		end)
+	end
+
+	-- Phase 2: Stream Catalog R15 models and automatically clone/graft their _Evo variants
 	local nextIndex = 1
 	local builtCount = 0
+	local evoBuiltCount = 0
 	local finishedWorkers = 0
 
 	for _ = 1, MAX_BUILD_WORKERS do
@@ -538,14 +1933,15 @@ function UnitModelFactory.BuildAll()
 				nextIndex += 1
 
 				local preset = presets[idx]
-				local built = buildPresetIntoFolder(preset, unitsFolder)
+				local built, evoAdded = buildCatalogPresetIntoFolder(preset, unitsFolder)
 				if built then
 					builtCount += 1
+					evoBuiltCount += evoAdded
 				end
 			end
 			finishedWorkers += 1
 			if finishedWorkers == MAX_BUILD_WORKERS then
-				print(string.format("[UnitModelFactory] Built %d/%d Catalog R15 Unit models into ReplicatedStorage.Assets.Units.", builtCount, #presets))
+				print(string.format("[UnitModelFactory] Built %d/%d Catalog R15 + %d Evolved Catalog clones into ReplicatedStorage.Assets.Units.", builtCount, #presets, evoBuiltCount))
 			end
 		end)
 	end

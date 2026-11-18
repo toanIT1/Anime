@@ -1032,18 +1032,14 @@ local function createViewport(targetFrame: GuiObject, name: string, fov: number,
 	vf.Size = UDim2.fromScale(1, 1)
 	vf.BackgroundTransparency = 1
 	vf.BorderSizePixel = 0
+	vf.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	vf.ImageTransparency = 0
 	vf.Ambient = Color3.fromRGB(168, 176, 198)
 	vf.LightColor = Color3.fromRGB(255, 248, 234)
 	vf.LightDirection = Vector3.new(-0.32, -0.45, 0.83)
 	vf.ZIndex = targetFrame.ZIndex
 	vf:SetAttribute(MANAGED_ATTR, true)
 	vf:SetAttribute(RENDER_KEY_ATTR, renderKey)
-
-	local corner = targetFrame:FindFirstChildOfClass("UICorner")
-	if corner then
-		local clonedCorner = corner:Clone()
-		clonedCorner.Parent = vf
-	end
 
 	local cam = Instance.new("Camera")
 	cam.FieldOfView = fov
@@ -1751,9 +1747,9 @@ local function buildAnimeOutfit(
 		local beltCol = a
 		makePart(folder, "GiBelt", Vector3.new(2.08 * sx, 0.30 * sy, torsoSize.Z + 0.08), torsoCF * CFrame.new(0, -0.68 * sy, 0), beltCol)
 		makePart(folder, "BeltKnot", Vector3.new(0.28 * sx, 0.34 * sy, 0.10), onChest(0.18, -0.74, 0.06, -12), beltCol)
-		-- Wristbands on arms
+		-- Wristbands on forearms
 		for _, armCF in ipairs({ leftArmCF, rightArmCF }) do
-			makePart(folder, "Wristband", Vector3.new(0.92 * sx, 0.36 * sy, 0.92), armCF * CFrame.new(0, -0.58 * sy, 0), beltCol)
+			makePart(folder, "Wristband", Vector3.new(0.84 * sx, 0.30 * sy, 0.84 * sx), armCF * CFrame.new(0, -0.58 * sy, 0), beltCol)
 		end
 	elseif style == "GiGreenShoulder" then
 		makePart(folder, "SashStrap", Vector3.new(0.62 * sx, 2.08 * sy, torsoSize.Z + 0.08), torsoCF * CFrame.new(-0.34 * sx, 0, 0) * CFrame.Angles(0, 0, math.rad(28)), p)
@@ -1896,6 +1892,14 @@ end
 -- ============================================================================
 -- 4. TEMPLATE CACHE & SMART ASSET MODEL INTEGRATION
 -- ============================================================================
+local function suppressBustNeon(model: Model)
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Material == Enum.Material.Neon then
+			desc.Material = Enum.Material.SmoothPlastic
+		end
+	end
+end
+
 local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean): Model
 	local cache = if isBustOnly then cachedBustTemplates else cachedFullTemplates
 	if cache[unitId] then
@@ -1921,7 +1925,8 @@ local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean):
 
 	local torsoCF = CFrame.new(0, 3.0 * scale, 0)
 	local torsoSize = Vector3.new(2.0, 2.0, 1.0) * scale
-	local torso = makePart(model, "Torso", torsoSize, torsoCF, spec.OutfitPrimary)
+	local upperTorso = makePart(model, "UpperTorso", Vector3.new(1.96, 1.38, 0.98) * scale, CFrame.new(0, 3.31 * scale, 0), spec.OutfitPrimary)
+	makePart(model, "LowerTorso", Vector3.new(1.84, 0.64, 0.92) * scale, CFrame.new(0, 2.30 * scale, 0), spec.OutfitPrimary)
 
 	local headCF = CFrame.new(0, 4.72 * scale, 0)
 	local headSize = Vector3.new(1.42, 1.38, 1.36) * scale
@@ -1938,7 +1943,7 @@ local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean):
 		)
 	end
 
-	-- Arms (Right = +X, Left = -X; short-sleeve/sleeveless fighters show bare forearms)
+	-- Articulated R15 Arms (UpperArm -> LowerArm -> Hand; short-sleeve/sleeveless fighters show bare forearms)
 	local hasBareForearms = spec.OutfitStyle == "GiOrangeBlue"
 		or spec.OutfitStyle == "GiPurpleDemon"
 		or spec.OutfitStyle == "GiBlueTornUI"
@@ -1948,31 +1953,50 @@ local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean):
 		or spec.OutfitStyle == "ZoroCoatSash"
 		or spec.OutfitStyle == "BrolyPeltChest"
 		or spec.OutfitStyle == "TojiTightShirt"
-	local leftArmCol = if hasBareForearms then spec.SkinColor else spec.OutfitPrimary
-	local leftArmCF = CFrame.new(-1.46 * scale, 2.98 * scale, 0) * CFrame.Angles(0, 0, math.rad(-5))
-	local rightArmCF = CFrame.new(1.46 * scale, 2.98 * scale, 0) * CFrame.Angles(0, 0, math.rad(5))
-	makePart(model, "LeftArm", Vector3.new(0.86, 1.90, 0.86) * scale, leftArmCF, leftArmCol)
-	makePart(model, "RightArm", Vector3.new(0.86, 1.90, 0.86) * scale, rightArmCF, leftArmCol)
+	local isFullySleeveless = spec.OutfitStyle == "BrolyPeltChest"
+		or spec.OutfitStyle == "GiGreenShoulder"
+		or spec.OutfitStyle == "GiBlueTornUI"
+	local upperArmCol = if isFullySleeveless then spec.SkinColor else spec.OutfitPrimary
+	local lowerArmCol = if hasBareForearms then spec.SkinColor else spec.OutfitPrimary
 
-	-- Shoulders sleeve cap for short-sleeve gi / cardigan / tight shirt units
-	if hasBareForearms and spec.OutfitStyle ~= "BrolyPeltChest" and spec.OutfitStyle ~= "GiGreenShoulder" and spec.OutfitStyle ~= "GiBlueTornUI" then
-		makePart(model, "SleeveL", Vector3.new(0.92, 0.56, 0.92) * scale, leftArmCF * CFrame.new(0, 0.68 * scale, 0), spec.OutfitPrimary)
-		makePart(model, "SleeveR", Vector3.new(0.92, 0.56, 0.92) * scale, rightArmCF * CFrame.new(0, 0.68 * scale, 0), spec.OutfitPrimary)
+	local function buildR15Arm(prefix: string, side: number): CFrame
+		local shoulderPivot = CFrame.new(1.44 * side * scale, 3.92 * scale, 0) * CFrame.Angles(0, 0, math.rad(7 * side))
+		local upperCF = shoulderPivot * CFrame.new(0, -0.47 * scale, 0)
+		makePart(model, prefix .. "UpperArm", Vector3.new(0.84, 0.94, 0.84) * scale, upperCF, upperArmCol)
+
+		local elbowPivot = shoulderPivot * CFrame.new(0, -0.90 * scale, 0) * CFrame.Angles(math.rad(-10), 0, math.rad(-2 * side))
+		local lowerCF = elbowPivot * CFrame.new(0, -0.39 * scale, 0)
+		makePart(model, prefix .. "LowerArm", Vector3.new(0.76, 0.78, 0.76) * scale, lowerCF, lowerArmCol)
+
+		local handCF = elbowPivot * CFrame.new(0, -0.90 * scale, 0)
+		makePart(model, prefix .. "Hand", Vector3.new(0.70, 0.34, 0.70) * scale, handCF, spec.SkinColor)
+
+		return elbowPivot * CFrame.new(0, -0.04 * scale, 0)
 	end
 
+	local leftArmCF = buildR15Arm("Left", -1)
+	local rightArmCF = buildR15Arm("Right", 1)
+
 	if not isBustOnly then
-		makePart(model, "LeftLeg", Vector3.new(0.92, 1.90, 0.92) * scale, CFrame.new(-0.50 * scale, 1.05 * scale, 0), spec.PantsColor)
-		makePart(model, "RightLeg", Vector3.new(0.92, 1.90, 0.92) * scale, CFrame.new(0.50 * scale, 1.05 * scale, 0), spec.PantsColor)
-		-- Boots
-		local bootCol = if spec.OutfitStyle == "SaiyanArmor" or spec.OutfitStyle == "SaiyanArmorEgo" then Color3.fromRGB(244, 246, 252) else Color3.fromRGB(28, 30, 40)
-		makePart(model, "BootL", Vector3.new(0.98, 0.48, 1.02) * scale, CFrame.new(-0.50 * scale, 0.32 * scale, -0.04 * scale), bootCol)
-		makePart(model, "BootR", Vector3.new(0.98, 0.48, 1.02) * scale, CFrame.new(0.50 * scale, 0.32 * scale, -0.04 * scale), bootCol)
+		local bootCol = if spec.OutfitStyle == "SaiyanArmor" or spec.OutfitStyle == "SaiyanArmorEgo"
+			then Color3.fromRGB(244, 246, 252)
+			else Color3.fromRGB(28, 30, 40)
+		for _, legDef in ipairs({ { Prefix = "Left", Side = -1 }, { Prefix = "Right", Side = 1 } }) do
+			local xPos = 0.50 * legDef.Side * scale
+			makePart(model, legDef.Prefix .. "UpperLeg", Vector3.new(0.88, 0.92, 0.88) * scale, CFrame.new(xPos, 1.54 * scale, 0), spec.PantsColor)
+			makePart(model, legDef.Prefix .. "LowerLeg", Vector3.new(0.80, 0.78, 0.80) * scale, CFrame.new(xPos, 0.72 * scale, 0), spec.PantsColor)
+			makePart(model, legDef.Prefix .. "Foot", Vector3.new(0.88, 0.28, 1.02) * scale, CFrame.new(xPos, 0.22 * scale, -0.05 * scale), bootCol)
+		end
 	end
 
 	buildAnimeFace(model, headCF, headSize, spec)
 	buildAnimeHair(model, headCF, headSize, spec)
 	buildAnimeOutfit(model, torsoCF, torsoSize, leftArmCF, rightArmCF, spec)
-	buildBackAccessory(model, torso.CFrame, spec)
+	buildBackAccessory(model, upperTorso.CFrame * CFrame.new(0, -0.31 * scale, 0), spec)
+
+	if isBustOnly then
+		suppressBustNeon(model)
+	end
 
 	cache[unitId] = model
 	return model
@@ -2036,6 +2060,9 @@ local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, is
 		end
 
 		cloned:SetAttribute("IsCatalogR15", true)
+		if isBustOnly then
+			suppressBustNeon(cloned)
+		end
 		local bbCF, bbSize = cloned:GetBoundingBox()
 		local minY = bbCF.Position.Y - bbSize.Y * 0.5
 		if root and root:IsA("BasePart") then
@@ -2096,6 +2123,7 @@ local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, is
 				leg:Destroy()
 			end
 		end
+		suppressBustNeon(cloned)
 	end
 
 	-- Re-center X/Z to origin while preserving ground height so feet rest cleanly on pedestal
@@ -2110,37 +2138,48 @@ local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, is
 	return cloned
 end
 
+local function asStudioPortraitModel(inst: Instance?): Model?
+	if inst and inst:IsA("Model") and inst:GetAttribute("UseStudioPortraitModel") == true then
+		return inst
+	end
+	return nil
+end
+
 local function findExternalUnitSource(unitId: string): Model?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	if not assets then
 		return nil
 	end
 
+	-- Runtime Assets.Units models created from HumanoidDescription can contain WrapLayer / DynamicHead
+	-- parts that ViewportFrames cannot deform; only use external models explicitly opted in for Studio portraits.
 	local units = assets:FindFirstChild("Units")
 	if units then
-		local direct = units:FindFirstChild(unitId)
-		if direct and direct:IsA("Model") then
+		local direct = asStudioPortraitModel(units:FindFirstChild(unitId))
+		if direct then
 			return direct
 		end
 		local def = GameConfig.Units[unitId]
 		if def then
 			if type(def.CharacterKey) == "string" then
-				local byKey = units:FindFirstChild(def.CharacterKey)
-				if byKey and byKey:IsA("Model") then
+				local byKey = asStudioPortraitModel(units:FindFirstChild(def.CharacterKey))
+				if byKey then
 					return byKey
 				end
 			end
-			local byName = units:FindFirstChild(def.Name)
-			if byName and byName:IsA("Model") then
+			local byName = asStudioPortraitModel(units:FindFirstChild(def.Name))
+			if byName then
 				return byName
 			end
 		end
 	end
 
 	local unitModels = assets:FindFirstChild("UnitModels")
-	local fallback = if unitModels then unitModels:FindFirstChild(unitId) else nil
-	if fallback and fallback:IsA("Model") then
-		return fallback
+	if unitModels then
+		local fallback = asStudioPortraitModel(unitModels:FindFirstChild(unitId))
+		if fallback then
+			return fallback
+		end
 	end
 	return nil
 end
@@ -2196,106 +2235,109 @@ local function applySilhouetteLook(model: Model)
 end
 
 -- ============================================================================
--- 5. INSPECTOR PEDESTAL & S-POTENTIAL GOLDEN CLOUD (THIEN MENH CHI TU)
+-- 5. INSPECTOR PEDESTAL & EVOLVED AURA
 -- ============================================================================
 local function attachInspectorPedestal(model: Model, scale: number)
 	local folder = Instance.new("Folder")
 	folder.Name = "InspectorPedestal"
 	folder.Parent = model
 
-	local baseY = 0.08
-	-- Metallic dark outer disc + silver brushed inner plate
-	makeCylinderY(folder, "PedestalOuter", 5.2 * scale, 0.34, CFrame.new(0, baseY - 0.16, 0), Color3.fromRGB(58, 66, 84))
-	makeCylinderY(folder, "PedestalInner", 4.4 * scale, 0.12, CFrame.new(0, baseY - 0.02, 0), Color3.fromRGB(122, 132, 150))
-	-- Spotlight bright ring & warm glow disc on deck
+	local baseY = 0.06
+	-- Subtle dark ground shadow disc beneath feet so hero stands open and clean
 	makeCylinderY(
 		folder,
-		"SpotlightRing",
-		3.85 * scale,
-		0.05,
-		CFrame.new(0, baseY + 0.04, 0),
-		Color3.fromRGB(255, 244, 204),
-		Enum.Material.Neon,
-		0.22
+		"SummonShadowDisc",
+		5.0 * scale,
+		0.025,
+		CFrame.new(0, baseY - 0.03, 0),
+		Color3.fromRGB(14, 18, 28),
+		Enum.Material.SmoothPlastic,
+		0.56
 	)
-	-- Upward soft spotlight cone layers (stronger at pedestal floor, fading upward)
-	makeCylinderY(
-		folder,
-		"SpotlightConeLow",
-		3.6 * scale,
-		2.0 * scale,
-		CFrame.new(0, 1.05 * scale, 0),
-		Color3.fromRGB(255, 238, 185),
-		Enum.Material.Neon,
-		0.84
-	)
-	makeCylinderY(
-		folder,
-		"SpotlightConeMid",
-		4.0 * scale,
-		3.8 * scale,
-		CFrame.new(0, 1.95 * scale, 0),
-		Color3.fromRGB(255, 234, 175),
-		Enum.Material.Neon,
-		0.89
-	)
-	makeCylinderY(
-		folder,
-		"SpotlightConeHigh",
-		4.45 * scale,
-		5.4 * scale,
-		CFrame.new(0, 2.75 * scale, 0),
-		Color3.fromRGB(255, 224, 145),
-		Enum.Material.Neon,
-		0.93
-	)
-end
 
-local function attachPotentialSCloud(model: Model, scale: number)
-	local folder = Instance.new("Folder")
-	folder.Name = "GoldenCloudS"
-	folder.Parent = model
+	local function buildFlatRing(
+		ringName: string,
+		radius: number,
+		thicknessW: number,
+		height: number,
+		yPos: number,
+		segments: number,
+		color: Color3,
+		transparency: number
+	)
+		local segLen = 2 * radius * math.tan(math.pi / segments) + thicknessW * 0.45
+		for i = 0, segments - 1 do
+			local angle = (i / segments) * (math.pi * 2)
+			local cf = CFrame.Angles(0, angle, 0) * CFrame.new(0, yPos, -radius)
+			makePart(
+				folder,
+				string.format("%s_%d", ringName, i),
+				Vector3.new(segLen, height, thicknessW),
+				cf,
+				color,
+				Enum.Material.Neon,
+				transparency
+			)
+		end
+	end
 
-	local cloudY = 6.75 * scale
-	local puffs = {
-		{ Pos = Vector3.new(0, cloudY + 0.14, 0), Size = Vector3.new(2.0, 0.92, 1.5), Col = Color3.fromRGB(255, 248, 212) },
-		{ Pos = Vector3.new(-0.85, cloudY - 0.04, 0.10), Size = Vector3.new(1.35, 0.78, 1.2), Col = Color3.fromRGB(255, 230, 132) },
-		{ Pos = Vector3.new(0.85, cloudY - 0.04, -0.08), Size = Vector3.new(1.35, 0.78, 1.2), Col = Color3.fromRGB(255, 230, 132) },
-		{ Pos = Vector3.new(0, cloudY - 0.08, -0.35), Size = Vector3.new(1.5, 0.70, 1.1), Col = Color3.fromRGB(255, 242, 180) },
-	}
-	for i, cfg in ipairs(puffs) do
-		makeSphereMeshPart(
+	local amberGold = Color3.fromRGB(204, 146, 52)
+	local softAmber = Color3.fromRGB(224, 174, 86)
+	local warmSparkle = Color3.fromRGB(236, 194, 114)
+
+	local outerR = 2.40 * scale
+	local innerR = 1.58 * scale
+	local coreR = 0.76 * scale
+
+	-- Refined warm amber-gold rings with soft transparency
+	buildFlatRing("OuterMagicRing", outerR, 0.05 * scale, 0.024, baseY + 0.02, 28, amberGold, 0.34)
+	buildFlatRing("OuterMagicHalo", outerR + 0.08 * scale, 0.085 * scale, 0.018, baseY + 0.01, 24, softAmber, 0.78)
+	buildFlatRing("InnerMagicRing", innerR, 0.038 * scale, 0.022, baseY + 0.025, 24, softAmber, 0.42)
+	buildFlatRing("CoreMagicRing", coreR, 0.032 * scale, 0.022, baseY + 0.03, 16, amberGold, 0.48)
+
+	-- 8 symmetrical radial rune spokes flat on floor
+	local spokeStart = coreR * 0.85
+	local spokeLen = outerR - spokeStart
+	local spokeMidR = spokeStart + spokeLen * 0.5
+	local nodeR = (outerR + innerR) * 0.5
+	for i = 0, 7 do
+		local rotY = CFrame.Angles(0, math.rad(i * 45), 0)
+		makePart(
 			folder,
-			"CloudPuff_" .. tostring(i),
-			cfg.Size * scale,
-			CFrame.new(cfg.Pos),
-			cfg.Col,
+			string.format("RuneSpoke_%d", i),
+			Vector3.new(0.034 * scale, 0.018, spokeLen),
+			rotY * CFrame.new(0, baseY + 0.024, -spokeMidR),
+			softAmber,
 			Enum.Material.Neon,
-			0.12
+			0.48
+		)
+		-- Diamond glyph accents at 45-degree intervals
+		makePart(
+			folder,
+			string.format("RuneNode_%d", i),
+			Vector3.new(0.10 * scale, 0.022, 0.10 * scale),
+			rotY * CFrame.new(0, baseY + 0.03, -nodeR) * CFrame.Angles(0, math.rad(45), 0),
+			amberGold,
+			Enum.Material.Neon,
+			0.38
 		)
 	end
 
-	-- Golden sunbeam shining down from cloud
-	makeCylinderY(
-		folder,
-		"SunbeamCore",
-		2.2 * scale,
-		3.8 * scale,
-		CFrame.new(0, cloudY - 1.95 * scale, 0),
-		Color3.fromRGB(255, 228, 118),
-		Enum.Material.Neon,
-		0.80
-	)
-	-- Little golden sun sparkles
-	for _, off in ipairs({ Vector3.new(-1.1, cloudY - 0.85, -0.4), Vector3.new(1.15, cloudY - 1.1, -0.3), Vector3.new(0.4, cloudY - 0.5, -0.7) }) do
-		makePart(
-			folder,
-			"GoldSparkle",
-			Vector3.new(0.18, 0.18, 0.18) * scale,
-			CFrame.new(off) * CFrame.Angles(math.rad(45), math.rad(45), 0),
-			Color3.fromRGB(254, 240, 138),
-			Enum.Material.Neon
-		)
+	-- Low-hovering subtle warm-gold sparkle motes around boots/feet only
+	local sparkles = {
+		{ deg = 28, r = 2.00, y = 0.24, s = 0.06, tr = 0.44 },
+		{ deg = 95, r = 1.80, y = 0.40, s = 0.05, tr = 0.50 },
+		{ deg = 152, r = 2.12, y = 0.18, s = 0.07, tr = 0.42 },
+		{ deg = 215, r = 1.88, y = 0.48, s = 0.05, tr = 0.52 },
+		{ deg = 278, r = 2.06, y = 0.28, s = 0.06, tr = 0.45 },
+		{ deg = 335, r = 1.74, y = 0.36, s = 0.05, tr = 0.48 },
+	}
+	for idx, sp in ipairs(sparkles) do
+		local sz = sp.s * scale
+		local cf = CFrame.Angles(0, math.rad(sp.deg), 0)
+			* CFrame.new(0, sp.y * scale, -sp.r * scale)
+			* CFrame.Angles(math.rad(45), math.rad(45), 0)
+		makePart(folder, string.format("MagicSparkle_%d", idx), Vector3.new(sz, sz, sz), cf, warmSparkle, Enum.Material.Neon, sp.tr)
 	end
 end
 
@@ -2713,6 +2755,63 @@ end
 -- ============================================================================
 -- 7. PUBLIC API
 -- ============================================================================
+local EXCLUDED_BUST_PART_NAMES: { [string]: boolean } = {
+	HumanoidRootPart = true,
+	Torso = true,
+	UpperTorso = true,
+	LowerTorso = true,
+	LeftArm = true,
+	RightArm = true,
+	["Left Arm"] = true,
+	["Right Arm"] = true,
+	LeftUpperArm = true,
+	RightUpperArm = true,
+	LeftLowerArm = true,
+	RightLowerArm = true,
+	LeftHand = true,
+	RightHand = true,
+	SleeveL = true,
+	SleeveR = true,
+	LeftLeg = true,
+	RightLeg = true,
+	["Left Leg"] = true,
+	["Right Leg"] = true,
+	LeftUpperLeg = true,
+	RightUpperLeg = true,
+	LeftLowerLeg = true,
+	RightLowerLeg = true,
+	LeftFoot = true,
+	RightFoot = true,
+	BootL = true,
+	BootR = true,
+	Hagoromo = true,
+}
+
+local EXCLUDED_ACCESSORY_TYPES: { [Enum.AccessoryType]: boolean } = {
+	[Enum.AccessoryType.Back] = true,
+	[Enum.AccessoryType.Waist] = true,
+	[Enum.AccessoryType.Front] = true,
+	[Enum.AccessoryType.Shoulder] = true,
+	[Enum.AccessoryType.Neck] = true,
+	[Enum.AccessoryType.TShirt] = true,
+	[Enum.AccessoryType.Shirt] = true,
+	[Enum.AccessoryType.Pants] = true,
+	[Enum.AccessoryType.Jacket] = true,
+	[Enum.AccessoryType.Sweater] = true,
+	[Enum.AccessoryType.Shorts] = true,
+	[Enum.AccessoryType.LeftShoe] = true,
+	[Enum.AccessoryType.RightShoe] = true,
+	[Enum.AccessoryType.DressSkirt] = true,
+}
+
+local function getUnitAssetStateTag(unitId: string): string
+	local ext = findExternalUnitSource(unitId)
+	if not ext then
+		return "ProcR15"
+	end
+	return "Studio_" .. ext.Name
+end
+
 function PortraitAndIconRenderer.Init(_controllers: any?)
 	if isInitialized then
 		return
@@ -2725,42 +2824,6 @@ function PortraitAndIconRenderer.Start()
 		return
 	end
 	isStarted = true
-
-	local function invalidateAssetCaches(assetKey: string)
-		cachedAssetBustTemplates[assetKey] = nil
-		cachedAssetFullTemplates[assetKey] = nil
-		for uId, def in pairs(GameConfig.Units) do
-			if def.CharacterKey == assetKey or def.Name == assetKey then
-				cachedAssetBustTemplates[uId] = nil
-				cachedAssetFullTemplates[uId] = nil
-			end
-		end
-	end
-
-	local function bindUnitsFolder(unitsFolderAsset: Instance)
-		for _, child in ipairs(unitsFolderAsset:GetChildren()) do
-			if child:IsA("Model") then
-				invalidateAssetCaches(child.Name)
-			end
-		end
-		unitsFolderAsset.ChildAdded:Connect(function(child: Instance)
-			if child:IsA("Model") then
-				invalidateAssetCaches(child.Name)
-			end
-		end)
-	end
-
-	local existingAssets = ReplicatedStorage:FindFirstChild("Assets")
-	local existingUnits = if existingAssets then existingAssets:FindFirstChild("Units") else nil
-	if existingUnits then
-		bindUnitsFolder(existingUnits)
-	else
-		ReplicatedStorage.DescendantAdded:Connect(function(desc: Instance)
-			if desc.Name == "Units" and desc.Parent and desc.Parent.Name == "Assets" and desc.Parent.Parent == ReplicatedStorage then
-				bindUnitsFolder(desc)
-			end
-		end)
-	end
 end
 
 function PortraitAndIconRenderer.AttachUnitBustPortrait(
@@ -2769,7 +2832,8 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 	isSilhouette: boolean?
 ): ViewportFrame
 	local sil = isSilhouette == true
-	local renderKey = "Bust|" .. unitId .. "|" .. (if sil then "Sil" else "Lit")
+	local sourceTag = getUnitAssetStateTag(unitId)
+	local renderKey = string.format("Bust|%s|%s|%s", unitId, if sil then "Sil" else "Lit", sourceTag)
 
 	local existing = getExistingManagedViewport(targetFrame, renderKey)
 	if existing then
@@ -2779,7 +2843,7 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 	-- Respect optional user AssetOverrides ONLY if explicitly populated
 	local override = UITheme.AssetOverrides.Portraits[unitId]
 	if not sil and type(override) == "string" and override ~= "" then
-		local vfOverride = createViewport(targetFrame, "UnitBustPortrait", 27, renderKey)
+		local vfOverride = createViewport(targetFrame, "UnitBustPortrait", 20, renderKey)
 		local img = Instance.new("ImageLabel")
 		img.Name = "PortraitOverride"
 		img.Size = UDim2.fromScale(1, 1)
@@ -2791,12 +2855,9 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 		return vfOverride
 	end
 
-	local vf = createViewport(targetFrame, "UnitBustPortrait", 27, renderKey)
-	local rig, isExternalAsset = acquireRigModel(unitId, true)
+	local vf = createViewport(targetFrame, "UnitBustPortrait", 20, renderKey)
+	local rig, _isExternalAsset = acquireRigModel(unitId, true)
 	mountRigInViewport(vf, rig)
-
-	local spec = getFallbackSpec(unitId)
-	local scale = spec.BodyScale or 1.0
 
 	if sil then
 		vf.Ambient = Color3.fromRGB(0, 0, 0)
@@ -2823,30 +2884,172 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 		qStroke.Thickness = 3.2
 		qStroke.Parent = qLabel
 	else
-		-- Warm-white key light + subtle rim contrast for 2.5D Cel-Shaded pop
-		vf.Ambient = Color3.fromRGB(172, 180, 202)
-		vf.LightColor = Color3.fromRGB(255, 248, 236)
-		vf.LightDirection = Vector3.new(-0.32, -0.42, 0.85)
+		-- High-contrast Studio lighting: avoids white bloom/washout while defining hair & facial shadows
+		vf.Ambient = Color3.fromRGB(115, 122, 142)
+		vf.LightColor = Color3.fromRGB(218, 214, 208)
+		vf.LightDirection = Vector3.new(-0.42, -0.52, 0.74)
 	end
 
-	local lookY = 4.35 * scale + (spec.FramingYOffset or 0)
-	local dist = 7.75 * scale * (spec.FramingDistMult or 1.0)
-	if isExternalAsset then
-		local head = rig:FindFirstChild("Head")
-		local isR15 = rig:GetAttribute("IsCatalogR15") == true or rig:FindFirstChild("UpperTorso") ~= nil
-		if head and head:IsA("BasePart") then
-			lookY = head.Position.Y - (if isR15 then 0.34 else 0.36) + (spec.FramingYOffset or 0)
+	local function getPartAabbHalfExtents(part: BasePart, overrideSize: Vector3?): (number, number, number)
+		local cf = part.CFrame
+		local half = (overrideSize or part.Size) * 0.5
+		local rv = cf.RightVector * half.X
+		local uv = cf.UpVector * half.Y
+		local lv = cf.LookVector * half.Z
+		return math.abs(rv.X) + math.abs(uv.X) + math.abs(lv.X),
+			math.abs(rv.Y) + math.abs(uv.Y) + math.abs(lv.Y),
+			math.abs(rv.Z) + math.abs(uv.Z) + math.abs(lv.Z)
+	end
+
+	local function getEffectiveHeadSize(head: BasePart): Vector3
+		if not head:IsA("MeshPart") then
+			local sm = head:FindFirstChildOfClass("SpecialMesh")
+			if sm and sm.MeshType == Enum.MeshType.Head and head.Size.X > head.Size.Y * 1.5 then
+				return Vector3.new(head.Size.Y * sm.Scale.X, head.Size.Y * sm.Scale.Y, head.Size.Z * sm.Scale.Z)
+			end
 		end
-		if isR15 then
-			dist = 5.4 * (spec.FramingDistMult or 1.0)
+		return head.Size
+	end
+
+	local bbCF, bbSize = rig:GetBoundingBox()
+	local headInst = rig:FindFirstChild("Head", true)
+	local headPart: BasePart? = if headInst and headInst:IsA("BasePart") then headInst else nil
+	local backFolder = rig:FindFirstChild("BackAccessory")
+	local outfitFolder = rig:FindFirstChild("OutfitDetails")
+	local graftedFolder = rig:FindFirstChild("GraftedR15Details")
+
+	local function isExcludedFromHeadFraming(desc: BasePart): boolean
+		if desc.Transparency >= 0.98 or EXCLUDED_BUST_PART_NAMES[desc.Name] then
+			return true
 		end
+		if backFolder and desc:IsDescendantOf(backFolder) then
+			return true
+		end
+		if outfitFolder and desc:IsDescendantOf(outfitFolder) then
+			return true
+		end
+		if graftedFolder and desc:IsDescendantOf(graftedFolder) then
+			local weld = desc:FindFirstChildOfClass("WeldConstraint")
+			if weld and weld.Part0 and headPart and weld.Part0 ~= headPart then
+				return true
+			end
+		end
+		local acc = desc:FindFirstAncestorOfClass("Accessory")
+		if acc then
+			if desc:FindFirstChildOfClass("WrapLayer") ~= nil then
+				return true
+			end
+			if EXCLUDED_ACCESSORY_TYPES[acc.AccessoryType] then
+				return true
+			end
+			local att = desc:FindFirstChildOfClass("Attachment")
+			if att then
+				local attName = att.Name
+				if
+					string.find(attName, "Back", 1, true) ~= nil
+					or string.find(attName, "Waist", 1, true) ~= nil
+					or string.find(attName, "Shoulder", 1, true) ~= nil
+					or string.find(attName, "Collar", 1, true) ~= nil
+					or string.find(attName, "Body", 1, true) ~= nil
+					or string.find(attName, "Root", 1, true) ~= nil
+					or string.find(attName, "Grip", 1, true) ~= nil
+					or string.find(attName, "Neck", 1, true) ~= nil
+				then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local lookX = bbCF.Position.X
+	local lookY = bbCF.Position.Y
+	local lookZ = bbCF.Position.Z
+	local headH = bbSize.Y
+	local dist = 8.0
+
+	local function computeFallbackBustFraming(): (number, number, number)
+		local topY = bbCF.Position.Y + bbSize.Y * 0.5
+		local bustH = math.min(bbSize.Y, math.max(bbSize.X * 0.95, bbSize.Y * 0.44))
+		local frameTopY = topY + bustH * 0.04
+		local frameBottomY = topY - bustH
+		local neededSpan = math.max(frameTopY - frameBottomY, bbSize.X * 0.96)
+		local fallbackDist = math.max(3.2, (neededSpan * 0.5 / 0.92) / math.tan(math.rad(10)) + bbSize.Z * 0.30)
+		return (frameTopY + frameBottomY) * 0.5, bustH, fallbackDist
+	end
+
+	if headPart and headPart.Transparency < 0.98 then
+		local hEx, hEy, hEz = getPartAabbHalfExtents(headPart, getEffectiveHeadSize(headPart))
+		local measuredHeadH = hEy * 2
+		local measuredHeadW = hEx * 2
+		local measuredHeadD = hEz * 2
+		if measuredHeadH >= bbSize.Y * 0.08 then
+			local headPos = headPart.Position
+			local headTopY = headPos.Y + hEy
+			local headBottomY = headPos.Y - hEy
+			local crownTopY = headTopY
+			local minX = headPos.X - hEx
+			local maxX = headPos.X + hEx
+			local frontMinZ = headPos.Z - hEz
+			local maxSpanAllowance = math.max(measuredHeadW * 2.4, 3.2)
+
+			for _, desc in ipairs(rig:GetDescendants()) do
+				if desc:IsA("BasePart") and not isExcludedFromHeadFraming(desc) then
+					local ex, ey, ez = getPartAabbHalfExtents(desc, nil)
+					local pPos = desc.Position
+					local pTopY = pPos.Y + ey
+					if pTopY >= headBottomY - measuredHeadH * 0.25 and math.abs(pPos.X - headPos.X) <= maxSpanAllowance then
+						if pTopY > crownTopY then
+							crownTopY = pTopY
+						end
+						if pPos.X - ex < minX then
+							minX = pPos.X - ex
+						end
+						if pPos.X + ex > maxX then
+							maxX = pPos.X + ex
+						end
+						if pPos.Z - ez < frontMinZ then
+							frontMinZ = pPos.Z - ez
+						end
+					end
+				end
+			end
+
+			local frameTopY = crownTopY + measuredHeadH * 0.08
+			local frameBottomY = headBottomY - measuredHeadH * 0.34
+			local spanY = math.max(measuredHeadH * 1.42, frameTopY - frameBottomY)
+			local spanX = math.max(measuredHeadW * 1.48, (maxX - minX) * 1.04)
+			local neededSpan = math.max(spanY, spanX)
+
+			local frontDepthOffset = math.clamp(headPos.Z - frontMinZ, measuredHeadD * 0.35, measuredHeadD * 0.75)
+			local tanHalfFov = math.tan(math.rad(10))
+			dist = math.max(3.2, (neededSpan * 0.5 / 0.92) / tanHalfFov + frontDepthOffset)
+
+			local visibleHalfH = math.max(0.5, (dist - frontDepthOffset) * tanHalfFov)
+			local minLookY = frameTopY - visibleHalfH
+			local maxLookY = math.max(minLookY, frameBottomY + visibleHalfH)
+			local midY = (frameTopY + frameBottomY) * 0.5
+			local faceCenterY = headPos.Y - measuredHeadH * 0.06
+			local desiredLookY = faceCenterY * 0.65 + midY * 0.35
+
+			lookX = headPos.X
+			lookY = math.clamp(desiredLookY, minLookY, maxLookY)
+			lookZ = headPos.Z
+			headH = measuredHeadH
+		else
+			lookY, headH, dist = computeFallbackBustFraming()
+		end
+	else
+		lookY, headH, dist = computeFallbackBustFraming()
 	end
 
 	local cam = vf.CurrentCamera
 	if cam then
-		cam.FieldOfView = 27
-		-- Slight hero angle (-0.42 X) while remaining clean front portrait matching INDEX/UNITS cards
-		cam.CFrame = CFrame.lookAt(Vector3.new(-0.42 * scale, lookY + 0.14, -dist), Vector3.new(0, lookY, 0))
+		cam.FieldOfView = 20
+		cam.CFrame = CFrame.lookAt(
+			Vector3.new(lookX - 0.18 * headH, lookY + 0.06 * headH, lookZ - dist),
+			Vector3.new(lookX, lookY, lookZ)
+		)
 	end
 
 	return vf
@@ -2875,7 +3078,8 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 ): ViewportFrame
 	local evolvedFlag = isEvolved == true
 	local potStr = potential or "C"
-	local renderKey = string.format("Inspector|%s|%s|%s", unitId, tostring(evolvedFlag), potStr)
+	local sourceTag = getUnitAssetStateTag(unitId)
+	local renderKey = string.format("Inspector|%s|%s|%s|%s", unitId, tostring(evolvedFlag), potStr, sourceTag)
 
 	local existing = getExistingManagedViewport(targetFrame, renderKey)
 	if existing then
@@ -2883,9 +3087,9 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	end
 
 	local vf = createViewport(targetFrame, "InspectorFullRigViewport", 28, renderKey)
-	vf.Ambient = Color3.fromRGB(176, 184, 204)
-	vf.LightColor = Color3.fromRGB(255, 248, 232)
-	vf.LightDirection = Vector3.new(-0.35, -0.48, 0.80)
+	vf.Ambient = Color3.fromRGB(115, 122, 142)
+	vf.LightColor = Color3.fromRGB(218, 214, 208)
+	vf.LightDirection = Vector3.new(-0.42, -0.52, 0.74)
 
 	local rig, isExternalAsset = acquireRigModel(unitId, false)
 	local isR15 = rig:GetAttribute("IsCatalogR15") == true or rig:FindFirstChild("UpperTorso") ~= nil
@@ -2894,9 +3098,8 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 
 	mountRigInViewport(vf, rig)
 
-	local hasSCloud = (potStr == "S")
-	local lookY = if hasSCloud then (3.45 * scale) else (3.05 * scale)
-	local camDist = if hasSCloud then (16.4 * scale) else (14.4 * scale)
+	local lookY = 3.05 * scale
+	local camDist = 14.4 * scale
 	local camHeight = lookY + 1.05
 
 	if isExternalAsset and isR15 then
@@ -2906,8 +3109,8 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 		rig:PivotTo(CFrame.new(curPivot.Position.X, curPivot.Position.Y + (0.08 - minY), curPivot.Position.Z))
 		bbCF, bbSize = rig:GetBoundingBox()
 		local halfSpan = math.max(bbSize.Y * 0.54, bbSize.X * 0.58)
-		lookY = bbCF.Position.Y + (if hasSCloud then 0.35 else 0)
-		camDist = math.max(12.2, (halfSpan / math.tan(math.rad(14))) * 1.18 + (if hasSCloud then 1.8 else 0))
+		lookY = bbCF.Position.Y
+		camDist = math.max(12.2, (halfSpan / math.tan(math.rad(14))) * 1.18)
 		camHeight = lookY + 0.65
 	end
 
@@ -2916,9 +3119,6 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	local def = GameConfig.Units[unitId]
 	if evolvedFlag or (def and def.IsEvolvedForm) then
 		attachEvolvedAura(rig, spec, scale)
-	end
-	if hasSCloud then
-		attachPotentialSCloud(rig, scale)
 	end
 
 	local cam = vf.CurrentCamera
