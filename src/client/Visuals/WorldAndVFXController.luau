@@ -1854,19 +1854,29 @@ local function onMineStateSync(payload: any)
 end
 
 local function detectPlayerZone(pos: Vector3): string
-	if (pos - GameConfig.DungeonArenas.Trial).Magnitude < 95 then
+	if (pos - GameConfig.DungeonArenas.Trial).Magnitude < 110 then
 		return "Trial"
-	elseif (pos - GameConfig.DungeonArenas.Raid).Magnitude < 110 then
+	elseif (pos - GameConfig.DungeonArenas.Raid).Magnitude < 120 then
 		return "Raid"
-	elseif pos.Z > 400 and math.abs(pos.X) < 120 then
-		return "MiningZone"
-	elseif pos.X > 250 and pos.X < 620 then
-		return "DragonBall"
-	elseif pos.X > 750 and pos.X < 1120 then
-		return "OnePiece"
-	elseif pos.X > 1250 and pos.X < 1620 then
-		return "JujutsuKaisen"
 	end
+
+	local mineSpawn = GameConfig.Worlds.MiningZone.SpawnPosition
+	if math.abs(pos.X - mineSpawn.X) < 120 and pos.Z >= mineSpawn.Z - 60 and pos.Z <= mineSpawn.Z + 320 then
+		return "MiningZone"
+	end
+
+	local combatWorlds: { Types.WorldId } = { "DragonBall", "OnePiece", "JujutsuKaisen" }
+	for _, worldId in ipairs(combatWorlds) do
+		local wCfg = (GameConfig.Worlds :: any)[worldId]
+		if wCfg and wCfg.SpawnPosition and wCfg.BossPosition then
+			local minX = math.min(wCfg.SpawnPosition.X, wCfg.BossPosition.X) - 110
+			local maxX = math.max(wCfg.SpawnPosition.X, wCfg.BossPosition.X) + 135
+			if pos.X >= minX and pos.X <= maxX and math.abs(pos.Z - wCfg.SpawnPosition.Z) < 130 then
+				return worldId
+			end
+		end
+	end
+
 	return "Lobby"
 end
 
