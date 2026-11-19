@@ -40,13 +40,13 @@ GameConfig.Worlds = {
 		DisplayName = "Dragon Planet",
 		UnlockGold = 0,
 		Order = 1,
-		SpawnPosition = Vector3.new(1300, 5, 0),
-		EggPosition = Vector3.new(1318, 5, -18),
-		BossPosition = Vector3.new(1445, 5, 0),
+		SpawnPosition = Vector3.new(1310, 5, 0),
+		EggPosition = Vector3.new(1352, 5, -44),
+		BossPosition = Vector3.new(1965, 47, 0),
 		MobZones = {
-			Vector3.new(1355, 5, -28),
-			Vector3.new(1385, 5, 24),
-			Vector3.new(1412, 5, -18),
+			Vector3.new(1525, 17, 135),
+			Vector3.new(1610, 17, -145),
+			Vector3.new(1765, 31, 95),
 		},
 		RegularEnemy = {
 			EnemyId = "DB_FriezaSoldier",
@@ -86,13 +86,13 @@ GameConfig.Worlds = {
 		DisplayName = "Grand Seas",
 		UnlockGold = 250000,
 		Order = 2,
-		SpawnPosition = Vector3.new(2000, 5, 0),
-		EggPosition = Vector3.new(2018, 5, -18),
-		BossPosition = Vector3.new(2145, 5, 0),
+		SpawnPosition = Vector3.new(3400, 5, 0),
+		EggPosition = Vector3.new(3418, 5, -18),
+		BossPosition = Vector3.new(3545, 5, 0),
 		MobZones = {
-			Vector3.new(2055, 5, -28),
-			Vector3.new(2085, 5, 24),
-			Vector3.new(2112, 5, -18),
+			Vector3.new(3455, 5, -28),
+			Vector3.new(3485, 5, 24),
+			Vector3.new(3512, 5, -18),
 		},
 		RegularEnemy = {
 			EnemyId = "OP_PirateOfficer",
@@ -132,13 +132,13 @@ GameConfig.Worlds = {
 		DisplayName = "Cursed Tokyo",
 		UnlockGold = 5000000,
 		Order = 3,
-		SpawnPosition = Vector3.new(2700, 5, 0),
-		EggPosition = Vector3.new(2718, 5, -18),
-		BossPosition = Vector3.new(2845, 5, 0),
+		SpawnPosition = Vector3.new(4300, 5, 0),
+		EggPosition = Vector3.new(4318, 5, -18),
+		BossPosition = Vector3.new(4445, 5, 0),
 		MobZones = {
-			Vector3.new(2755, 5, -28),
-			Vector3.new(2785, 5, 24),
-			Vector3.new(2812, 5, -18),
+			Vector3.new(4355, 5, -28),
+			Vector3.new(4385, 5, 24),
+			Vector3.new(4412, 5, -18),
 		},
 		RegularEnemy = {
 			EnemyId = "JJK_CursedSpirit",
@@ -208,7 +208,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(235, 118, 42), AccentColor = Color3.fromRGB(255, 224, 120),
 	}),
 	makeUnit({
-		Id = "DB_Yamcha", Name = "Yamcha", WorldId = "DragonBall", CharacterKey = "DB_Yamcha",
+		Id = "DB_Yamcha", Name = "Master Roshi", WorldId = "DragonBall", CharacterKey = "DB_Yamcha",
 		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
 		BaseHP = 135, BaseDamage = 26, BaseSpeed = 17, CritRate = 0.06, CritDamage = 1.5,
@@ -238,7 +238,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(92, 186, 98), AccentColor = Color3.fromRGB(142, 82, 188),
 	}),
 	makeUnit({
-		Id = "DB_Gohan", Name = "Gohan (Teen)", WorldId = "DragonBall", CharacterKey = "DB_Gohan",
+		Id = "DB_Gohan", Name = "Son Gohan", WorldId = "DragonBall", CharacterKey = "DB_Gohan",
 		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "DB_Gohan_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 5, EvolutionGoldCost = 35000,
 		BaseHP = 360, BaseDamage = 78, BaseSpeed = 18, CritRate = 0.10, CritDamage = 1.60,
@@ -258,7 +258,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(220, 226, 238), AccentColor = Color3.fromRGB(225, 58, 92),
 	}),
 	makeUnit({
-		Id = "DB_Trunks", Name = "Future Trunks", WorldId = "DragonBall", CharacterKey = "DB_Trunks",
+		Id = "DB_Trunks", Name = "Trunks", WorldId = "DragonBall", CharacterKey = "DB_Trunks",
 		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "DB_Trunks_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 5, EvolutionGoldCost = 35000,
 		BaseHP = 340, BaseDamage = 86, BaseSpeed = 19, CritRate = 0.12, CritDamage = 1.65,
@@ -298,7 +298,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(142, 62, 206), AccentColor = Color3.fromRGB(255, 198, 72),
 	}),
 	makeUnit({
-		Id = "DB_Goku", Name = "Goku", WorldId = "DragonBall", CharacterKey = "DB_Goku",
+		Id = "DB_Goku", Name = "Son Goku", WorldId = "DragonBall", CharacterKey = "DB_Goku",
 		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "DB_Goku_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 18, EvolutionGoldCost = 220000,
 		BaseHP = 1150, BaseDamage = 320, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.80,
@@ -350,7 +350,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(146, 118, 72), AccentColor = Color3.fromRGB(255, 168, 52),
 	}),
 	makeUnit({
-		Id = "OP_Chopper", Name = "Tony Chopper", WorldId = "OnePiece", CharacterKey = "OP_Chopper",
+		Id = "OP_Chopper", Name = "Tony Tony Chopper", WorldId = "OnePiece", CharacterKey = "OP_Chopper",
 		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
 		BaseHP = 380, BaseDamage = 55, BaseSpeed = 17, CritRate = 0.05, CritDamage = 1.50,
@@ -380,7 +380,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(38, 44, 62), AccentColor = Color3.fromRGB(82, 186, 255),
 	}),
 	makeUnit({
-		Id = "OP_Law", Name = "Trafalgar Law", WorldId = "OnePiece", CharacterKey = "OP_Law",
+		Id = "OP_Law", Name = "Nico Robin", WorldId = "OnePiece", CharacterKey = "OP_Law",
 		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "OP_Law_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 5, EvolutionGoldCost = 140000,
 		BaseHP = 880, BaseDamage = 195, BaseSpeed = 19, CritRate = 0.12, CritDamage = 1.70,
@@ -420,7 +420,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(48, 218, 98), AccentColor = Color3.fromRGB(186, 82, 245),
 	}),
 	makeUnit({
-		Id = "OP_Shanks", Name = "Red-Haired Shanks", WorldId = "OnePiece", CharacterKey = "OP_Shanks",
+		Id = "OP_Shanks", Name = "Shanks", WorldId = "OnePiece", CharacterKey = "OP_Shanks",
 		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "OP_Shanks_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 10, EvolutionGoldCost = 360000,
 		BaseHP = 1520, BaseDamage = 410, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.80,
@@ -460,7 +460,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(248, 248, 255), AccentColor = Color3.fromRGB(255, 214, 96),
 	}),
 	makeUnit({
-		Id = "OP_Kaido", Name = "Kaido", WorldId = "OnePiece", CharacterKey = "OP_Kaido",
+		Id = "OP_Kaido", Name = "Portgas D. Ace", WorldId = "OnePiece", CharacterKey = "OP_Kaido",
 		Rarity = "Secret", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "OP_Kaido_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 30, EvolutionGoldCost = 1650000,
 		BaseHP = 5600, BaseDamage = 1480, BaseSpeed = 21, CritRate = 0.19, CritDamage = 1.95,
@@ -482,7 +482,7 @@ local unitList: { Types.UnitDefinition } = {
 
 	-- ================= MAP 3: JUJUTSU KAISEN =================
 	makeUnit({
-		Id = "JJK_Miwa", Name = "Kasumi Miwa", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Miwa",
+		Id = "JJK_Miwa", Name = "Maki Zenin", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Miwa",
 		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
 		BaseHP = 780, BaseDamage = 165, BaseSpeed = 18, CritRate = 0.08, CritDamage = 1.55,
@@ -562,7 +562,7 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(242, 68, 86), AccentColor = Color3.fromRGB(255, 198, 212),
 	}),
 	makeUnit({
-		Id = "JJK_Yuta", Name = "Yuta Okkotsu", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuta",
+		Id = "JJK_Yuta", Name = "Toge Inumaki", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuta",
 		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "JJK_Yuta_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 10, EvolutionGoldCost = 950000,
 		BaseHP = 3650, BaseDamage = 980, BaseSpeed = 23, CritRate = 0.18, CritDamage = 1.85,
@@ -658,6 +658,7 @@ local unitList: { Types.UnitDefinition } = {
 GameConfig.Units = {} :: { [string]: Types.UnitDefinition }
 for _, u in ipairs(unitList) do
 	GameConfig.Units[u.Id] = u
+	GameConfig.Units[u.Name] = u
 end
 
 GameConfig.CraftRecipes = {
@@ -696,19 +697,19 @@ GameConfig.Gacha = {
 			WorldId = "DragonBall" :: Types.WorldId,
 			DisplayName = "Saiyan Pod Egg",
 			GoldCost = 250,
-			Position = Vector3.new(1318, 5, -18),
+			Position = Vector3.new(1352, 5, -44),
 		},
 		OnePiece = {
 			WorldId = "OnePiece" :: Types.WorldId,
 			DisplayName = "Devil Fruit Egg",
 			GoldCost = 4500,
-			Position = Vector3.new(2018, 5, -18),
+			Position = Vector3.new(3418, 5, -18),
 		},
 		JujutsuKaisen = {
 			WorldId = "JujutsuKaisen" :: Types.WorldId,
 			DisplayName = "Cursed Seal Egg",
 			GoldCost = 75000,
-			Position = Vector3.new(2718, 5, -18),
+			Position = Vector3.new(4318, 5, -18),
 		},
 	},
 	RarityWeights = {
@@ -1141,6 +1142,7 @@ export type UnitCatalogAppearance = {
 }
 
 local unitCatalogPresets: { UnitCatalogAppearance } = {
+	-- WORLD 1: DRAGON BALL
 	{ Name = "Son Goku", UnitId = "DB_Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 132901309709437, 94461657872694 } },
 	{ Name = "Vegeta", UnitId = "DB_Vegeta", SkinRGB = { 255, 204, 153 }, AssetIds = { 108176791692422, 73230193471729, 107235436522609 } },
 	{ Name = "Son Gohan", UnitId = "DB_Gohan", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 102232748534434, 91598505119339 } },
@@ -1148,23 +1150,38 @@ local unitCatalogPresets: { UnitCatalogAppearance } = {
 	{ Name = "Piccolo", UnitId = "DB_Piccolo", SkinRGB = { 102, 187, 106 }, AssetIds = { 127092871579933, 135634490479169, 213628503382372, 121942042996443 } },
 	{ Name = "Krillin", UnitId = "DB_Krillin", SkinRGB = { 255, 204, 153 }, AssetIds = { 16704291356, 15472884607, 91150074551788 } },
 	{ Name = "Tien Shinhan", UnitId = "DB_Tien", SkinRGB = { 255, 204, 153 }, AssetIds = { 16590184179, 16590190398, 108699213357749 } },
-	{ Name = "Master Roshi", UnitId = nil, SkinRGB = { 245, 195, 145 }, AssetIds = { 6997100471, 14216967417, 75884664222506, 114468664451448 } },
+	{ Name = "Master Roshi", UnitId = "DB_Yamcha", SkinRGB = { 245, 195, 145 }, AssetIds = { 6997100471, 14216967417, 75884664222506, 114468664451448 } },
 	{ Name = "Broly", UnitId = "DB_Broly", SkinRGB = { 255, 204, 153 }, AssetIds = { 119284361688111, 16191062721, 14865845244 } },
+
+	-- WORLD 2: ONE PIECE
 	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 103122348273293, 104262918579849 } },
 	{ Name = "Roronoa Zoro", UnitId = "OP_Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 18561646965, 71662185816542, 86679763362151 } },
 	{ Name = "Vinsmoke Sanji", UnitId = "OP_Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 119655471606101, 136922368797356 } },
 	{ Name = "Nami", UnitId = "OP_Nami", SkinRGB = { 255, 214, 175 }, AssetIds = { 127061763584158, 109862948955908, 77350794502562, 18518477368 } },
 	{ Name = "Usopp", UnitId = "OP_Usopp", SkinRGB = { 224, 172, 125 }, AssetIds = { 120387942418889, 103917820901756, 77870049670507, 138106302641337 } },
 	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 185, 130, 85 }, AssetIds = { 78619547532018 } },
-	{ Name = "Nico Robin", UnitId = nil, SkinRGB = { 255, 214, 175 }, AssetIds = { 86777475620295, 91356810170877, 18337971179, 100554321791710 } },
-	{ Name = "Portgas D. Ace", UnitId = nil, SkinRGB = { 245, 195, 145 }, AssetIds = { 135302946703024, 72786991308365, 7491680066, 125431749434982, 11747630338 } },
+	{ Name = "Nico Robin", UnitId = "OP_Law", SkinRGB = { 255, 214, 175 }, AssetIds = { 86777475620295, 91356810170877, 18337971179, 100554321791710 } },
+	{ Name = "Portgas D. Ace", UnitId = "OP_Kaido", SkinRGB = { 245, 195, 145 }, AssetIds = { 135302946703024, 72786991308365, 7491680066, 125431749434982, 11747630338 } },
 	{ Name = "Shanks", UnitId = "OP_Shanks", SkinRGB = { 245, 195, 145 }, AssetIds = { 72065311144372, 128121119314134, 18204352896 } },
+
+	-- WORLD 3: JUJUTSU KAISEN
+	{ Name = "Yuji Itadori", UnitId = "JJK_Yuji", SkinRGB = { 255, 204, 153 }, AssetIds = { 140440145167390, 131694792679756, 15738984489 } },
+	{ Name = "Megumi Fushiguro", UnitId = "JJK_Megumi", SkinRGB = { 255, 214, 175 }, AssetIds = { 73355128302778, 92678610755954 } },
+	{ Name = "Nobara Kugisaki", UnitId = "JJK_Nobara", SkinRGB = { 255, 214, 175 }, AssetIds = { 92674515420241, 129978302683805, 138997419216996 } },
+	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, AssetIds = { 84417854429263, 78881220276667 } },
+	{ Name = "Kento Nanami", UnitId = "JJK_Nanami", SkinRGB = { 255, 214, 175 }, AssetIds = { 15255132990, 71794184232439, 84628471647562 } },
+	{ Name = "Maki Zenin", UnitId = "JJK_Miwa", SkinRGB = { 255, 214, 175 }, AssetIds = { 73652389755439, 105809745352638, 76000694462756 } },
+	{ Name = "Toge Inumaki", UnitId = "JJK_Yuta", SkinRGB = { 255, 224, 195 }, AssetIds = { 106378471020160, 18760113524, 78784540962224, 17631537843 } },
+	{ Name = "Panda", UnitId = "JJK_Panda", SkinRGB = { 245, 245, 245 }, AssetIds = { 228513358042214 } },
+	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 140386239203240, 78784540962224 } },
 }
 
 local unitCatalogByKey: { [string]: UnitCatalogAppearance } = {}
 for _, preset in ipairs(unitCatalogPresets) do
-	local key = preset.UnitId or preset.Name
-	unitCatalogByKey[key] = preset
+	unitCatalogByKey[preset.Name] = preset
+	if preset.UnitId then
+		unitCatalogByKey[preset.UnitId] = preset
+	end
 end
 
 GameConfig.UnitCatalogAppearances = {

@@ -1869,9 +1869,21 @@ local function detectPlayerZone(pos: Vector3): string
 	for _, worldId in ipairs(combatWorlds) do
 		local wCfg = (GameConfig.Worlds :: any)[worldId]
 		if wCfg and wCfg.SpawnPosition and wCfg.BossPosition then
-			local minX = math.min(wCfg.SpawnPosition.X, wCfg.BossPosition.X) - 110
-			local maxX = math.max(wCfg.SpawnPosition.X, wCfg.BossPosition.X) + 135
-			if pos.X >= minX and pos.X <= maxX and math.abs(pos.Z - wCfg.SpawnPosition.Z) < 130 then
+			local minX = math.min(wCfg.SpawnPosition.X, wCfg.BossPosition.X)
+			local maxX = math.max(wCfg.SpawnPosition.X, wCfg.BossPosition.X)
+			local minZ = math.min(wCfg.SpawnPosition.Z, wCfg.BossPosition.Z)
+			local maxZ = math.max(wCfg.SpawnPosition.Z, wCfg.BossPosition.Z)
+			if wCfg.MobZones then
+				for _, mz in ipairs(wCfg.MobZones) do
+					minX = math.min(minX, mz.X)
+					maxX = math.max(maxX, mz.X)
+					minZ = math.min(minZ, mz.Z)
+					maxZ = math.max(maxZ, mz.Z)
+				end
+			end
+			local padX = if worldId == "DragonBall" then 560 else 240
+			local padZ = if worldId == "DragonBall" then 720 else 240
+			if pos.X >= minX - padX and pos.X <= maxX + padX and pos.Z >= minZ - padZ and pos.Z <= maxZ + padZ then
 				return worldId
 			end
 		end

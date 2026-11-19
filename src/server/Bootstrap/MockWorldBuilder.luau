@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local DragonBallWorldBuilder = require(script.Parent.DragonBallWorldBuilder)
 
 local MockWorldBuilder = {}
 
@@ -2468,34 +2469,60 @@ local function buildGrandMetropolisShieldDome(parent: Instance)
 	domeFolder.Name = "ProtectiveMetropolisEnergyDome"
 	domeFolder.Parent = parent
 
-	-- 16 High-Voltage Shield Pylons at Radius = 348, Base Y = 68 -> Apex Ring at Y = 235
-	local pylonCount = 16
-	local baseR = 348.0
-	local baseY = 68.0
-	local midR = 232.0
-	local midY = 168.0
-	local apexR = 54.0
-	local apexY = 235.0
+	-- 20 High-Voltage Shield Pylons at Radius = 355, Base Y = 60 -> Parabolic Apex Crown at Y = 280 (105+ studs above 175-stud skyscraper roofs)
+	local pylonCount = 20
+	local baseR = 355.0
+	local baseY = 60.0
+	local midR1 = 300.0
+	local midY1 = 152.0
+	local midR2 = 205.0
+	local midY2 = 224.0
+	local midR3 = 110.0
+	local midY3 = 266.0
+	local apexR = 42.0
+	local apexY = 280.0
+	local crownPos = Vector3.new(0, 283.0, 0)
+
 	local ribColor = Color3.fromRGB(64, 214, 255)
 	local panelColor = Color3.fromRGB(88, 224, 255)
+
+	-- Central Apex Emitter Core
+	createPart({
+		Name = "DomeApexCoreEmitter",
+		Size = Vector3.new(12.0, 6.0, 12.0),
+		Position = crownPos,
+		Color = Color3.fromRGB(120, 240, 255),
+		Material = Enum.Material.Neon,
+		Transparency = 0.15,
+		CanCollide = false,
+		CastShadow = false,
+		Shape = Enum.PartType.Cylinder,
+		CFrame = CFrame.new(crownPos) * CFrame.Angles(0, 0, math.rad(90)),
+		Parent = domeFolder,
+	})
 
 	for i = 1, pylonCount do
 		local a1 = (i - 1) * ((math.pi * 2) / pylonCount)
 		local a2 = i * ((math.pi * 2) / pylonCount)
 
 		local pBase1 = Vector3.new(math.cos(a1) * baseR, baseY, math.sin(a1) * baseR)
-		local pMid1 = Vector3.new(math.cos(a1) * midR, midY, math.sin(a1) * midR)
+		local pTier1_1 = Vector3.new(math.cos(a1) * midR1, midY1, math.sin(a1) * midR1)
+		local pTier2_1 = Vector3.new(math.cos(a1) * midR2, midY2, math.sin(a1) * midR2)
+		local pTier3_1 = Vector3.new(math.cos(a1) * midR3, midY3, math.sin(a1) * midR3)
 		local pApex1 = Vector3.new(math.cos(a1) * apexR, apexY, math.sin(a1) * apexR)
 
 		local pBase2 = Vector3.new(math.cos(a2) * baseR, baseY, math.sin(a2) * baseR)
-		local pMid2 = Vector3.new(math.cos(a2) * midR, midY, math.sin(a2) * midR)
+		local pTier1_2 = Vector3.new(math.cos(a2) * midR1, midY1, math.sin(a2) * midR1)
+		local pTier2_2 = Vector3.new(math.cos(a2) * midR2, midY2, math.sin(a2) * midR2)
+		local pTier3_2 = Vector3.new(math.cos(a2) * midR3, midY3, math.sin(a2) * midR3)
 		local pApex2 = Vector3.new(math.cos(a2) * apexR, apexY, math.sin(a2) * apexR)
 
+		-- Bastion Wall Mount Pylon
 		local pylonCF = CFrame.lookAt(pBase1, Vector3.new(0, baseY, 0))
 		createPart({
 			Name = "DomeEmitterPylon_" .. tostring(i),
-			Size = Vector3.new(4.2, 16.0, 4.2),
-			CFrame = pylonCF * CFrame.new(0, 6.0, 0),
+			Size = Vector3.new(4.2, 18.0, 4.2),
+			CFrame = pylonCF * CFrame.new(0, 7.0, 0),
 			Color = COLOR_CITY_METAL_DARK,
 			Material = Enum.Material.Metal,
 			CanCollide = false,
@@ -2503,75 +2530,73 @@ local function buildGrandMetropolisShieldDome(parent: Instance)
 			Parent = domeFolder,
 		})
 
-		local lowDelta = pMid1 - pBase1
-		createPart({
-			Name = "DomeMeridianLower_" .. tostring(i),
-			Size = Vector3.new(1.1, 1.1, lowDelta.Magnitude + 1.0),
-			CFrame = CFrame.lookAt((pBase1 + pMid1) * 0.5, pMid1),
-			Color = ribColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.25,
-			CanCollide = false,
-			CastShadow = false,
-			Parent = domeFolder,
-		})
+		-- Parabolic Meridian Rib Segments
+		local function addRib(pA: Vector3, pB: Vector3, thick: number, ribName: string)
+			local delta = pB - pA
+			createPart({
+				Name = ribName .. "_" .. tostring(i),
+				Size = Vector3.new(thick, thick, delta.Magnitude + 0.8),
+				CFrame = CFrame.lookAt((pA + pB) * 0.5, pB),
+				Color = ribColor,
+				Material = Enum.Material.Neon,
+				Transparency = 0.22,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = domeFolder,
+			})
+		end
 
-		local upDelta = pApex1 - pMid1
-		createPart({
-			Name = "DomeMeridianUpper_" .. tostring(i),
-			Size = Vector3.new(0.95, 0.95, upDelta.Magnitude + 1.0),
-			CFrame = CFrame.lookAt((pMid1 + pApex1) * 0.5, pApex1),
-			Color = ribColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.25,
-			CanCollide = false,
-			CastShadow = false,
-			Parent = domeFolder,
-		})
+		addRib(pBase1, pTier1_1, 1.25, "DomeMeridian_Tier1")
+		addRib(pTier1_1, pTier2_1, 1.15, "DomeMeridian_Tier2")
+		addRib(pTier2_1, pTier3_1, 1.05, "DomeMeridian_Tier3")
+		addRib(pTier3_1, pApex1, 0.95, "DomeMeridian_Tier4")
+		addRib(pApex1, crownPos, 1.35, "DomeMeridian_Crown")
 
-		local latMidDelta = pMid2 - pMid1
-		createPart({
-			Name = "DomeLatitudeMid_" .. tostring(i),
-			Size = Vector3.new(0.9, 0.9, latMidDelta.Magnitude + 0.8),
-			CFrame = CFrame.lookAt((pMid1 + pMid2) * 0.5, pMid2),
-			Color = ribColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.28,
-			CanCollide = false,
-			CastShadow = false,
-			Parent = domeFolder,
-		})
+		-- Latitude Ring Struts
+		local function addLatitude(pA: Vector3, pB: Vector3, thick: number, latName: string)
+			local delta = pB - pA
+			createPart({
+				Name = latName .. "_" .. tostring(i),
+				Size = Vector3.new(thick, thick, delta.Magnitude + 0.8),
+				CFrame = CFrame.lookAt((pA + pB) * 0.5, pB),
+				Color = ribColor,
+				Material = Enum.Material.Neon,
+				Transparency = 0.26,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = domeFolder,
+			})
+		end
 
-		local latApexDelta = pApex2 - pApex1
-		createPart({
-			Name = "DomeApexRingSeg_" .. tostring(i),
-			Size = Vector3.new(1.8, 1.8, latApexDelta.Magnitude + 0.8),
-			CFrame = CFrame.lookAt((pApex1 + pApex2) * 0.5, pApex2),
-			Color = ribColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.15,
-			CanCollide = false,
-			CastShadow = false,
-			Parent = domeFolder,
-		})
+		addLatitude(pTier1_1, pTier1_2, 1.0, "DomeLatitude_Tier1")
+		addLatitude(pTier2_1, pTier2_2, 0.95, "DomeLatitude_Tier2")
+		addLatitude(pTier3_1, pTier3_2, 0.90, "DomeLatitude_Tier3")
+		addLatitude(pApex1, pApex2, 1.6, "DomeLatitude_ApexCollar")
 
-		-- Ultra-Transparent Glass Shield Panel (Transparency = 0.90)
-		local bayBottomMid = (pBase1 + pBase2) * 0.5
-		local bayTopMid = (pMid1 + pMid2) * 0.5
-		local bayCenter = (bayBottomMid + bayTopMid) * 0.5
-		local bayUp = (bayTopMid - bayBottomMid)
-		local bayRight = (pMid2 - pMid1)
-		createPart({
-			Name = "DomeShieldMembrane_" .. tostring(i),
-			Size = Vector3.new(bayRight.Magnitude * 0.92, 0.2, bayUp.Magnitude * 0.92),
-			CFrame = CFrame.lookAt(bayCenter, bayTopMid),
-			Color = panelColor,
-			Material = Enum.Material.Glass,
-			Transparency = 0.90,
-			CanCollide = false,
-			CastShadow = false,
-			Parent = domeFolder,
-		})
+		-- Ultra-Transparent Glass Shield Panels (Transparency = 0.90, CanCollide = false)
+		local function addPanel(b1: Vector3, b2: Vector3, t1: Vector3, t2: Vector3, panelName: string)
+			local bottomMid = (b1 + b2) * 0.5
+			local topMid = (t1 + t2) * 0.5
+			local center = (bottomMid + topMid) * 0.5
+			local upVec = (topMid - bottomMid)
+			local rightVec = (t2 - t1)
+			createPart({
+				Name = panelName .. "_" .. tostring(i),
+				Size = Vector3.new(rightVec.Magnitude * 0.94, 0.2, upVec.Magnitude * 0.94),
+				CFrame = CFrame.lookAt(center, topMid),
+				Color = panelColor,
+				Material = Enum.Material.Glass,
+				Transparency = 0.90,
+				CanCollide = false,
+				CastShadow = false,
+				Parent = domeFolder,
+			})
+		end
+
+		addPanel(pBase1, pBase2, pTier1_1, pTier1_2, "DomePanel_Tier1")
+		addPanel(pTier1_1, pTier1_2, pTier2_1, pTier2_2, "DomePanel_Tier2")
+		addPanel(pTier2_1, pTier2_2, pTier3_1, pTier3_2, "DomePanel_Tier3")
+		addPanel(pTier3_1, pTier3_2, pApex1, pApex2, "DomePanel_Tier4")
 	end
 end
 
@@ -2669,7 +2694,7 @@ local function buildCosmicEclipseRift(parent: Instance)
 	-- EXACT COORDINATE ABOVE DRAGON BALL COMBAT WORLD: Vector3.new(1372, 245, 0)
 	-- Oriented facing West (-X) toward the Lobby and tilted downward ~14 degrees so both Lobby players (1,372 studs away)
 	-- and DragonBall combat players right underneath see the full 3D Cosmic Eclipse & Accretion Gyro-Rings!
-	local riftCenter = Vector3.new(1372, 245, 0)
+	local riftCenter = Vector3.new(1700, 275, 0)
 	local riftCF = CFrame.lookAt(riftCenter, Vector3.new(0, -90, 0))
 
 	-- 1. Absolute Void Black-Hole Sphere (Shape = Ball, Size = 145x145x145, Color = (4, 3, 10))
@@ -2808,8 +2833,8 @@ local function buildCosmicEclipseRift(parent: Instance)
 		local t = (m - 1) / 21
 		local orbitAng = t * math.pi * 4.0
 		local orbitR = 55 + t * 135
-		local mx = 1372 + math.cos(orbitAng) * (orbitR * 0.55)
-		local my = 58 + t * 182
+		local mx = 1700 + math.cos(orbitAng) * (orbitR * 0.55)
+		local my = 88 + t * 182
 		local mz = math.sin(orbitAng) * orbitR
 		local mSize = Vector3.new(7 + (m % 4) * 3, 5 + (m % 3) * 2.5, 6 + (m % 3) * 3)
 		local mCF = CFrame.new(mx, my, mz) * CFrame.Angles(math.rad(m * 29), math.rad(m * 47), math.rad(m * 19))
@@ -2840,6 +2865,165 @@ local function buildCosmicEclipseRift(parent: Instance)
 
 	model.PrimaryPart = singularitySphere
 	model.Parent = parent
+end
+
+local function buildEmeraldMoatAndRiverBasin(parent: Instance)
+	local moatFolder = Instance.new("Folder")
+	moatFolder.Name = "EmeraldMoatAndRiverBasin"
+	moatFolder.Parent = parent
+
+	local waterColor = Color3.fromRGB(36, 192, 218)
+	local bedColor = Color3.fromRGB(56, 64, 74)
+	local bankColor = Color3.fromRGB(82, 88, 98)
+
+	-- 1. North, South, West, East Moat Channels (Width 42 studs, Water Y = 1.05, Bed Y = -4.0)
+	local moatChannels = {
+		{ Name = "NorthMoat", Pos = Vector3.new(0, 1.05, -368), Sz = Vector3.new(778, 0.6, 42), BedPos = Vector3.new(0, -3.8, -368), BedSz = Vector3.new(778, 2.0, 42) },
+		{ Name = "SouthMoat", Pos = Vector3.new(0, 1.05, 368), Sz = Vector3.new(778, 0.6, 42), BedPos = Vector3.new(0, -3.8, 368), BedSz = Vector3.new(778, 2.0, 42) },
+		{ Name = "WestMoat", Pos = Vector3.new(-368, 1.05, 0), Sz = Vector3.new(42, 0.6, 694), BedPos = Vector3.new(-368, -3.8, 0), BedSz = Vector3.new(42, 2.0, 694) },
+		{ Name = "EastMoat_NorthHalf", Pos = Vector3.new(368, 1.05, -200), Sz = Vector3.new(42, 0.6, 294), BedPos = Vector3.new(368, -3.8, -200), BedSz = Vector3.new(42, 2.0, 294) },
+		{ Name = "EastMoat_SouthHalf", Pos = Vector3.new(368, 1.05, 200), Sz = Vector3.new(42, 0.6, 294), BedPos = Vector3.new(368, -3.8, 200), BedSz = Vector3.new(42, 2.0, 294) },
+	}
+
+	for _, ch in ipairs(moatChannels) do
+		createPart({
+			Name = ch.Name .. "_Bed",
+			Size = ch.BedSz,
+			Position = ch.BedPos,
+			Color = bedColor,
+			Material = Enum.Material.Slate,
+			CanCollide = true,
+			CastShadow = false,
+			Parent = moatFolder,
+		})
+		createPart({
+			Name = ch.Name .. "_Water",
+			Size = ch.Sz,
+			Position = ch.Pos,
+			Color = waterColor,
+			Material = Enum.Material.Glass,
+			Transparency = 0.20,
+			CanCollide = false,
+			CastShadow = false,
+			Parent = moatFolder,
+		})
+	end
+
+	-- Riverbanks along the moat edges (Inner edge at ~347, Outer edge at ~389)
+	local banks = {
+		{ Pos = Vector3.new(0, 1.2, -347), Sz = Vector3.new(740, 2.4, 2.4) },
+		{ Pos = Vector3.new(0, 1.2, -389), Sz = Vector3.new(778, 2.4, 2.4) },
+		{ Pos = Vector3.new(0, 1.2, 347), Sz = Vector3.new(740, 2.4, 2.4) },
+		{ Pos = Vector3.new(0, 1.2, 389), Sz = Vector3.new(778, 2.4, 2.4) },
+		{ Pos = Vector3.new(-347, 1.2, 0), Sz = Vector3.new(2.4, 2.4, 694) },
+		{ Pos = Vector3.new(-389, 1.2, 0), Sz = Vector3.new(2.4, 2.4, 778) },
+		{ Pos = Vector3.new(347, 1.2, -200), Sz = Vector3.new(2.4, 2.4, 294) },
+		{ Pos = Vector3.new(389, 1.2, -200), Sz = Vector3.new(2.4, 2.4, 294) },
+		{ Pos = Vector3.new(347, 1.2, 200), Sz = Vector3.new(2.4, 2.4, 294) },
+		{ Pos = Vector3.new(389, 1.2, 200), Sz = Vector3.new(2.4, 2.4, 294) },
+	}
+	for bIdx, bk in ipairs(banks) do
+		createPart({
+			Name = "MoatBank_" .. tostring(bIdx),
+			Size = bk.Sz,
+			Position = bk.Pos,
+			Color = bankColor,
+			Material = Enum.Material.Cobblestone,
+			CanCollide = true,
+			CastShadow = true,
+			Parent = moatFolder,
+		})
+	end
+
+	-- 2. 4 Reinforced Concrete Viaduct Bridges (Width 24, Deck Y = 2.3) across the Moat
+	local bridgeConfigs = {
+		{ Name = "NorthCausewayBridge", Pos = Vector3.new(0, 2.3, -368), Sz = Vector3.new(24, 0.6, 50), Axis = "Z" },
+		{ Name = "SouthCausewayBridge", Pos = Vector3.new(0, 2.3, 368), Sz = Vector3.new(24, 0.6, 50), Axis = "Z" },
+		{ Name = "WestCausewayBridge", Pos = Vector3.new(-368, 2.3, 0), Sz = Vector3.new(50, 0.6, 24), Axis = "X" },
+		{ Name = "EastCausewayBridge", Pos = Vector3.new(368, 2.3, 0), Sz = Vector3.new(50, 0.6, 26), Axis = "X" },
+	}
+
+	for _, br in ipairs(bridgeConfigs) do
+		createPart({
+			Name = br.Name .. "_Deck",
+			Size = br.Sz,
+			Position = br.Pos,
+			Color = Color3.fromRGB(152, 158, 170),
+			Material = Enum.Material.Concrete,
+			CanCollide = true,
+			CastShadow = true,
+			Parent = moatFolder,
+		})
+		createPart({
+			Name = br.Name .. "_Road",
+			Size = Vector3.new(
+				if br.Axis == "Z" then br.Sz.X - 3 else br.Sz.X,
+				0.12,
+				if br.Axis == "Z" then br.Sz.Z else br.Sz.Z - 3
+			),
+			Position = br.Pos + Vector3.new(0, 0.35, 0),
+			Color = COLOR_PATH_STONE,
+			Material = Enum.Material.Slate,
+			CanCollide = true,
+			CastShadow = false,
+			Parent = moatFolder,
+		})
+		if br.Axis == "Z" then
+			for _, side in ipairs({ -1, 1 }) do
+				createPart({
+					Name = br.Name .. "_Parapet_" .. tostring(side),
+					Size = Vector3.new(1.4, 3.2, br.Sz.Z),
+					Position = br.Pos + Vector3.new(side * (br.Sz.X * 0.5 - 0.7), 1.6, 0),
+					Color = COLOR_CITY_METAL_DARK,
+					Material = Enum.Material.Metal,
+					CanCollide = true,
+					Parent = moatFolder,
+				})
+				createPart({
+					Name = br.Name .. "_ParapetLight_" .. tostring(side),
+					Size = Vector3.new(0.4, 0.4, br.Sz.Z - 2),
+					Position = br.Pos + Vector3.new(side * (br.Sz.X * 0.5 - 0.7), 3.3, 0),
+					Color = Color3.fromRGB(64, 218, 255),
+					Material = Enum.Material.Neon,
+					CanCollide = false,
+					Parent = moatFolder,
+				})
+			end
+		else
+			for _, side in ipairs({ -1, 1 }) do
+				createPart({
+					Name = br.Name .. "_Parapet_" .. tostring(side),
+					Size = Vector3.new(br.Sz.X, 3.2, 1.4),
+					Position = br.Pos + Vector3.new(0, 1.6, side * (br.Sz.Z * 0.5 - 0.7)),
+					Color = COLOR_CITY_METAL_DARK,
+					Material = Enum.Material.Metal,
+					CanCollide = true,
+					Parent = moatFolder,
+				})
+				createPart({
+					Name = br.Name .. "_ParapetLight_" .. tostring(side),
+					Size = Vector3.new(br.Sz.X - 2, 0.4, 0.4),
+					Position = br.Pos + Vector3.new(0, 3.3, side * (br.Sz.Z * 0.5 - 0.7)),
+					Color = Color3.fromRGB(64, 218, 255),
+					Material = Enum.Material.Neon,
+					CanCollide = false,
+					Parent = moatFolder,
+				})
+			end
+		end
+		for pierIdx = -1, 1, 2 do
+			local pOffset = if br.Axis == "Z" then Vector3.new(0, -2.5, pierIdx * 15) else Vector3.new(pierIdx * 15, -2.5, 0)
+			createPart({
+				Name = br.Name .. "_Pier_" .. tostring(pierIdx),
+				Size = if br.Axis == "Z" then Vector3.new(6, 6, 4) else Vector3.new(4, 6, 6),
+				Position = br.Pos + pOffset,
+				Color = Color3.fromRGB(116, 122, 134),
+				Material = Enum.Material.Concrete,
+				CanCollide = true,
+				Parent = moatFolder,
+			})
+		end
+	end
 end
 
 local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
@@ -2880,7 +3064,6 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 		"WESTERN SECTOR // FOREST WALL",
 		false
 	)
-	-- East Wall has the wide Observation Window Bay so players looking East (+X) see the Valley & Cosmic Eclipse Rift!
 	buildGrandMetropolisBastionWall(
 		envFolder,
 		"MetropolisBastionWall_East",
@@ -2891,10 +3074,13 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 		true
 	)
 
-	-- 2. Protective Transparent Energy Shield Dome (Radius 348 studs, Apex Y = 235)
+	-- 2. Protective Transparent Energy Shield Dome (Radius 355 studs, Parabolic Apex Y = 280)
 	buildGrandMetropolisShieldDome(envFolder)
 
-	-- 3. Natural Rolling Green Hills, Streams/Lakes & Dense Pine/Ancient Forests outside all 4 walls (±360..±820 studs)
+	-- 3. Emerald Moat & River Basin encircling the walls with 4 Causeway Bridges
+	buildEmeraldMoatAndRiverBasin(envFolder)
+
+	-- 4. Natural Rolling Green Hills, Streams/Lakes & Dense Forest outside all 4 walls (±360..±820 studs)
 	local meadowStrips = {
 		{ Name = "OuterMeadow_North", Pos = Vector3.new(0, 0.2, -590), Sz = Vector3.new(1640, 3.2, 460) },
 		{ Name = "OuterMeadow_South", Pos = Vector3.new(0, 0.2, 590), Sz = Vector3.new(1640, 3.2, 460) },
@@ -2914,7 +3100,7 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 		})
 	end
 
-	-- Natural Foothill Lakes & Rolling Green Hills with Pine & Ancient Tree Groves
+	-- Rolling Green Hills
 	local hillSpecs = {
 		{ Pos = Vector3.new(-220, 2, -455), Sz = Vector3.new(165, 18, 125) },
 		{ Pos = Vector3.new(220, 2, -455), Sz = Vector3.new(165, 20, 125) },
@@ -2938,28 +3124,80 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 			CastShadow = true,
 			Parent = envFolder,
 		})
-		buildCanyonPineTree(
-			envFolder,
-			"OuterHillPineA_" .. tostring(idx),
-			hs.Pos + Vector3.new(-28, hs.Sz.Y * 0.78, -18),
-			1.55,
-			idx * 37
-		)
-		buildCanyonPineTree(
-			envFolder,
-			"OuterHillPineB_" .. tostring(idx),
-			hs.Pos + Vector3.new(32, hs.Sz.Y * 0.78, 22),
-			1.65,
-			-idx * 41
-		)
-		buildDetailedLayeredTree(
-			envFolder,
-			"OuterHillAncientTree_" .. tostring(idx),
-			hs.Pos + Vector3.new(4, hs.Sz.Y * 0.82, -4),
-			1.50,
-			idx * 23,
-			idx % 3 == 0
-		)
+	end
+
+	-- 124+ Dense Forest Tree Clusters (Pines, Ancient Hardwoods & Forest Rocks) surrounding the entire perimeter
+	local outerTreeOffsets: { Vector3 } = {}
+	-- North Sector (33 clusters)
+	for ix = -6, 6 do
+		if ix ~= 0 then
+			table.insert(outerTreeOffsets, Vector3.new(ix * 52 + (ix % 3) * 6, 2, -425 - math.abs(ix) * 14))
+			table.insert(outerTreeOffsets, Vector3.new(ix * 48 - (ix % 2) * 8, 2, -535 - math.abs(ix) * 12))
+		end
+	end
+	for ix = -4, 4 do
+		table.insert(outerTreeOffsets, Vector3.new(ix * 64, 2, -635))
+	end
+	-- South Sector (33 clusters)
+	for ix = -6, 6 do
+		if ix ~= 0 then
+			table.insert(outerTreeOffsets, Vector3.new(ix * 52 - (ix % 3) * 6, 2, 425 + math.abs(ix) * 14))
+			table.insert(outerTreeOffsets, Vector3.new(ix * 48 + (ix % 2) * 8, 2, 535 + math.abs(ix) * 12))
+		end
+	end
+	for ix = -4, 4 do
+		table.insert(outerTreeOffsets, Vector3.new(ix * 64, 2, 635))
+	end
+	-- West Sector (33 clusters)
+	for iz = -6, 6 do
+		if iz ~= 0 then
+			table.insert(outerTreeOffsets, Vector3.new(-425 - math.abs(iz) * 14, 2, iz * 52 + (iz % 3) * 6))
+			table.insert(outerTreeOffsets, Vector3.new(-535 - math.abs(iz) * 12, 2, iz * 48 - (iz % 2) * 8))
+		end
+	end
+	for iz = -4, 4 do
+		table.insert(outerTreeOffsets, Vector3.new(-635, 2, iz * 64))
+	end
+	-- East Sector Flanks (28 clusters, leaving Z = -95..95 vista gap open toward DragonBall)
+	for _, zSign in ipairs({ -1, 1 }) do
+		for step = 1, 7 do
+			local zPos = zSign * (115 + step * 42)
+			table.insert(outerTreeOffsets, Vector3.new(435 + step * 18, 2, zPos))
+			table.insert(outerTreeOffsets, Vector3.new(535 + step * 14, 2, zPos + zSign * 16))
+		end
+	end
+
+	for tIdx, tPos in ipairs(outerTreeOffsets) do
+		if tIdx % 2 == 0 then
+			buildCanyonPineTree(
+				envFolder,
+				"DenseForestPine_" .. tostring(tIdx),
+				tPos,
+				1.45 + (tIdx % 4) * 0.1,
+				tIdx * 37
+			)
+		else
+			buildDetailedLayeredTree(
+				envFolder,
+				"DenseForestAncient_" .. tostring(tIdx),
+				tPos,
+				1.40 + (tIdx % 3) * 0.1,
+				tIdx * 29,
+				tIdx % 3 == 0
+			)
+		end
+		if tIdx % 3 == 1 then
+			createPart({
+				Name = "ForestMossBoulder_" .. tostring(tIdx),
+				Size = Vector3.new(8 + (tIdx % 4), 3.5, 7 + (tIdx % 3)),
+				Position = tPos + Vector3.new(4, 1.5, -3),
+				Color = Color3.fromRGB(72, 82, 70),
+				Material = Enum.Material.Slate,
+				CanCollide = false,
+				CastShadow = true,
+				Parent = envFolder,
+			})
+		end
 	end
 
 	-- Clear Natural River/Lake in the East Valley Vista Corridor (between Lobby East Wall and DragonBall)
@@ -2975,7 +3213,7 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 		Parent = envFolder,
 	})
 
-	-- 4. Layered Mountain Ranges (95..230 studs tall) surrounding the horizon, with an East Valley Vista Gap (Z = -85..85)
+	-- 5. Layered Mountain Ranges (95..230 studs tall) surrounding the horizon, with an East Valley Vista Gap (Z = -85..85)
 	local mountainRange = {
 		-- Northern Mountain Range
 		{ Pos = Vector3.new(-520, 2, -680), R = 145, H = 195, Yaw = 15 },
@@ -3003,7 +3241,7 @@ local function buildOuterNaturalHillsForestsAndMountains(parent: Instance)
 		buildLayeredMountainPeak(envFolder, "HorizonMountainPeak_" .. tostring(mIdx), mp.Pos, mp.R, mp.H, mp.Yaw)
 	end
 
-	-- 5. SINGLE COLOSSAL COSMIC ECLIPSE SINGULARITY RIFT directly above the DragonBall Combat World at (1372, 245, 0)!
+	-- 6. SINGLE COLOSSAL COSMIC ECLIPSE SINGULARITY RIFT directly above the DragonBall Combat World at (1372, 245, 0)!
 	buildCosmicEclipseRift(envFolder)
 end
 
@@ -3443,12 +3681,12 @@ local function buildLobbyIfMissing()
 	end
 	local realLobby = lobby :: Instance
 
-	-- Auto-purge all old Lobby children when LobbyThemeVersion ~= 6
-	if realLobby:GetAttribute("LobbyThemeVersion") ~= 6 then
+	-- Auto-purge all old Lobby children when LobbyThemeVersion ~= 7
+	if realLobby:GetAttribute("LobbyThemeVersion") ~= 7 then
 		for _, child in ipairs(realLobby:GetChildren()) do
 			child:Destroy()
 		end
-		realLobby:SetAttribute("LobbyThemeVersion", 6)
+		realLobby:SetAttribute("LobbyThemeVersion", 7)
 	end
 
 	-- Defensive cleanup of any deprecated legacy Lobby station rings
@@ -4138,6 +4376,11 @@ local function buildAnimeWorldIfMissing(worldId: Types.WorldId)
 		worldContainer = folder
 	end
 	local realWorld = worldContainer :: Instance
+
+	if worldId == "DragonBall" then
+		DragonBallWorldBuilder.Build(realWorld)
+		return
+	end
 
 	local spawnPos: Vector3 = worldCfg.SpawnPosition
 	local bossPos: Vector3 = worldCfg.BossPosition
@@ -5209,14 +5452,14 @@ function MockWorldBuilder.BuildIfMissing()
 	end
 	isBuilt = true
 
-	if Workspace:GetAttribute("WorldLayoutVersion") ~= 2 then
+	if Workspace:GetAttribute("WorldLayoutVersion") ~= 7 then
 		for _, folderName in ipairs({ "Lobby", "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "DungeonArenas" }) do
 			local oldFolder = Workspace:FindFirstChild(folderName)
 			if oldFolder then
 				oldFolder:Destroy()
 			end
 		end
-		Workspace:SetAttribute("WorldLayoutVersion", 2)
+		Workspace:SetAttribute("WorldLayoutVersion", 7)
 	end
 
 	setupSimulatorLighting()
