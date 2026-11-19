@@ -469,7 +469,7 @@ function AchievementsModalUI.Init(_controllers: any)
 		ModalId = "Achievements",
 		Title = "ACHIEVEMENTS",
 		GlowTheme = "Achievements",
-		HeaderStyle = "TrapezoidGold",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(820, 510),
 		OnOpened = function()
 			refreshAllRows(UIComponents.GetProfile())

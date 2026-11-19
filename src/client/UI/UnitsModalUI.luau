@@ -2476,6 +2476,11 @@ local function refreshInspector()
 
 	local rigHolder = inspectorRigHolder
 	if rigHolder then
+		local stageFrameParent = rigHolder.Parent
+		local auraBackdrop = if stageFrameParent then stageFrameParent:FindFirstChild("RarityAuraBackdrop") else nil
+		if auraBackdrop and auraBackdrop:IsA("Frame") then
+			auraBackdrop.BackgroundColor3 = vis.BorderColor or UITheme.Colors.TextGold
+		end
 		local rigKey = string.format("%s|%s|%s", unit.UnitId, tostring(unit.IsEvolved), unit.Potential)
 		if rigKey ~= currentRigRenderKey then
 			currentRigRenderKey = rigKey
@@ -2718,35 +2723,45 @@ local function createUnitCard(unit: Types.UnitInstance, layoutOrder: number): Un
 	selStroke.Thickness = 2.0
 	selStroke.Parent = selRing
 
-	-- Top-Left: Lv. X
+	-- Top-Left: Lv. X (Dark Pill Badge)
 	local lvLabel = Instance.new("TextLabel")
 	lvLabel.Name = "LevelLabel"
-	lvLabel.Position = UDim2.fromOffset(4, 2)
-	lvLabel.Size = UDim2.fromOffset(48, 15)
-	lvLabel.BackgroundTransparency = 1
+	lvLabel.Position = UDim2.fromOffset(4, 3)
+	lvLabel.Size = UDim2.fromOffset(44, 15)
+	lvLabel.BackgroundColor3 = Color3.fromRGB(10, 14, 24)
+	lvLabel.BackgroundTransparency = 0.28
+	lvLabel.BorderSizePixel = 0
 	lvLabel.Font = UITheme.Fonts.Primary
-	lvLabel.Text = string.format("Lv. %d", unit.Level)
-	lvLabel.TextXAlignment = Enum.TextXAlignment.Left
+	lvLabel.Text = string.format("Lv.%d", unit.Level)
+	lvLabel.TextXAlignment = Enum.TextXAlignment.Center
 	lvLabel.TextColor3 = UITheme.Colors.TextWhite
-	lvLabel.TextSize = 13
+	lvLabel.TextSize = 11
 	lvLabel.ZIndex = 62
 	lvLabel.Parent = card
-	UIComponents.ApplyTextStroke(lvLabel, 2.0)
+	local lvCorner = Instance.new("UICorner")
+	lvCorner.CornerRadius = UITheme.Corners.Pill
+	lvCorner.Parent = lvLabel
+	UIComponents.ApplyTextStroke(lvLabel, 1.6)
 
-	-- Top-Right: Potential S/A/B/C/D
+	-- Top-Right: Potential S/A/B/C/D (Dark Pill Badge)
 	local potLabel = Instance.new("TextLabel")
 	potLabel.Name = "PotentialLabel"
 	potLabel.AnchorPoint = Vector2.new(1, 0)
-	potLabel.Position = UDim2.new(1, -4, 0, -2)
-	potLabel.Size = UDim2.fromOffset(22, 22)
-	potLabel.BackgroundTransparency = 1
+	potLabel.Position = UDim2.new(1, -3, 0, 2)
+	potLabel.Size = UDim2.fromOffset(20, 20)
+	potLabel.BackgroundColor3 = Color3.fromRGB(10, 14, 24)
+	potLabel.BackgroundTransparency = 0.25
+	potLabel.BorderSizePixel = 0
 	potLabel.Font = UITheme.Fonts.Primary
 	potLabel.Text = unit.Potential
-	potLabel.TextXAlignment = Enum.TextXAlignment.Right
-	potLabel.TextSize = 20
+	potLabel.TextXAlignment = Enum.TextXAlignment.Center
+	potLabel.TextSize = 16
 	potLabel.ZIndex = 62
 	potLabel.Parent = card
-	UIComponents.ApplyTextStroke(potLabel, 2.2)
+	local potCorner = Instance.new("UICorner")
+	potCorner.CornerRadius = UITheme.Corners.Pill
+	potCorner.Parent = potLabel
+	UIComponents.ApplyTextStroke(potLabel, 1.8)
 
 	local potGrad: UIGradient? = nil
 	if unit.Potential == "S" then
@@ -3549,6 +3564,30 @@ local function buildUI()
 	stageFrame.ZIndex = 54
 	stageFrame.Parent = centerColumn
 
+	local stageGlow = Instance.new("Frame")
+	stageGlow.Name = "RarityAuraBackdrop"
+	stageGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	stageGlow.Position = UDim2.fromScale(0.5, 0.48)
+	stageGlow.Size = UDim2.fromOffset(230, 230)
+	stageGlow.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+	stageGlow.BackgroundTransparency = 0.72
+	stageGlow.BorderSizePixel = 0
+	stageGlow.ZIndex = 55
+	stageGlow.Parent = stageFrame
+
+	local sgCorner = Instance.new("UICorner")
+	sgCorner.CornerRadius = UDim.new(1, 0)
+	sgCorner.Parent = stageGlow
+
+	local sgGrad = Instance.new("UIGradient")
+	sgGrad.Rotation = 90
+	sgGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0.6, 0.65),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	sgGrad.Parent = stageGlow
+
 	local rigHolder = Instance.new("Frame")
 	rigHolder.Name = "FullBodyRigHolder"
 	rigHolder.Position = UDim2.fromOffset(0, 0)
@@ -3833,11 +3872,12 @@ local function buildUI()
 	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 	nameLbl.TextColor3 = UITheme.Colors.TextWhite
 	nameLbl.TextScaled = true
+	nameLbl.TextWrapped = true
 	nameLbl.ZIndex = 56
 	nameLbl.Parent = infoBlock
 	local nameConstraint = Instance.new("UITextSizeConstraint")
-	nameConstraint.MinTextSize = 16
-	nameConstraint.MaxTextSize = 30
+	nameConstraint.MinTextSize = 12
+	nameConstraint.MaxTextSize = 26
 	nameConstraint.Parent = nameLbl
 	UIComponents.ApplyTextStroke(nameLbl, 2.5)
 	inspectorNameLabel = nameLbl
@@ -3962,14 +4002,14 @@ local function buildUI()
 		gCorner.Parent = gloss
 
 		local valLbl = Instance.new("TextLabel")
-		valLbl.Position = UDim2.fromOffset(6, 0)
-		valLbl.Size = UDim2.new(1, -14, 1, 0)
+		valLbl.Position = UDim2.fromOffset(8, 0)
+		valLbl.Size = UDim2.new(1, -18, 1, 0)
 		valLbl.BackgroundTransparency = 1
 		valLbl.Font = UITheme.Fonts.Primary
 		valLbl.Text = "0"
 		valLbl.TextXAlignment = Enum.TextXAlignment.Right
 		valLbl.TextColor3 = UITheme.Colors.TextWhite
-		valLbl.TextSize = 14
+		valLbl.TextSize = 13
 		valLbl.ZIndex = 59
 		valLbl.Parent = track
 		UIComponents.ApplyTextStroke(valLbl, 1.9)

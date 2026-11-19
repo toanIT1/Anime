@@ -541,7 +541,7 @@ local function buildUI()
 		ModalId = "Index",
 		Title = "INDEX",
 		GlowTheme = "Index",
-		HeaderStyle = "HexagonOrange",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(780, 540),
 		OnOpened = function()
 			refreshAll(false)

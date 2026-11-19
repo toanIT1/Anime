@@ -741,6 +741,10 @@ function UIComponents.SetModalBlurActive(isOpen: boolean)
 		Size = targetSize,
 	}):Play()
 
+	if hudLayer then
+		hudLayer.Visible = not isOpen
+	end
+
 	local dim = backdropDim
 	if dim then
 		if isOpen then
@@ -1145,7 +1149,7 @@ function UIComponents.CreateModalShell(props: ModalShellProps): ModalShellHandle
 	local wrapper = Instance.new("Frame")
 	wrapper.Name = props.ModalId .. "Modal"
 	wrapper.AnchorPoint = Vector2.new(0.5, 0.5)
-	wrapper.Position = UDim2.fromScale(0.53, 0.52)
+	wrapper.Position = UDim2.fromScale(0.52, 0.50)
 	wrapper.Size = props.Size or UDim2.fromOffset(880, 520)
 	wrapper.BackgroundTransparency = 1
 	wrapper.Visible = false
@@ -1201,25 +1205,45 @@ function UIComponents.CreateModalShell(props: ModalShellProps): ModalShellHandle
 	outerGlowStroke.Thickness = 3.5
 	outerGlowStroke.Parent = body
 
-	if props.GlowTheme == "Achievements" then
-		local innerDarkBorder = Instance.new("Frame")
-		innerDarkBorder.Name = "DoubleInnerBorder"
-		innerDarkBorder.AnchorPoint = Vector2.new(0.5, 0.5)
-		innerDarkBorder.Position = UDim2.fromScale(0.5, 0.5)
-		innerDarkBorder.Size = UDim2.new(1, -8, 1, -8)
-		innerDarkBorder.BackgroundTransparency = 1
-		innerDarkBorder.ZIndex = 51
-		innerDarkBorder.Parent = body
+	local innerDarkBorder = Instance.new("Frame")
+	innerDarkBorder.Name = "DoubleInnerBorder"
+	innerDarkBorder.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerDarkBorder.Position = UDim2.fromScale(0.5, 0.5)
+	innerDarkBorder.Size = UDim2.new(1, -8, 1, -8)
+	innerDarkBorder.BackgroundTransparency = 1
+	innerDarkBorder.ZIndex = 51
+	innerDarkBorder.Parent = body
 
-		local ic = Instance.new("UICorner")
-		ic.CornerRadius = UDim.new(0, 14)
-		ic.Parent = innerDarkBorder
+	local ic = Instance.new("UICorner")
+	ic.CornerRadius = UDim.new(0, 14)
+	ic.Parent = innerDarkBorder
 
-		local is = Instance.new("UIStroke")
-		is.Color = UITheme.Colors.ModalInnerDark
-		is.Thickness = 3.0
-		is.Parent = innerDarkBorder
-	end
+	local is = Instance.new("UIStroke")
+	is.Color = UITheme.Colors.ModalInnerDark
+	is.Thickness = 3.0
+	is.Parent = innerDarkBorder
+
+	local topSheen = Instance.new("Frame")
+	topSheen.Name = "TopInnerSheen"
+	topSheen.Position = UDim2.fromOffset(10, 4)
+	topSheen.Size = UDim2.new(1, -20, 0, 34)
+	topSheen.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topSheen.BackgroundTransparency = 0.94
+	topSheen.BorderSizePixel = 0
+	topSheen.ZIndex = 51
+	topSheen.Parent = body
+
+	local sheenCorner = Instance.new("UICorner")
+	sheenCorner.CornerRadius = UDim.new(0, 12)
+	sheenCorner.Parent = topSheen
+
+	local sheenGrad = Instance.new("UIGradient")
+	sheenGrad.Rotation = 90
+	sheenGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.0),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	sheenGrad.Parent = topSheen
 
 	local titleLabel = buildHeaderBanner(wrapper, props.Title, props.HeaderStyle)
 

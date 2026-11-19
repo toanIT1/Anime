@@ -753,9 +753,44 @@ local function buildLeftMedallionDock(parent: Instance)
 		},
 	}
 
-	local sidebarUV = GameConfig.SidebarUV
-	local sheetImageId = sidebarUV.ImageId
-	local uvItems = sidebarUV.Items
+	local MEDALLION_ICON_STYLES: { [string]: { Icon: string, Top: Color3, Bottom: Color3, Stroke: Color3 } } = {
+		Units = {
+			Icon = "CrossedSwords",
+			Top = Color3.fromRGB(239, 68, 68),
+			Bottom = Color3.fromRGB(127, 29, 29),
+			Stroke = Color3.fromRGB(252, 165, 165),
+		},
+		Worlds = {
+			Icon = "VortexPortal",
+			Top = Color3.fromRGB(56, 189, 248),
+			Bottom = Color3.fromRGB(30, 58, 138),
+			Stroke = Color3.fromRGB(125, 211, 252),
+		},
+		Store = {
+			Icon = "GoldCoin",
+			Top = Color3.fromRGB(250, 204, 21),
+			Bottom = Color3.fromRGB(161, 98, 7),
+			Stroke = Color3.fromRGB(254, 240, 138),
+		},
+		Index = {
+			Icon = "MagicBook",
+			Top = Color3.fromRGB(168, 85, 247),
+			Bottom = Color3.fromRGB(88, 28, 135),
+			Stroke = Color3.fromRGB(216, 180, 254),
+		},
+		Achievements = {
+			Icon = "GoldTrophy",
+			Top = Color3.fromRGB(245, 158, 11),
+			Bottom = Color3.fromRGB(120, 53, 15),
+			Stroke = Color3.fromRGB(253, 230, 138),
+		},
+		Settings = {
+			Icon = "GearCog",
+			Top = Color3.fromRGB(148, 163, 184),
+			Bottom = Color3.fromRGB(51, 65, 85),
+			Stroke = Color3.fromRGB(203, 213, 225),
+		},
+	}
 
 	for idx, spec in ipairs(specs) do
 		local btn = Instance.new("TextButton")
@@ -773,84 +808,43 @@ local function buildLeftMedallionDock(parent: Instance)
 		btnScale.Parent = btn
 		applyBounceAnimation(btn, btnScale, 1.08)
 
-		if spec.IconType == "WorldOrb" then
-			local worldOrb = Instance.new("Frame")
-			worldOrb.Name = "WorldOrb"
-			worldOrb.AnchorPoint = Vector2.new(0.5, 0)
-			worldOrb.Position = UDim2.new(0.5, 0, 0, 2)
-			worldOrb.Size = UDim2.fromOffset(68, 68)
-			worldOrb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-			worldOrb.BorderSizePixel = 0
-			worldOrb.ZIndex = 18
-			worldOrb.Parent = btn
+		local orbStyle = MEDALLION_ICON_STYLES[spec.Id] or MEDALLION_ICON_STYLES.Worlds
+		local worldOrb = Instance.new("Frame")
+		worldOrb.Name = if spec.IconType == "WorldOrb" then "WorldOrb" else "MedallionOrb"
+		worldOrb.AnchorPoint = Vector2.new(0.5, 0)
+		worldOrb.Position = UDim2.new(0.5, 0, 0, 2)
+		worldOrb.Size = UDim2.fromOffset(68, 68)
+		worldOrb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		worldOrb.BorderSizePixel = 0
+		worldOrb.ZIndex = 18
+		worldOrb.Parent = btn
 
-			local orbCorner = Instance.new("UICorner")
-			orbCorner.CornerRadius = UDim.new(1, 0)
-			orbCorner.Parent = worldOrb
+		local orbCorner = Instance.new("UICorner")
+		orbCorner.CornerRadius = UDim.new(1, 0)
+		orbCorner.Parent = worldOrb
 
-			local orbGrad = Instance.new("UIGradient")
-			orbGrad.Rotation = 90
-			orbGrad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 58, 138)),
-			})
-			orbGrad.Parent = worldOrb
+		local orbGrad = Instance.new("UIGradient")
+		orbGrad.Rotation = 90
+		orbGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, orbStyle.Top),
+			ColorSequenceKeypoint.new(1, orbStyle.Bottom),
+		})
+		orbGrad.Parent = worldOrb
 
-			local orbStroke = Instance.new("UIStroke")
-			orbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			orbStroke.Color = Color3.fromRGB(125, 211, 252)
-			orbStroke.Thickness = 2.0
-			orbStroke.Parent = worldOrb
+		local orbStroke = Instance.new("UIStroke")
+		orbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		orbStroke.Color = orbStyle.Stroke
+		orbStroke.Thickness = 2.0
+		orbStroke.Parent = worldOrb
 
-			local orbIcon = Instance.new("Frame")
-			orbIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-			orbIcon.Position = UDim2.fromScale(0.5, 0.5)
-			orbIcon.Size = UDim2.fromOffset(42, 42)
-			orbIcon.BackgroundTransparency = 1
-			orbIcon.ZIndex = 19
-			orbIcon.Parent = worldOrb
-			PortraitAndIconRenderer.Attach3DIcon(orbIcon, "VortexPortal")
-		else
-			local iconClip = Instance.new("CanvasGroup")
-			iconClip.Name = "IconClip"
-			iconClip.AnchorPoint = Vector2.new(0.5, 0)
-			iconClip.Position = UDim2.new(0.5, 0, 0, 2)
-			iconClip.Size = UDim2.fromOffset(68, 68)
-			iconClip.BackgroundTransparency = 1
-			iconClip.BorderSizePixel = 0
-			iconClip.Active = false
-			iconClip.ZIndex = 18
-			iconClip.Parent = btn
-
-			local clipAspect = Instance.new("UIAspectRatioConstraint")
-			clipAspect.AspectRatio = 1
-			clipAspect.Parent = iconClip
-
-			local clipCorner = Instance.new("UICorner")
-			clipCorner.CornerRadius = UDim.new(1, 0)
-			clipCorner.Parent = iconClip
-
-			local uv = uvItems[spec.Id]
-			local sprite = Instance.new("ImageLabel")
-			sprite.Name = "MedallionSprite"
-			sprite.BackgroundTransparency = 1
-			sprite.BorderSizePixel = 0
-			sprite.Image = sheetImageId
-			sprite.ScaleType = Enum.ScaleType.Stretch
-			sprite.ImageRectOffset = Vector2.zero
-			sprite.ImageRectSize = Vector2.zero
-			if uv then
-				sprite.AnchorPoint = Vector2.new(uv.uCenter, uv.vCenter)
-				sprite.Position = UDim2.fromScale(0.5, 0.5)
-				sprite.Size = UDim2.fromScale(1 / uv.uScale, 1 / uv.vScale)
-			else
-				sprite.AnchorPoint = Vector2.new(0.5, 0.5)
-				sprite.Position = UDim2.fromScale(0.5, 0.5)
-				sprite.Size = UDim2.fromScale(1, 1)
-			end
-			sprite.ZIndex = 18
-			sprite.Parent = iconClip
-		end
+		local orbIcon = Instance.new("Frame")
+		orbIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		orbIcon.Position = UDim2.fromScale(0.5, 0.5)
+		orbIcon.Size = UDim2.fromOffset(42, 42)
+		orbIcon.BackgroundTransparency = 1
+		orbIcon.ZIndex = 19
+		orbIcon.Parent = worldOrb
+		PortraitAndIconRenderer.Attach3DIcon(orbIcon, orbStyle.Icon)
 
 		local titleLabel = Instance.new("TextLabel")
 		titleLabel.Name = "TitleLabel"
@@ -1309,6 +1303,10 @@ local function buildCombatCluster(parent: Instance)
 	cluster.ZIndex = 15
 	cluster.Parent = parent
 
+	local clusterScale = Instance.new("UIScale")
+	clusterScale.Scale = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then 0.94 else 0.80
+	clusterScale.Parent = cluster
+
 	-- 1. Left circle: Sprint [Shift]
 	local sBtn, sStroke, sGrad = createHotbarSlot(
 		cluster,
@@ -1333,20 +1331,19 @@ local function buildCombatCluster(parent: Instance)
 	boltBox.ZIndex = 20
 	boltBox.Parent = sBtn
 
-	for i, angle in ipairs({ -38, 38 }) do
-		local bar = Instance.new("Frame")
-		bar.AnchorPoint = Vector2.new(0.5, 0.5)
-		bar.Position = UDim2.new(0.5, 0, 0.36 + (i - 1) * 0.28, 0)
-		bar.Size = UDim2.fromOffset(14, 4.5)
-		bar.Rotation = angle
-		bar.BackgroundColor3 = UITheme.Colors.TextWhite
-		bar.BorderSizePixel = 0
-		bar.ZIndex = 20
-		bar.Parent = boltBox
-		local barCorner = Instance.new("UICorner")
-		barCorner.CornerRadius = UITheme.Corners.Pill
-		barCorner.Parent = bar
-	end
+	local sprintGlyph = Instance.new("TextLabel")
+	sprintGlyph.Name = "SprintGlyph"
+	sprintGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
+	sprintGlyph.Position = UDim2.fromScale(0.5, 0.5)
+	sprintGlyph.Size = UDim2.fromOffset(36, 36)
+	sprintGlyph.BackgroundTransparency = 1
+	sprintGlyph.Font = UITheme.Fonts.Primary
+	sprintGlyph.Text = ">>"
+	sprintGlyph.TextSize = 24
+	sprintGlyph.TextColor3 = UITheme.Colors.TextWhite
+	sprintGlyph.ZIndex = 20
+	sprintGlyph.Parent = boltBox
+	UIComponents.ApplyTextStroke(sprintGlyph, 1.8)
 
 	sBtn.Activated:Connect(triggerToggleSprint)
 

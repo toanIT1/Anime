@@ -1506,10 +1506,10 @@ local function buildDailyTab(page: Frame)
 		local rewardText = createText(
 			dayCard,
 			if rewardDef then buildRewardSummary(rewardDef) else "",
-			UDim2.new(1, -8, 0, 28),
-			UDim2.fromOffset(4, 66),
+			UDim2.new(1, -8, 0, 32),
+			UDim2.fromOffset(4, 64),
 			UITheme.Fonts.Secondary,
-			10,
+			11,
 			UITheme.Colors.TextWhite,
 			Enum.TextXAlignment.Center,
 			1.2
@@ -1558,7 +1558,7 @@ local function buildDailyTab(page: Frame)
 	onlineGridContainer.Parent = scroll
 
 	local onlineGridLayout = Instance.new("UIGridLayout")
-	onlineGridLayout.CellSize = UDim2.fromOffset(234, 88)
+	onlineGridLayout.CellSize = UDim2.fromOffset(234, 96)
 	onlineGridLayout.CellPadding = UDim2.fromOffset(10, 10)
 	onlineGridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	onlineGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1612,22 +1612,22 @@ local function buildDailyTab(page: Frame)
 		local rwLbl = createText(
 			mCard,
 			buildRewardSummary(milestone),
-			UDim2.new(1, -66, 0, 20),
-			UDim2.fromOffset(58, 28),
+			UDim2.new(1, -66, 0, 28),
+			UDim2.fromOffset(58, 27),
 			UITheme.Fonts.Secondary,
-			11,
+			12,
 			UITheme.Colors.TextGold,
 			Enum.TextXAlignment.Left,
 			0
 		)
-		rwLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		rwLbl.TextWrapped = true
 
 		local mBtn = UIComponents.CreateGlossyButton({
 			Parent = mCard,
 			Name = "ClaimOnline" .. tostring(i),
 			Text = formatCountdown(milestone.Seconds),
 			Size = UDim2.new(1, -66, 0, 28),
-			Position = UDim2.fromOffset(58, 52),
+			Position = UDim2.fromOffset(58, 59),
 			Preset = "Green",
 			TextSize = 13,
 			ZIndex = 57,
@@ -1670,8 +1670,7 @@ local function buildUpdateLogTab(page: Frame)
 
 	for idx, entry in ipairs(GameConfig.Retention.UpdateLog) do
 		local highlights = entry.Highlights or {}
-		local cardHeight = 64 + (#highlights * 28)
-		local card = createCardFrame(scroll, "Update_" .. tostring(idx), cardHeight, idx, UITheme.WindowGlows.Station)
+		local card = createCardFrame(scroll, "Update_" .. tostring(idx), 92, idx * 10, UITheme.WindowGlows.Station)
 
 		local verBadge = Instance.new("Frame")
 		verBadge.Size = UDim2.fromOffset(148, 30)
@@ -1686,7 +1685,7 @@ local function buildUpdateLogTab(page: Frame)
 		vc.Parent = verBadge
 
 		local vs = Instance.new("UIStroke")
-		vs.Color = UITheme.WindowGlows.Station
+		vs.Color = UITheme.Colors.TextGold
 		vs.Thickness = 1.8
 		vs.Parent = verBadge
 
@@ -1697,16 +1696,40 @@ local function buildUpdateLogTab(page: Frame)
 			UDim2.fromOffset(0, 0),
 			UITheme.Fonts.Primary,
 			16,
-			UITheme.Colors.ActiveCyanUnderline,
+			UITheme.Colors.TextGold,
 			Enum.TextXAlignment.Center,
 			1.8
 		)
 
+		local liveBadge = Instance.new("Frame")
+		liveBadge.Size = UDim2.fromOffset(62, 24)
+		liveBadge.Position = UDim2.fromOffset(172, 15)
+		liveBadge.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+		liveBadge.BorderSizePixel = 0
+		liveBadge.ZIndex = 56
+		liveBadge.Parent = card
+
+		local lc = Instance.new("UICorner")
+		lc.CornerRadius = UITheme.Corners.Pill
+		lc.Parent = liveBadge
+
+		createText(
+			liveBadge,
+			"LIVE",
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			UITheme.Fonts.Primary,
+			13,
+			UITheme.Colors.TextWhite,
+			Enum.TextXAlignment.Center,
+			1.4
+		)
+
 		createText(
 			card,
-			"Released: " .. tostring(entry.Date),
-			UDim2.fromOffset(220, 24),
-			UDim2.fromOffset(174, 15),
+			"Released: " .. tostring(entry.Date) .. "  •  Multiverse Launch Patch",
+			UDim2.new(1, -260, 0, 24),
+			UDim2.fromOffset(244, 15),
 			UITheme.Fonts.Secondary,
 			13,
 			UITheme.Colors.TextMuted,
@@ -1714,33 +1737,112 @@ local function buildUpdateLogTab(page: Frame)
 			0
 		)
 
-		for hIdx, line in ipairs(highlights) do
-			local yPos = 50 + (hIdx - 1) * 28
-			local bullet = Instance.new("Frame")
-			bullet.Size = UDim2.fromOffset(8, 8)
-			bullet.Position = UDim2.fromOffset(20, yPos + 7)
-			bullet.BackgroundColor3 = UITheme.Colors.TextGold
-			bullet.BorderSizePixel = 0
-			bullet.ZIndex = 56
-			bullet.Parent = card
+		local summaryLbl = createText(
+			card,
+			"Explore 3 Anime Worlds, evolve S-Potential Heroes, forge +10 Equipment, and conquer Co-op Raids & Trial Tower!",
+			UDim2.new(1, -28, 0, 34),
+			UDim2.fromOffset(14, 50),
+			UITheme.Fonts.Secondary,
+			13,
+			UITheme.Colors.TextWhite,
+			Enum.TextXAlignment.Left,
+			0
+		)
+		summaryLbl.TextWrapped = true
 
-			local bc = Instance.new("UICorner")
-			bc.CornerRadius = UITheme.Corners.Pill
-			bc.Parent = bullet
+		local featureGrid = Instance.new("Frame")
+		featureGrid.Name = "FeatureShowcaseGrid"
+		featureGrid.LayoutOrder = idx * 10 + 1
+		featureGrid.Size = UDim2.new(1, -12, 0, 212)
+		featureGrid.BackgroundTransparency = 1
+		featureGrid.ZIndex = 55
+		featureGrid.Parent = scroll
 
-			local lineLbl = createText(
-				card,
-				line,
-				UDim2.new(1, -50, 0, 24),
-				UDim2.fromOffset(38, yPos),
+		local fLayout = Instance.new("UIGridLayout")
+		fLayout.CellSize = UDim2.new(0.49, 0, 0, 100)
+		fLayout.CellPadding = UDim2.fromOffset(10, 10)
+		fLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		fLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		fLayout.Parent = featureGrid
+
+		local featureSpecs = {
+			{ Icon = "VortexPortal", Title = "3 ANIME WORLDS", Desc = highlights[1] or "Dragon Ball, One Piece & Jujutsu Kaisen.", Color = UITheme.WindowGlows.Station },
+			{ Icon = "SStarBadge", Title = "S-RANK EVOLUTION", Desc = highlights[2] or "Destiny Aura & Evolution Altar for Lv.50 Units.", Color = UITheme.Colors.TextGold },
+			{ Icon = "GoldPickaxe", Title = "MINE & +10 FORGE", Desc = highlights[3] or "4 Crystal Mine Zones & Protection Hammers.", Color = UITheme.WindowGlows.Store },
+			{ Icon = "CrossedSwords", Title = "TRIAL & CO-OP RAID", Desc = highlights[4] or "25m Trial Tower, 10m Raid & Leaderboards.", Color = UITheme.WindowGlows.Units },
+		}
+
+		for fIdx, feat in ipairs(featureSpecs) do
+			local fCard = Instance.new("Frame")
+			fCard.Name = "FeatureCard_" .. tostring(fIdx)
+			fCard.LayoutOrder = fIdx
+			fCard.BackgroundColor3 = UITheme.Colors.CardSurface
+			fCard.BorderSizePixel = 0
+			fCard.ZIndex = 55
+			fCard.Parent = featureGrid
+
+			local fc = Instance.new("UICorner")
+			fc.CornerRadius = UITheme.Corners.RowCard
+			fc.Parent = fCard
+
+			local fs = Instance.new("UIStroke")
+			fs.Color = feat.Color
+			fs.Transparency = 0.45
+			fs.Thickness = 1.8
+			fs.Parent = fCard
+
+			createIconBox(fCard, feat.Icon, 56, UDim2.new(0, 12, 0.5, 0), feat.Color)
+
+			createText(
+				fCard,
+				feat.Title,
+				UDim2.new(1, -86, 0, 22),
+				UDim2.fromOffset(78, 12),
+				UITheme.Fonts.Primary,
+				15,
+				feat.Color,
+				Enum.TextXAlignment.Left,
+				1.6
+			)
+
+			local dLbl = createText(
+				fCard,
+				feat.Desc,
+				UDim2.new(1, -86, 0, 52),
+				UDim2.fromOffset(78, 36),
 				UITheme.Fonts.Secondary,
-				13,
+				12,
 				UITheme.Colors.TextWhite,
 				Enum.TextXAlignment.Left,
 				0
 			)
-			lineLbl.TextWrapped = true
+			dLbl.TextWrapped = true
 		end
+
+		local codeBanner = createCardFrame(scroll, "PromoCodesBanner_" .. tostring(idx), 58, idx * 10 + 2, UITheme.Colors.TextGold)
+		createIconBox(codeBanner, "GoldenEgg", 40, UDim2.new(0, 12, 0.5, 0), UITheme.Colors.TextGold)
+		createText(
+			codeBanner,
+			"ACTIVE LAUNCH CODES:  RELEASE2026  •  ANIMEV1  •  MULTIVERSE",
+			UDim2.new(1, -180, 0, 22),
+			UDim2.fromOffset(64, 9),
+			UITheme.Fonts.Primary,
+			14,
+			UITheme.Colors.TextGold,
+			Enum.TextXAlignment.Left,
+			1.5
+		)
+		createText(
+			codeBanner,
+			"Open Store > Codes at the bottom to redeem rewards!",
+			UDim2.new(1, -180, 0, 18),
+			UDim2.fromOffset(64, 31),
+			UITheme.Fonts.Secondary,
+			12,
+			UITheme.Colors.TextMuted,
+			Enum.TextXAlignment.Left,
+			0
+		)
 	end
 end
 
@@ -1797,7 +1899,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		ModalId = "Settings",
 		Title = "SETTINGS",
 		GlowTheme = "Settings",
-		HeaderStyle = "SilverBadge",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(780, 490),
 		OnOpened = function()
 			refreshSettingsVisuals()
@@ -1818,7 +1920,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		ModalId = "Teleport",
 		Title = "WORLD TELEPORT",
 		GlowTheme = "Station",
-		HeaderStyle = "CyanStation",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(820, 520),
 		OnOpened = function()
 			rebuildTeleportTab(UIComponents.GetProfile())
@@ -1845,7 +1947,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		ModalId = "Daily",
 		Title = "DAILY & GIFTS",
 		GlowTheme = "Achievements",
-		HeaderStyle = "TrapezoidGold",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(820, 510),
 		OnOpened = function(_context: any?)
 			refreshDailyTimersAndButtons(UIComponents.GetProfile())
@@ -1866,7 +1968,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		ModalId = "UpdateLog",
 		Title = "UPDATE LOG",
 		GlowTheme = "Station",
-		HeaderStyle = "CyanStation",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(780, 490),
 	})
 

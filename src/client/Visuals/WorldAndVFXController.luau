@@ -2175,7 +2175,7 @@ local function ensureTutorialUI()
 		local banner = Instance.new("Frame")
 		banner.Name = "TutorialGuideRibbon"
 		banner.AnchorPoint = Vector2.new(0.5, 0)
-		banner.Position = UDim2.fromScale(0.5, 0.088)
+		banner.Position = UDim2.new(0.5, 0, 0.02, 50)
 		banner.Size = UDim2.fromOffset(460, 36)
 		banner.BackgroundColor3 = UITheme.Colors.CapsuleBg
 		banner.BackgroundTransparency = 0.08

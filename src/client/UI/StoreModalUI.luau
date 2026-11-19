@@ -35,7 +35,7 @@ type DevProductCardSpec = {
 local GAMEPASS_CARDS: { GamepassCardSpec } = {
 	{
 		Key = "GP_ExtraSquadSlots",
-		Title = "SQUAD slots",
+		Title = "SQUAD SLOTS",
 		IconType = "SquadPlusTwo",
 		GradTop = Color3.fromRGB(2, 132, 199),
 		GradBottom = Color3.fromRGB(30, 58, 138),
@@ -362,7 +362,7 @@ local function buildStoreUI()
 		ModalId = "Store",
 		Title = "STORE",
 		GlowTheme = "Store",
-		HeaderStyle = "FloatingGold3D",
+		HeaderStyle = "CrimsonGoldBanner",
 		Size = UDim2.fromOffset(860, 520),
 		OnOpened = function()
 			refreshFromProfile(UIComponents.GetProfile())

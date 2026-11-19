@@ -2983,7 +2983,7 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 		local measuredHeadH = hEy * 2
 		local measuredHeadW = hEx * 2
 		local measuredHeadD = hEz * 2
-		if measuredHeadH >= bbSize.Y * 0.08 then
+		if measuredHeadH >= 0.3 then
 			local headPos = headPart.Position
 			local headTopY = headPos.Y + hEy
 			local headBottomY = headPos.Y - hEy
@@ -3015,6 +3015,10 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 				end
 			end
 
+			crownTopY = math.min(crownTopY, headTopY + measuredHeadH * 0.90)
+			minX = math.max(minX, headPos.X - measuredHeadW * 1.10)
+			maxX = math.min(maxX, headPos.X + measuredHeadW * 1.10)
+
 			local frameTopY = crownTopY + measuredHeadH * 0.08
 			local frameBottomY = headBottomY - measuredHeadH * 0.34
 			local spanY = math.max(measuredHeadH * 1.42, frameTopY - frameBottomY)
@@ -3023,7 +3027,7 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 
 			local frontDepthOffset = math.clamp(headPos.Z - frontMinZ, measuredHeadD * 0.35, measuredHeadD * 0.75)
 			local tanHalfFov = math.tan(math.rad(10))
-			dist = math.max(3.2, (neededSpan * 0.5 / 0.92) / tanHalfFov + frontDepthOffset)
+			dist = math.clamp((neededSpan * 0.5 / 0.92) / tanHalfFov + frontDepthOffset, 3.2, 8.2)
 
 			local visibleHalfH = math.max(0.5, (dist - frontDepthOffset) * tanHalfFov)
 			local minLookY = frameTopY - visibleHalfH
@@ -3087,9 +3091,9 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	end
 
 	local vf = createViewport(targetFrame, "InspectorFullRigViewport", 28, renderKey)
-	vf.Ambient = Color3.fromRGB(115, 122, 142)
-	vf.LightColor = Color3.fromRGB(218, 214, 208)
-	vf.LightDirection = Vector3.new(-0.42, -0.52, 0.74)
+	vf.Ambient = Color3.fromRGB(132, 138, 158)
+	vf.LightColor = Color3.fromRGB(242, 236, 226)
+	vf.LightDirection = Vector3.new(-0.55, -0.45, 0.70)
 
 	local rig, isExternalAsset = acquireRigModel(unitId, false)
 	local isR15 = rig:GetAttribute("IsCatalogR15") == true or rig:FindFirstChild("UpperTorso") ~= nil
@@ -3103,15 +3107,45 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	local camHeight = lookY + 1.05
 
 	if isExternalAsset and isR15 then
-		local bbCF, bbSize = rig:GetBoundingBox()
-		local minY = bbCF.Position.Y - bbSize.Y * 0.5
-		local curPivot = rig:GetPivot()
-		rig:PivotTo(CFrame.new(curPivot.Position.X, curPivot.Position.Y + (0.08 - minY), curPivot.Position.Z))
-		bbCF, bbSize = rig:GetBoundingBox()
-		local halfSpan = math.max(bbSize.Y * 0.54, bbSize.X * 0.58)
-		lookY = bbCF.Position.Y
-		camDist = math.max(12.2, (halfSpan / math.tan(math.rad(14))) * 1.18)
-		camHeight = lookY + 0.65
+		local rootInst = rig:FindFirstChild("HumanoidRootPart") or rig:FindFirstChild("UpperTorso") or rig:FindFirstChild("Torso")
+		local bodyParts: { BasePart } = {}
+		for _, partName in ipairs({ "Head", "UpperTorso", "LowerTorso", "LeftFoot", "RightFoot", "LeftHand", "RightHand", "HumanoidRootPart", "Torso" }) do
+			local found = rig:FindFirstChild(partName, true)
+			if found and found:IsA("BasePart") then
+				table.insert(bodyParts, found)
+			end
+		end
+		if #bodyParts > 0 then
+			local minX, minY, minZ = math.huge, math.huge, math.huge
+			local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+			for _, bp in ipairs(bodyParts) do
+				local half = bp.Size * 0.5
+				local p = bp.Position
+				minX = math.min(minX, p.X - half.X)
+				minY = math.min(minY, p.Y - half.Y)
+				minZ = math.min(minZ, p.Z - half.Z)
+				maxX = math.max(maxX, p.X + half.X)
+				maxY = math.max(maxY, p.Y + half.Y)
+				maxZ = math.max(maxZ, p.Z + half.Z)
+			end
+			local center = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
+			local curPivot = rig:GetPivot()
+			rig:PivotTo(CFrame.new(curPivot.Position.X - center.X, curPivot.Position.Y + (0.08 - minY), curPivot.Position.Z - center.Z))
+			local spanY = (maxY - minY) + 0.8
+			local spanX = (maxX - minX) + 0.6
+			local halfSpan = math.max(spanY * 0.54, spanX * 0.58)
+			lookY = (maxY - minY) * 0.5 + 0.08
+			camDist = math.clamp((halfSpan / math.tan(math.rad(14))) * 1.18, 12.2, 18.0 * scale)
+			camHeight = lookY - 0.15
+		elseif rootInst and rootInst:IsA("BasePart") then
+			local bbCF, bbSize = rig:GetBoundingBox()
+			local minY = bbCF.Position.Y - bbSize.Y * 0.5
+			local curPivot = rig:GetPivot()
+			rig:PivotTo(CFrame.new(curPivot.Position.X, curPivot.Position.Y + (0.08 - minY), curPivot.Position.Z))
+			lookY = 3.05 * scale
+			camDist = 14.4 * scale
+			camHeight = lookY + 1.05
+		end
 	end
 
 	attachInspectorPedestal(rig, scale)
@@ -3124,7 +3158,7 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	local cam = vf.CurrentCamera
 	if cam then
 		cam.FieldOfView = 28
-		local baseYaw = math.rad(-14)
+		local baseYaw = math.rad(-22)
 		cam.CFrame = CFrame.lookAt(
 			Vector3.new(math.sin(baseYaw) * camDist, camHeight, -math.cos(baseYaw) * camDist),
 			Vector3.new(0, lookY, 0)
