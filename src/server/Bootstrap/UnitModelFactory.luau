@@ -1,6 +1,7 @@
 --!strict
 
 local AssetService = game:GetService("AssetService")
+local InsertService = game:GetService("InsertService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -50,9 +51,10 @@ local UnitModelFactory = {}
 
 local R15_VERSION = 2
 local PROCEDURAL_BUILD_WORKERS = 4
-local MAX_BUILD_WORKERS = 2
+local MAX_BUILD_WORKERS = 6
 
 local CHARACTER_CATALOG_DATA: { CatalogUnitPreset } = {
+	-- WORLD 1: DRAGON BALL
 	{ Name = "Son Goku", UnitId = "DB_Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 132901309709437, 94461657872694 } },
 	{ Name = "Vegeta", UnitId = "DB_Vegeta", SkinRGB = { 255, 204, 153 }, AssetIds = { 108176791692422, 73230193471729, 107235436522609 } },
 	{ Name = "Son Gohan", UnitId = "DB_Gohan", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 102232748534434, 91598505119339 } },
@@ -60,17 +62,30 @@ local CHARACTER_CATALOG_DATA: { CatalogUnitPreset } = {
 	{ Name = "Piccolo", UnitId = "DB_Piccolo", SkinRGB = { 102, 187, 106 }, AssetIds = { 127092871579933, 135634490479169, 213628503382372, 121942042996443 } },
 	{ Name = "Krillin", UnitId = "DB_Krillin", SkinRGB = { 255, 204, 153 }, AssetIds = { 16704291356, 15472884607, 91150074551788 } },
 	{ Name = "Tien Shinhan", UnitId = "DB_Tien", SkinRGB = { 255, 204, 153 }, AssetIds = { 16590184179, 16590190398, 108699213357749 } },
-	{ Name = "Master Roshi", UnitId = nil, SkinRGB = { 245, 195, 145 }, AssetIds = { 6997100471, 14216967417, 75884664222506, 114468664451448 } },
+	{ Name = "Master Roshi", UnitId = "DB_Yamcha", SkinRGB = { 245, 195, 145 }, AssetIds = { 6997100471, 14216967417, 75884664222506, 114468664451448 } },
 	{ Name = "Broly", UnitId = "DB_Broly", SkinRGB = { 255, 204, 153 }, AssetIds = { 119284361688111, 16191062721, 14865845244 } },
+
+	-- WORLD 2: ONE PIECE
 	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 103122348273293, 104262918579849 } },
 	{ Name = "Roronoa Zoro", UnitId = "OP_Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 18561646965, 71662185816542, 86679763362151 } },
 	{ Name = "Vinsmoke Sanji", UnitId = "OP_Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 119655471606101, 136922368797356 } },
 	{ Name = "Nami", UnitId = "OP_Nami", SkinRGB = { 255, 214, 175 }, AssetIds = { 127061763584158, 109862948955908, 77350794502562, 18518477368 } },
 	{ Name = "Usopp", UnitId = "OP_Usopp", SkinRGB = { 224, 172, 125 }, AssetIds = { 120387942418889, 103917820901756, 77870049670507, 138106302641337 } },
 	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 185, 130, 85 }, AssetIds = { 78619547532018 } },
-	{ Name = "Nico Robin", UnitId = nil, SkinRGB = { 255, 214, 175 }, AssetIds = { 86777475620295, 91356810170877, 18337971179, 100554321791710 } },
-	{ Name = "Portgas D. Ace", UnitId = nil, SkinRGB = { 245, 195, 145 }, AssetIds = { 135302946703024, 72786991308365, 7491680066, 125431749434982, 11747630338 } },
+	{ Name = "Nico Robin", UnitId = "OP_Law", SkinRGB = { 255, 214, 175 }, AssetIds = { 86777475620295, 91356810170877, 18337971179, 100554321791710 } },
+	{ Name = "Portgas D. Ace", UnitId = "OP_Kaido", SkinRGB = { 245, 195, 145 }, AssetIds = { 135302946703024, 72786991308365, 7491680066, 125431749434982, 11747630338 } },
 	{ Name = "Shanks", UnitId = "OP_Shanks", SkinRGB = { 245, 195, 145 }, AssetIds = { 72065311144372, 128121119314134, 18204352896 } },
+
+	-- WORLD 3: JUJUTSU KAISEN
+	{ Name = "Yuji Itadori", UnitId = "JJK_Yuji", SkinRGB = { 255, 204, 153 }, AssetIds = { 140440145167390, 131694792679756, 15738984489 } },
+	{ Name = "Megumi Fushiguro", UnitId = "JJK_Megumi", SkinRGB = { 255, 214, 175 }, AssetIds = { 73355128302778, 92678610755954 } },
+	{ Name = "Nobara Kugisaki", UnitId = "JJK_Nobara", SkinRGB = { 255, 214, 175 }, AssetIds = { 92674515420241, 129978302683805, 138997419216996 } },
+	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, AssetIds = { 84417854429263, 78881220276667 } },
+	{ Name = "Kento Nanami", UnitId = "JJK_Nanami", SkinRGB = { 255, 214, 175 }, AssetIds = { 15255132990, 71794184232439, 84628471647562 } },
+	{ Name = "Maki Zenin", UnitId = "JJK_Miwa", SkinRGB = { 255, 214, 175 }, AssetIds = { 73652389755439, 105809745352638, 76000694462756 } },
+	{ Name = "Toge Inumaki", UnitId = "JJK_Yuta", SkinRGB = { 255, 224, 195 }, AssetIds = { 106378471020160, 18760113524, 78784540962224, 17631537843 } },
+	{ Name = "Panda", UnitId = "JJK_Panda", SkinRGB = { 245, 245, 245 }, AssetIds = { 228513358042214 } },
+	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 140386239203240, 78784540962224 } },
 }
 
 local DISABLED_HUMANOID_STATES: { Enum.HumanoidStateType } = {
@@ -921,98 +936,102 @@ local function fetchBundleAssetIds(bundleId: number): { number }?
 	return nil
 end
 
-local function applySingleAssetIdToDescription(
-	assetId: number,
-	assetTypeId: number,
-	desc: HumanoidDescription
-)
-	local idStr = tostring(assetId)
+local function loadAndAttachAccessoriesAsync(model: Model, assetIds: { number })
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
 
-	-- Keep desc.Head = 0 (standard R15 Head) and skip Layered Clothing (64..72, 76..77) to prevent headless/invisible limbs
-	if assetTypeId == 11 then
-		desc.Shirt = assetId
-	elseif assetTypeId == 12 then
-		desc.Pants = assetId
-	elseif assetTypeId == 18 then
-		desc.Face = assetId
-	elseif assetTypeId == 2 then
-		desc.GraphicTShirt = assetId
-	elseif assetTypeId == 27 then
-		desc.Torso = assetId
-	elseif assetTypeId == 28 then
-		desc.RightArm = assetId
-	elseif assetTypeId == 29 then
-		desc.LeftArm = assetId
-	elseif assetTypeId == 30 then
-		desc.LeftLeg = assetId
-	elseif assetTypeId == 31 then
-		desc.RightLeg = assetId
-	elseif assetTypeId == 78 then
-		desc.MoodAnimation = assetId
-	elseif assetTypeId == 8 then
-		desc.HatAccessory = appendCsvId(desc.HatAccessory, idStr)
-	elseif assetTypeId == 41 then
-		desc.HairAccessory = appendCsvId(desc.HairAccessory, idStr)
-	elseif assetTypeId == 42 then
-		desc.FaceAccessory = appendCsvId(desc.FaceAccessory, idStr)
-	elseif assetTypeId == 43 then
-		desc.NeckAccessory = appendCsvId(desc.NeckAccessory, idStr)
-	elseif assetTypeId == 44 then
-		desc.ShouldersAccessory = appendCsvId(desc.ShouldersAccessory, idStr)
-	elseif assetTypeId == 45 then
-		desc.FrontAccessory = appendCsvId(desc.FrontAccessory, idStr)
-	elseif assetTypeId == 46 then
-		desc.BackAccessory = appendCsvId(desc.BackAccessory, idStr)
-	elseif assetTypeId == 47 then
-		desc.WaistAccessory = appendCsvId(desc.WaistAccessory, idStr)
+	for _, assetId in ipairs(assetIds) do
+		local container: Instance? = nil
+		for attempt = 1, 3 do
+			local ok, res = pcall(function()
+				return InsertService:LoadAsset(assetId)
+			end)
+			if ok and typeof(res) == "Instance" then
+				container = res
+				break
+			end
+			if attempt < 3 then
+				task.wait(0.35 * attempt)
+			end
+		end
+
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Accessory") then
+					local clonedAcc = item:Clone()
+					local handle = clonedAcc:FindFirstChild("Handle")
+					if handle and handle:IsA("BasePart") then
+						handle.Anchored = false
+						handle.CanCollide = false
+						handle.CanTouch = false
+						handle.CanQuery = false
+						handle.Massless = true
+					end
+					humanoid:AddAccessory(clonedAcc)
+				elseif item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("Decal") then
+					local cloned = item:Clone()
+					cloned.Parent = model
+				elseif item:IsA("Script") or item:IsA("LocalScript") or item:IsA("Sound") then
+					item:Destroy()
+				end
+			end
+			container:Destroy()
+		end
 	end
 end
 
-local function buildDescriptionForCatalogPreset(preset: CatalogUnitPreset, modelKey: string?): HumanoidDescription
+local function buildDescriptionForCatalogPreset(
+	preset: CatalogUnitPreset,
+	modelKey: string?
+): (HumanoidDescription, { number })
 	local desc = Instance.new("HumanoidDescription")
 
-	-- Default standard R15 Head & body parts (never apply DynamicHead 17/79)
+	-- Bước A: Tạo khung thân R15 chuẩn (Blocky R15, giữ các bộ phận thân = 0)
 	desc.Head = 0
 	desc.Torso = 0
 	desc.LeftArm = 0
 	desc.RightArm = 0
 	desc.LeftLeg = 0
 	desc.RightLeg = 0
-	desc.BodyTypeScale = 0.30
-	desc.HeadScale = 0.98
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	desc.HeadScale = 1.0
 
 	local r = preset.SkinRGB[1] or 255
 	local g = preset.SkinRGB[2] or 204
 	local b = preset.SkinRGB[3] or 153
 	local skinColor = Color3.fromRGB(r, g, b)
-	local palette = if modelKey then UNIT_PALETTES[modelKey] else nil
 
+	-- Tô màu da cho cả 6 vùng
 	desc.HeadColor = skinColor
-	desc.TorsoColor = if palette then palette.Torso else skinColor
-	desc.LeftArmColor = if palette then palette.UpperArm else skinColor
-	desc.RightArmColor = if palette then palette.UpperArm else skinColor
-	desc.LeftLegColor = if palette then palette.UpperLeg else skinColor
-	desc.RightLegColor = if palette then palette.UpperLeg else skinColor
+	desc.TorsoColor = skinColor
+	desc.LeftArmColor = skinColor
+	desc.RightArmColor = skinColor
+	desc.LeftLegColor = skinColor
+	desc.RightLegColor = skinColor
 
-	for _, catalogId in ipairs(preset.AssetIds) do
-		local assetTypeId = fetchAssetTypeId(catalogId)
-		if assetTypeId then
-			applySingleAssetIdToDescription(catalogId, assetTypeId, desc)
+	local remainingAssetIds: { number } = {}
+
+	for _, assetId in ipairs(preset.AssetIds) do
+		local assetTypeId = fetchAssetTypeId(assetId)
+		if assetTypeId == 11 then
+			desc.Shirt = assetId
+		elseif assetTypeId == 12 then
+			desc.Pants = assetId
+		elseif assetTypeId == 18 then
+			desc.Face = assetId
+		elseif assetTypeId == 2 then
+			desc.GraphicTShirt = assetId
+		elseif assetTypeId == 17 then
+			desc.Head = assetId
 		else
-			-- Expand rigid/classic assets from BundleId while skipping DynamicHead & Layered Clothing
-			local bundleAssetIds = fetchBundleAssetIds(catalogId)
-			if bundleAssetIds then
-				for _, subAssetId in ipairs(bundleAssetIds) do
-					local subTypeId = fetchAssetTypeId(subAssetId)
-					if subTypeId then
-						applySingleAssetIdToDescription(subAssetId, subTypeId, desc)
-					end
-				end
-			end
+			table.insert(remainingAssetIds, assetId)
 		end
 	end
 
-	return desc
+	return desc, remainingAssetIds
 end
 
 local function extractNativeR15Animations(model: Model)
@@ -1807,13 +1826,15 @@ end
 
 local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFolder: Folder): (Model?, number)
 	local modelKey = resolveModelKey(preset)
-	local existing = targetFolder:FindFirstChild(modelKey)
+	local displayName = preset.Name
+	local existing = targetFolder:FindFirstChild(displayName) or targetFolder:FindFirstChild(modelKey)
 	local baseModel: Model? = nil
 
 	if existing and existing:IsA("Model") and existing:GetAttribute("IsArtistModel") == true then
 		baseModel = existing
 	else
-		local desc = buildDescriptionForCatalogPreset(preset, modelKey)
+		-- Bước A: Tạo khung thân R15 chuẩn
+		local desc, remainingAssetIds = buildDescriptionForCatalogPreset(preset, modelKey)
 		local hasShirt = (desc.Shirt ~= 0)
 		local hasPants = (desc.Pants ~= 0)
 		local ok, result = pcall(function()
@@ -1821,14 +1842,32 @@ local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFol
 		end)
 		desc:Destroy()
 
-		if not ok or typeof(result) ~= "Instance" or not result:IsA("Model") then
-			warn(string.format("[UnitModelFactory] Failed to build Catalog R15 model for %s (%s): %s", modelKey, preset.Name, tostring(result)))
-			return nil, 0
+		local model: Model
+		if ok and typeof(result) == "Instance" and result:IsA("Model") then
+			model = result :: Model
+		else
+			local palette = resolvePaletteByKey(modelKey) or resolvePaletteByKey(displayName)
+			if not palette then
+				local r = preset.SkinRGB[1] or 255
+				local g = preset.SkinRGB[2] or 204
+				local b = preset.SkinRGB[3] or 153
+				local skin = Color3.fromRGB(r, g, b)
+				palette = makePalette({ Skin = skin, Torso = skin, Leg = skin })
+			end
+			local def = GameConfig.Units[modelKey] or GameConfig.Units[displayName] or {
+				Id = modelKey,
+				Name = displayName,
+				PrimaryColor = Color3.fromRGB(200, 200, 200),
+				AccentColor = Color3.fromRGB(100, 100, 100),
+			} :: any
+			model = buildArticulatedR15Fallback(def, palette)
 		end
 
-		local model = result :: Model
+		-- Bước B: Gắn 100% tóc, phụ kiện 3D và Bodysuit / Layered Clothing qua InsertService
+		loadAndAttachAccessoriesAsync(model, remainingAssetIds)
+
 		if (not hasShirt) or (not hasPants) then
-			local palette = resolvePaletteByKey(modelKey)
+			local palette = resolvePaletteByKey(modelKey) or resolvePaletteByKey(displayName)
 			if palette then
 				applySculptedR15Appearance(model, palette, {
 					ApplyUpper = not hasShirt,
@@ -1838,24 +1877,40 @@ local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFol
 			end
 		end
 
-		configureR15Model(model, modelKey, preset.Name, true)
+		-- Bước C: Tối ưu vật lý & Lưu trữ
+		configureR15Model(model, modelKey, displayName, true)
 		model:SetAttribute("HasClassicShirt", hasShirt)
 		model:SetAttribute("HasClassicPants", hasPants)
-		catalogUpgradedKeys[modelKey] = true
+		model:SetAttribute("UseStudioPortraitModel", true)
+		model.Name = displayName
 
-		local latestExisting = targetFolder:FindFirstChild(modelKey)
-		if latestExisting then
-			latestExisting:Destroy()
+		local prevByName = targetFolder:FindFirstChild(displayName)
+		if prevByName then
+			prevByName:Destroy()
 		end
 		model.Parent = targetFolder
 		baseModel = model
+
+		-- Đồng thời lưu thêm alias theo modelKey (UnitId) nếu khác displayName
+		if modelKey ~= displayName then
+			local prevByKey = targetFolder:FindFirstChild(modelKey)
+			if prevByKey then
+				prevByKey:Destroy()
+			end
+			local cloneByKey = model:Clone()
+			cloneByKey.Name = modelKey
+			cloneByKey.Parent = targetFolder
+		end
+
+		catalogUpgradedKeys[displayName] = true
+		catalogUpgradedKeys[modelKey] = true
 	end
 
 	-- Inherit this Catalog R15 base into all evolved variants sharing CharacterKey == modelKey (e.g. DB_Goku_Evo -> DB_Goku)
 	local evoCount = 0
 	if baseModel then
 		for unitId, unitDef in pairs(GameConfig.Units) do
-			if unitId ~= modelKey and unitDef.CharacterKey == modelKey then
+			if unitId ~= modelKey and unitDef.CharacterKey == modelKey and unitDef.IsEvolvedForm then
 				buildEvolvedCatalogClone(baseModel, unitDef, targetFolder)
 				evoCount += 1
 			end
