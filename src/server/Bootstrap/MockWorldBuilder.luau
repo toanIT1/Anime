@@ -2691,11 +2691,11 @@ local function buildCosmicEclipseRift(parent: Instance)
 	local model = Instance.new("Model")
 	model.Name = "CosmicEclipseSingularityRift"
 
-	-- EXACT COORDINATE ABOVE DRAGON BALL COMBAT WORLD: Vector3.new(1372, 245, 0)
-	-- Oriented facing West (-X) toward the Lobby and tilted downward ~14 degrees so both Lobby players (1,372 studs away)
-	-- and DragonBall combat players right underneath see the full 3D Cosmic Eclipse & Accretion Gyro-Rings!
-	local riftCenter = Vector3.new(1700, 275, 0)
-	local riftCF = CFrame.lookAt(riftCenter, Vector3.new(0, -90, 0))
+	-- EXACT COORDINATE ABOVE DRAGON BALL OPEN WORLD: Vector3.new(2350, 320, 0)
+	-- Oriented facing West (-X) toward the Lobby and tilted downward so both Lobby players
+	-- and DragonBall summit players right underneath see the full 3D Cosmic Eclipse & Accretion Gyro-Rings!
+	local riftCenter = Vector3.new(2350, 320, 0)
+	local riftCF = CFrame.lookAt(riftCenter, Vector3.new(0, -110, 0))
 
 	-- 1. Absolute Void Black-Hole Sphere (Shape = Ball, Size = 145x145x145, Color = (4, 3, 10))
 	local singularitySphere = createPart({
@@ -2833,8 +2833,8 @@ local function buildCosmicEclipseRift(parent: Instance)
 		local t = (m - 1) / 21
 		local orbitAng = t * math.pi * 4.0
 		local orbitR = 55 + t * 135
-		local mx = 1700 + math.cos(orbitAng) * (orbitR * 0.55)
-		local my = 88 + t * 182
+		local mx = 2350 + math.cos(orbitAng) * (orbitR * 0.55)
+		local my = 128 + t * 190
 		local mz = math.sin(orbitAng) * orbitR
 		local mSize = Vector3.new(7 + (m % 4) * 3, 5 + (m % 3) * 2.5, 6 + (m % 3) * 3)
 		local mCF = CFrame.new(mx, my, mz) * CFrame.Angles(math.rad(m * 29), math.rad(m * 47), math.rad(m * 19))
@@ -5452,14 +5452,14 @@ function MockWorldBuilder.BuildIfMissing()
 	end
 	isBuilt = true
 
-	if Workspace:GetAttribute("WorldLayoutVersion") ~= 7 then
+	if Workspace:GetAttribute("WorldLayoutVersion") ~= 10 then
 		for _, folderName in ipairs({ "Lobby", "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "DungeonArenas" }) do
 			local oldFolder = Workspace:FindFirstChild(folderName)
 			if oldFolder then
 				oldFolder:Destroy()
 			end
 		end
-		Workspace:SetAttribute("WorldLayoutVersion", 7)
+		Workspace:SetAttribute("WorldLayoutVersion", 10)
 	end
 
 	setupSimulatorLighting()

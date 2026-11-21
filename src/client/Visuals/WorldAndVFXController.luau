@@ -1881,9 +1881,10 @@ local function detectPlayerZone(pos: Vector3): string
 					maxZ = math.max(maxZ, mz.Z)
 				end
 			end
-			local padX = if worldId == "DragonBall" then 560 else 240
-			local padZ = if worldId == "DragonBall" then 720 else 240
-			if pos.X >= minX - padX and pos.X <= maxX + padX and pos.Z >= minZ - padZ and pos.Z <= maxZ + padZ then
+			local padLeftX = if worldId == "DragonBall" then 580 else 300
+			local padRightX = if worldId == "DragonBall" then 970 else 355
+			local padZ = if worldId == "DragonBall" then 1050 else 350
+			if pos.X >= minX - padLeftX and pos.X <= maxX + padRightX and pos.Z >= minZ - padZ and pos.Z <= maxZ + padZ then
 				return worldId
 			end
 		end
