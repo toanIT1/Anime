@@ -13,6 +13,7 @@ local UIComponents = require(script.Parent.UIComponents)
 type BranchMeta = {
 	Branch: Types.AchievementBranch,
 	DisplayName: string,
+	ArtKey: string,
 	GetProgress: (ach: any) -> number,
 	FormatDescription: (tier: any) -> string,
 	FormatRewardPill: (tier: any) -> string,
@@ -22,17 +23,18 @@ type BranchMeta = {
 type LeftCardRef = {
 	Meta: BranchMeta,
 	Button: TextButton,
-	Stroke: UIStroke,
+	CardFrameImg: ImageLabel?,
 	DescLabel: TextLabel,
 	RewardPill: TextLabel,
 	ProgressText: TextLabel,
-	SegBar: { Container: Frame, SetProgress: (number) -> (), SetFillColor: (Color3) -> () },
+	ProgBar: AnimeTheme.ProgressBarHandle,
 }
 
 local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Playtime",
 		DisplayName = "Online Time",
+		ArtKey = "Achieve_Online",
 		GetProgress = function(ach: any): number return ach.PlaytimeSeconds or 0 end,
 		FormatDescription = function(tier: any): string
 			local secs = tier.Threshold or 0
@@ -53,6 +55,7 @@ local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Kills",
 		DisplayName = "Kill Monsters",
+		ArtKey = "Achieve_Kills",
 		GetProgress = function(ach: any): number return ach.MonstersKilled or 0 end,
 		FormatDescription = function(tier: any): string
 			return string.format("Defeat %s monsters", AnimeTheme.FormatNumber(tier.Threshold or 0))
@@ -67,6 +70,7 @@ local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Trial",
 		DisplayName = "Climb Trial",
+		ArtKey = "Achieve_Trial",
 		GetProgress = function(ach: any): number return ach.HighestTrialWave or 0 end,
 		FormatDescription = function(tier: any): string
 			return string.format("Reach Trial Wave %d", tier.Threshold or 0)
@@ -83,6 +87,7 @@ local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Eggs",
 		DisplayName = "Open Eggs",
+		ArtKey = "Achieve_Eggs",
 		GetProgress = function(ach: any): number return ach.TotalEggsOpened or 0 end,
 		FormatDescription = function(tier: any): string
 			return string.format("Open %s eggs", AnimeTheme.FormatNumber(tier.Threshold or 0))
@@ -97,6 +102,7 @@ local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Raids",
 		DisplayName = "Finish Raids",
+		ArtKey = "Achieve_Raids",
 		GetProgress = function(ach: any): number return ach.TotalRaidsCleared or 0 end,
 		FormatDescription = function(tier: any): string
 			return string.format("Clear %s raids", AnimeTheme.FormatNumber(tier.Threshold or 0))
@@ -126,8 +132,9 @@ local detailDescLabel: TextLabel? = nil
 local detailPctLabel: TextLabel? = nil
 local detailCountLabel: TextLabel? = nil
 local detailRemainLabel: TextLabel? = nil
-local detailSegBar: { Container: Frame, SetProgress: (number) -> (), SetFillColor: (Color3) -> () }? = nil
+local detailProgBar: AnimeTheme.ProgressBarHandle? = nil
 local detailRewardText: TextLabel? = nil
+local detailRewardIcon: ImageLabel? = nil
 local detailClaimBtn: AnimeTheme.JuicyBtnHandle? = nil
 
 local function getBranchSnapshot(meta: BranchMeta, profile: Types.PlayerProfileData?)
@@ -166,24 +173,21 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 				else string.format("Tier %d/%d: %s", snap.TierIndex, snap.TotalTiers, meta.FormatDescription(snap.Tier))
 			cardRef.RewardPill.Text = meta.FormatRewardPill(snap.Tier)
 			cardRef.ProgressText.Text = string.format("%s / %s", AnimeTheme.FormatCompact(snap.Current), AnimeTheme.FormatCompact(snap.Target))
-			cardRef.SegBar.SetProgress(snap.Ratio)
-			cardRef.SegBar.SetFillColor(if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Achievements.Neon)
+			cardRef.ProgBar.SetProgress(snap.Ratio)
+			cardRef.ProgBar.SetFillColor(if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Achievements.Neon)
 
-			local isSel = (meta.Branch == selectedBranch)
-			if isSel then
-				cardRef.Stroke.Color = AnimeTheme.Colors.Equipment.Neon
-				cardRef.Stroke.Thickness = 2.4
-			elseif snap.IsReady then
-				cardRef.Stroke.Color = AnimeTheme.Colors.TextGreen
-				cardRef.Stroke.Thickness = 2.0
-			else
-				cardRef.Stroke.Color = Color3.fromHex("#25304A")
-				cardRef.Stroke.Thickness = 1.5
+			if cardRef.CardFrameImg then
+				if meta.Branch == selectedBranch then
+					cardRef.CardFrameImg.ImageColor3 = AnimeTheme.Colors.Equipment.Neon
+				elseif snap.IsReady then
+					cardRef.CardFrameImg.ImageColor3 = AnimeTheme.Colors.TextGreen
+				else
+					cardRef.CardFrameImg.ImageColor3 = AnimeTheme.Colors.Divider
+				end
 			end
 		end
 	end
 
-	-- Right Detail Panel
 	local selMeta = BRANCH_ORDER[1]
 	for _, m in ipairs(BRANCH_ORDER) do
 		if m.Branch == selectedBranch then
@@ -193,6 +197,9 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 	end
 	local snap = getBranchSnapshot(selMeta, profile)
 
+	if detailRewardIcon then
+		AnimeIcons.SetImageKey(detailRewardIcon, selMeta.ArtKey, false)
+	end
 	if detailCategoryLabel then
 		detailCategoryLabel.Text = string.format("Permanent Milestone | Tier %d / %d", snap.TierIndex, snap.TotalTiers)
 	end
@@ -220,9 +227,9 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 			detailRemainLabel.Text = string.format("%s more to go", AnimeTheme.FormatNumber(rem))
 		end
 	end
-	if detailSegBar then
-		detailSegBar.SetProgress(snap.Ratio)
-		detailSegBar.SetFillColor(if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Achievements.Neon)
+	if detailProgBar then
+		detailProgBar.SetProgress(snap.Ratio)
+		detailProgBar.SetFillColor(if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Achievements.Neon)
 	end
 	if detailRewardText then
 		detailRewardText.Text = selMeta.FormatPermanentReward(snap.Tier)
@@ -254,26 +261,31 @@ function AchievementsModalUI.Init(_controllers: any)
 		ModalId = "Achievements",
 		Title = "ACHIEVEMENTS",
 		GlowTheme = "Achievements",
-		HeaderStyle = "HexagonOrange",
 		Size = UDim2.fromOffset(820, 485),
 		OnOpened = function()
 			refreshUI(UIComponents.GetProfile())
 		end,
 	})
 
-	-- Left Column (54%): Scrollable 5 Milestone Cards
+	-- Left Column (54%): 5 AI Achievement Cards
+	local leftPanel = AnimeTheme.CreateInnerCard(
+		shell.ContentArea,
+		UDim2.new(0.54, -6, 1, 0),
+		UDim2.fromOffset(0, 0),
+		AnimeTheme.Colors.Divider,
+		46
+	)
+
 	local leftList = Instance.new("ScrollingFrame")
-	leftList.Position = UDim2.fromOffset(0, 0)
-	leftList.Size = UDim2.new(0.54, -6, 1, 0)
-	leftList.BackgroundColor3 = Color3.fromHex("#0B0F19")
+	leftList.Position = UDim2.fromOffset(4, 4)
+	leftList.Size = UDim2.new(1, -8, 1, -8)
+	leftList.BackgroundTransparency = 1
 	leftList.BorderSizePixel = 0
 	leftList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	leftList.CanvasSize = UDim2.new(0, 0, 0, 0)
 	leftList.ScrollBarThickness = 5
-	leftList.ZIndex = 46
-	leftList.Parent = shell.ContentArea
-	AnimeTheme.AddCorner(leftList, UDim.new(0, 12))
-	AnimeTheme.AddStroke(leftList, 1.5, AnimeTheme.Colors.Divider, 0)
+	leftList.ZIndex = 47
+	leftList.Parent = leftPanel
 
 	local lLayout = Instance.new("UIListLayout")
 	lLayout.FillDirection = Enum.FillDirection.Vertical
@@ -282,10 +294,10 @@ function AchievementsModalUI.Init(_controllers: any)
 	lLayout.Parent = leftList
 
 	local lPad = Instance.new("UIPadding")
-	lPad.PaddingTop = UDim.new(0, 8)
-	lPad.PaddingLeft = UDim.new(0, 8)
-	lPad.PaddingRight = UDim.new(0, 8)
-	lPad.PaddingBottom = UDim.new(0, 8)
+	lPad.PaddingTop = UDim.new(0, 6)
+	lPad.PaddingLeft = UDim.new(0, 6)
+	lPad.PaddingRight = UDim.new(0, 6)
+	lPad.PaddingBottom = UDim.new(0, 6)
 	lPad.Parent = leftList
 
 	for idx, meta in ipairs(BRANCH_ORDER) do
@@ -294,41 +306,53 @@ function AchievementsModalUI.Init(_controllers: any)
 		card.LayoutOrder = idx
 		card.Text = ""
 		card.AutoButtonColor = false
+		card.BackgroundTransparency = 1
 		card.Size = UDim2.new(1, 0, 0, 76)
-		card.BackgroundColor3 = Color3.fromHex("#0E1320")
 		card.ZIndex = 47
 		card.Parent = leftList
-		AnimeTheme.AddCorner(card, UDim.new(0, 10))
-		local cStroke = AnimeTheme.AddStroke(card, 1.5, Color3.fromHex("#25304A"), 0)
 
-		local tagLbl = Instance.new("TextLabel")
-		tagLbl.Position = UDim2.fromOffset(12, 6)
-		tagLbl.Size = UDim2.new(0.58, 0, 0, 13)
-		tagLbl.BackgroundTransparency = 1
-		tagLbl.Font = Enum.Font.GothamBold
-		tagLbl.TextSize = 10
-		tagLbl.TextXAlignment = Enum.TextXAlignment.Left
-		tagLbl.TextColor3 = AnimeTheme.Colors.TextCyan
-		tagLbl.Text = "Permanent Milestone"
-		tagLbl.ZIndex = 48
-		tagLbl.Parent = card
+		local cardFrame = AnimeTheme.CreateInnerCard(
+			card,
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			AnimeTheme.Colors.Divider,
+			47
+		)
+		local frameImg = cardFrame:FindFirstChild("ChromeFrame") :: ImageLabel?
+
+		local iconSlot = AnimeTheme.CreateSlotCard(
+			cardFrame,
+			UDim2.fromOffset(54, 54),
+			UDim2.new(0, 10, 0.5, -27),
+			AnimeTheme.Colors.Achievements.Neon,
+			48,
+			AnimeTheme.Colors.Achievements.TintBg
+		)
+		AnimeIcons.CreateImage(iconSlot.Inner, meta.ArtKey, {
+			Name = "BranchIconAI",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.84, 0.84),
+			DropShadow = true,
+			ZIndex = 50,
+		})
 
 		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Position = UDim2.fromOffset(12, 20)
-		titleLbl.Size = UDim2.new(0.60, 0, 0, 20)
+		titleLbl.Position = UDim2.fromOffset(72, 7)
+		titleLbl.Size = UDim2.new(1, -196, 0, 20)
 		titleLbl.BackgroundTransparency = 1
 		titleLbl.Font = Enum.Font.FredokaOne
-		titleLbl.TextSize = 16
+		titleLbl.TextSize = 15
 		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 		titleLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		titleLbl.Text = meta.DisplayName
-		titleLbl.ZIndex = 48
-		titleLbl.Parent = card
+		titleLbl.ZIndex = 49
+		titleLbl.Parent = cardFrame
 		AnimeTheme.ApplyTextStroke(titleLbl, 1.6)
 
 		local descLbl = Instance.new("TextLabel")
-		descLbl.Position = UDim2.fromOffset(12, 41)
-		descLbl.Size = UDim2.new(0.66, 0, 0, 14)
+		descLbl.Position = UDim2.fromOffset(72, 28)
+		descLbl.Size = UDim2.new(1, -84, 0, 15)
 		descLbl.BackgroundTransparency = 1
 		descLbl.Font = Enum.Font.Gotham
 		descLbl.TextSize = 11
@@ -336,53 +360,56 @@ function AchievementsModalUI.Init(_controllers: any)
 		descLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 		descLbl.Text = "Tier 1/3"
 		descLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		descLbl.ZIndex = 48
-		descLbl.Parent = card
+		descLbl.ZIndex = 49
+		descLbl.Parent = cardFrame
 
+		local rPillBox = AnimeTheme.CreateInnerCard(
+			cardFrame,
+			UDim2.fromOffset(110, 22),
+			UDim2.new(1, -10, 0, 7),
+			AnimeTheme.Colors.Achievements.Neon,
+			49,
+			Vector2.new(1, 0)
+		)
 		local rPill = Instance.new("TextLabel")
-		rPill.AnchorPoint = Vector2.new(1, 0)
-		rPill.Position = UDim2.new(1, -10, 0, 8)
-		rPill.Size = UDim2.fromOffset(118, 22)
-		rPill.BackgroundColor3 = AnimeTheme.Colors.Achievements.TintBg
+		rPill.Size = UDim2.fromScale(1, 1)
+		rPill.BackgroundTransparency = 1
 		rPill.Font = Enum.Font.GothamBold
 		rPill.TextSize = 10
 		rPill.TextColor3 = AnimeTheme.Colors.TextGold
 		rPill.Text = "+0%"
-		rPill.ZIndex = 48
-		rPill.Parent = card
-		AnimeTheme.AddCorner(rPill, UDim.new(1, 0))
-		AnimeTheme.AddStroke(rPill, 1.2, AnimeTheme.Colors.Achievements.Neon, 0.35)
+		rPill.ZIndex = 51
+		rPill.Parent = rPillBox
 
-		local segBar = AnimeTheme.CreateSegmentedProgressBar(
-			card,
-			UDim2.new(0, 12, 1, -16),
-			UDim2.new(1, -110, 0, 9),
-			5,
+		local progBar = AnimeTheme.CreateProgressBar(
+			cardFrame,
+			UDim2.new(0, 72, 1, -21),
+			UDim2.new(1, -172, 0, 12),
 			AnimeTheme.Colors.Achievements.Neon,
-			48
+			49
 		)
 
 		local progLbl = Instance.new("TextLabel")
 		progLbl.AnchorPoint = Vector2.new(1, 1)
-		progLbl.Position = UDim2.new(1, -10, 1, -4)
-		progLbl.Size = UDim2.fromOffset(88, 16)
+		progLbl.Position = UDim2.new(1, -10, 1, -7)
+		progLbl.Size = UDim2.fromOffset(82, 16)
 		progLbl.BackgroundTransparency = 1
 		progLbl.Font = Enum.Font.GothamBold
 		progLbl.TextSize = 10
 		progLbl.TextXAlignment = Enum.TextXAlignment.Right
 		progLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		progLbl.Text = "0 / 1"
-		progLbl.ZIndex = 48
-		progLbl.Parent = card
+		progLbl.ZIndex = 49
+		progLbl.Parent = cardFrame
 
 		leftCards[meta.Branch] = {
 			Meta = meta,
 			Button = card,
-			Stroke = cStroke,
+			CardFrameImg = frameImg,
 			DescLabel = descLbl,
 			RewardPill = rPill,
 			ProgressText = progLbl,
-			SegBar = segBar,
+			ProgBar = progBar,
 		}
 
 		card.MouseButton1Click:Connect(function()
@@ -391,15 +418,14 @@ function AchievementsModalUI.Init(_controllers: any)
 		end)
 	end
 
-	-- Right Column (44%): Detail & Claim Panel
-	local rightPanel = Instance.new("Frame")
-	rightPanel.Position = UDim2.new(0.54, 8, 0, 0)
-	rightPanel.Size = UDim2.new(0.46, -8, 1, 0)
-	rightPanel.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	rightPanel.ZIndex = 46
-	rightPanel.Parent = shell.ContentArea
-	AnimeTheme.AddCorner(rightPanel, UDim.new(0, 12))
-	AnimeTheme.AddStroke(rightPanel, 1.6, AnimeTheme.Colors.Achievements.Neon, 0.35)
+	-- Right Column (46%): Detail & Claim Panel
+	local rightPanel = AnimeTheme.CreateInnerCard(
+		shell.ContentArea,
+		UDim2.new(0.46, -8, 1, 0),
+		UDim2.new(0.54, 8, 0, 0),
+		AnimeTheme.Colors.Achievements.Neon,
+		46
+	)
 
 	detailCategoryLabel = Instance.new("TextLabel")
 	detailCategoryLabel.Position = UDim2.fromOffset(18, 16)
@@ -410,7 +436,7 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailCategoryLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailCategoryLabel.TextColor3 = AnimeTheme.Colors.TextCyan
 	detailCategoryLabel.Text = "Permanent Milestone"
-	detailCategoryLabel.ZIndex = 48
+	detailCategoryLabel.ZIndex = 49
 	detailCategoryLabel.Parent = rightPanel
 
 	detailTitleLabel = Instance.new("TextLabel")
@@ -422,7 +448,7 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailTitleLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
 	detailTitleLabel.Text = "Online Time"
-	detailTitleLabel.ZIndex = 48
+	detailTitleLabel.ZIndex = 49
 	detailTitleLabel.Parent = rightPanel
 	AnimeTheme.ApplyTextStroke(detailTitleLabel, 1.8)
 
@@ -437,18 +463,16 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailDescLabel.TextYAlignment = Enum.TextYAlignment.Top
 	detailDescLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
 	detailDescLabel.Text = ""
-	detailDescLabel.ZIndex = 48
+	detailDescLabel.ZIndex = 49
 	detailDescLabel.Parent = rightPanel
 
-	-- Progress Box (10-Segment Bar)
-	local progBox = Instance.new("Frame")
-	progBox.Position = UDim2.fromOffset(18, 114)
-	progBox.Size = UDim2.new(1, -36, 0, 76)
-	progBox.BackgroundColor3 = AnimeTheme.Colors.CardBg
-	progBox.ZIndex = 47
-	progBox.Parent = rightPanel
-	AnimeTheme.AddCorner(progBox, UDim.new(0, 10))
-	AnimeTheme.AddStroke(progBox, 1.4, AnimeTheme.Colors.Divider, 0)
+	local progBox = AnimeTheme.CreateInnerCard(
+		rightPanel,
+		UDim2.new(1, -36, 0, 76),
+		UDim2.fromOffset(18, 114),
+		AnimeTheme.Colors.Divider,
+		48
+	)
 
 	detailPctLabel = Instance.new("TextLabel")
 	detailPctLabel.Position = UDim2.fromOffset(12, 8)
@@ -459,7 +483,7 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailPctLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailPctLabel.TextColor3 = AnimeTheme.Colors.TextGold
 	detailPctLabel.Text = "Progress 0%"
-	detailPctLabel.ZIndex = 48
+	detailPctLabel.ZIndex = 50
 	detailPctLabel.Parent = progBox
 
 	detailCountLabel = Instance.new("TextLabel")
@@ -471,16 +495,15 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailCountLabel.TextXAlignment = Enum.TextXAlignment.Right
 	detailCountLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
 	detailCountLabel.Text = "0 / 1"
-	detailCountLabel.ZIndex = 48
+	detailCountLabel.ZIndex = 50
 	detailCountLabel.Parent = progBox
 
-	detailSegBar = AnimeTheme.CreateSegmentedProgressBar(
+	detailProgBar = AnimeTheme.CreateProgressBar(
 		progBox,
-		UDim2.fromOffset(12, 32),
+		UDim2.fromOffset(12, 31),
 		UDim2.new(1, -24, 0, 16),
-		10,
 		AnimeTheme.Colors.Achievements.Neon,
-		48
+		50
 	)
 
 	detailRemainLabel = Instance.new("TextLabel")
@@ -492,18 +515,17 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailRemainLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailRemainLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
 	detailRemainLabel.Text = ""
-	detailRemainLabel.ZIndex = 48
+	detailRemainLabel.ZIndex = 50
 	detailRemainLabel.Parent = progBox
 
-	-- Permanent Reward Showcase Box (76x76 double-neon icon + labels)
-	local rewBox = Instance.new("Frame")
-	rewBox.Position = UDim2.fromOffset(18, 206)
-	rewBox.Size = UDim2.new(1, -36, 0, 120)
-	rewBox.BackgroundColor3 = AnimeTheme.Colors.CardBg
-	rewBox.ZIndex = 47
-	rewBox.Parent = rightPanel
-	AnimeTheme.AddCorner(rewBox, UDim.new(0, 10))
-	AnimeTheme.AddStroke(rewBox, 1.5, AnimeTheme.Colors.Units.Neon, 0.35)
+	-- Permanent Reward Showcase Box
+	local rewBox = AnimeTheme.CreateInnerCard(
+		rightPanel,
+		UDim2.new(1, -36, 0, 120),
+		UDim2.fromOffset(18, 206),
+		AnimeTheme.Colors.Units.Neon,
+		48
+	)
 
 	local rwHeader = Instance.new("TextLabel")
 	rwHeader.Position = UDim2.fromOffset(12, 8)
@@ -514,26 +536,25 @@ function AchievementsModalUI.Init(_controllers: any)
 	rwHeader.TextXAlignment = Enum.TextXAlignment.Left
 	rwHeader.TextColor3 = AnimeTheme.Colors.TextGold
 	rwHeader.Text = "PERMANENT REWARD"
-	rwHeader.ZIndex = 48
+	rwHeader.ZIndex = 50
 	rwHeader.Parent = rewBox
 
-	local _, rwIconInner = AnimeTheme.CreateDoubleNeonFrame(
+	local rwSlot = AnimeTheme.CreateSlotCard(
 		rewBox,
 		UDim2.fromOffset(74, 74),
 		UDim2.fromOffset(14, 32),
 		AnimeTheme.Colors.Units.Neon,
-		AnimeTheme.Colors.Units.TintBg,
-		10,
-		48
+		49,
+		AnimeTheme.Colors.Units.TintBg
 	)
-	local rwHolder = Instance.new("Frame")
-	rwHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-	rwHolder.Position = UDim2.fromScale(0.5, 0.5)
-	rwHolder.Size = UDim2.fromScale(0.76, 0.76)
-	rwHolder.BackgroundTransparency = 1
-	rwHolder.ZIndex = 50
-	rwHolder.Parent = rwIconInner
-	AnimeIcons.DrawAchieveScroll(rwHolder)
+	detailRewardIcon = AnimeIcons.CreateImage(rwSlot.Inner, "Achieve_Online", {
+		Name = "RewardIconAI",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.84, 0.84),
+		DropShadow = true,
+		ZIndex = 51,
+	})
 
 	detailRewardText = Instance.new("TextLabel")
 	detailRewardText.Position = UDim2.fromOffset(102, 34)
@@ -546,11 +567,10 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailRewardText.TextYAlignment = Enum.TextYAlignment.Center
 	detailRewardText.TextColor3 = AnimeTheme.Colors.TextPrimary
 	detailRewardText.Text = "+0.05x Luck"
-	detailRewardText.ZIndex = 48
+	detailRewardText.ZIndex = 50
 	detailRewardText.Parent = rewBox
 	AnimeTheme.ApplyTextStroke(detailRewardText, 1.6)
 
-	-- Bottom Full-Width Claim Button (Height 46)
 	detailClaimBtn = AnimeTheme.CreateJuicyButtonHandle({
 		Parent = rightPanel,
 		Position = UDim2.new(0, 18, 1, -60),

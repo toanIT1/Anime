@@ -10,11 +10,9 @@ local Workspace = game:GetService("Workspace")
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
 local AnimeIcons = require(script.Parent.AnimeIcons)
-local UITheme = require(script.Parent.UITheme)
 local UIComponents = require(script.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
@@ -31,17 +29,6 @@ type SummonAnnouncePayload = {
 	UnitName: string,
 	Rarity: string,
 	Potential: string,
-}
-
-type MiniSquadSlotHandle = {
-	Button: TextButton,
-	PortraitClip: Frame,
-	HPFill: Frame,
-	ChargeFill: Frame,
-	KOOverlay: Frame,
-	LvLabel: TextLabel,
-	RenderedKey: string,
-	UnitGUID: string?,
 }
 
 local ACHIEVEMENT_BRANCH_FIELDS: { { Branch: Types.AchievementBranch, Field: string } } = {
@@ -76,7 +63,7 @@ local controllersRef: any = nil
 local initialized = false
 local started = false
 
--- Persistent Coin Pill (Layer 5, ZIndex 100)
+-- Persistent TopCoinPill (Layer 5, ZIndex 100 - Coins ONLY)
 local coinPillFrame: Frame? = nil
 local coinValueLabel: TextLabel? = nil
 local coinDisplayValue = 0
@@ -86,48 +73,28 @@ local coinTweenStartClock = 0
 local coinTweenDuration = 0.35
 local coinInitialized = false
 
--- Left Collapsible HUD
+-- Left Collapsible HUD (CollapseToggleBtn outside ButtonsSlideContainer)
 local leftHudAnchor: Frame? = nil
-local collapseToggleBtn: TextButton? = nil
-local collapseToggleStroke: UIStroke? = nil
+local collapseArrowImg: ImageLabel? = nil
+local collapsePlateImg: ImageLabel? = nil
 local buttonsSlideContainer: Frame? = nil
 local hudSlideTween: Tween? = nil
 local isLeftHudCollapsed = false
 local achievementDot: Frame? = nil
-local dailyDot: Frame? = nil
 
--- Bottom-Right Action Squares (Auto, Skill, Sprint)
+-- Bottom-Right 2 Square Action Buttons (Skill & Sprint ONLY)
 local bottomRightActions: Frame? = nil
-local autoClickBtn: TextButton? = nil
-local autoClickStroke: UIStroke? = nil
-local autoClickEnabled = false
-local autoClickLastClock = 0
-
-local skillBtn: TextButton? = nil
-local skillOuterStroke: UIStroke? = nil
-local skillTagBadge: TextLabel? = nil
+local skillHandle: AnimeTheme.SquareHudHandle? = nil
 local skillCooldownOverlay: Frame? = nil
 local skillCooldownLabel: TextLabel? = nil
-local skillSelectorPopover: Frame? = nil
-local skillSelectorOpen = false
-
-local sprintBtn: TextButton? = nil
-local sprintOuterStroke: UIStroke? = nil
-local sprintLabel: TextLabel? = nil
-
--- Bottom-Center Active Squad Mini-Dock
-local squadMiniDock: Frame? = nil
-local squadPowerLabel: TextLabel? = nil
-local squadEmptyHintLabel: TextLabel? = nil
-local miniSquadSlots: { MiniSquadSlotHandle } = {}
-local latestCombatUnits: { [string]: Types.UnitCombatRuntimeState } = {}
+local sprintHandle: AnimeTheme.SquareHudHandle? = nil
 
 -- Dungeon Top Bar
 local dungeonBar: Frame? = nil
+local dungeonFrameImg: ImageLabel? = nil
 local dungeonModeLabel: TextLabel? = nil
 local dungeonTimerLabel: TextLabel? = nil
 local dungeonDetailLabel: TextLabel? = nil
-local dungeonStroke: UIStroke? = nil
 local dungeonLeaveBusy = false
 local dungeonModeActive = false
 local dungeonTimeLeft = 0
@@ -138,7 +105,6 @@ local announceQueue: { SummonAnnouncePayload } = {}
 local announceRunning = false
 
 -- Combat & Profile State
-local currentProfile: Types.PlayerProfileData? = nil
 local equippedSkillId: Types.CommanderSkillId = "HealShield"
 local cooldownReadyAt = 0
 local cooldownDuration = 35
@@ -190,26 +156,8 @@ local function hasClaimableAchievement(profile: Types.PlayerProfileData): boolea
 	return false
 end
 
-local function hasClaimableDaily(profile: Types.PlayerProfileData): boolean
-	local daily = profile.DailyTracking
-	if not daily then
-		return false
-	end
-	if daily.ClaimedDailyLoginToday == false then
-		return true
-	end
-	local onlineSecs = daily.OnlineSecondsToday or 0
-	local claimedOnline = daily.ClaimedOnlineRewardsToday or {}
-	for i, milestone in ipairs(GameConfig.Retention.OnlineMilestones) do
-		if onlineSecs >= milestone.Seconds and claimedOnline[i] ~= true then
-			return true
-		end
-	end
-	return false
-end
-
 -- ============================================================================
--- 1. TOP COIN PILL (ZINDEX 100 - COINS ONLY + NUMBER ROLL)
+-- 1. TOP COIN PILL (ZINDEX 100 - COINS ONLY + Frame_CoinPill 9-Slice + Coin AI)
 -- ============================================================================
 local function formatCoinPillText(amount: number): string
 	local rounded = math.max(0, math.floor(amount + 0.5))
@@ -243,48 +191,40 @@ local function buildTopCoinPill(parent: Instance)
 	pill.Name = "TopCoinPill"
 	pill.AnchorPoint = Vector2.new(0.5, 0)
 	pill.Position = UDim2.new(0.5, 0, 0, 10)
-	pill.Size = UDim2.fromOffset(172, 34)
-	pill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	pill.BackgroundTransparency = 0.03
+	pill.Size = UDim2.fromOffset(186, 40)
+	pill.BackgroundTransparency = 1
 	pill.ZIndex = 100
 	pill.Parent = parent
 
-	AnimeTheme.AddCorner(pill, UDim.new(1, 0))
-	AnimeTheme.AddStroke(pill, 2.2, AnimeTheme.Colors.Units.Neon, 0)
+	AnimeIcons.CreateImage(pill, "Frame_CoinPill", {
+		Name = "CoinPillFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		UseSlice = true,
+		ZIndex = 100,
+		ShowPlaceholderTag = false,
+	})
 
-	local glow = Instance.new("Frame")
-	glow.Name = "GlowHalo"
-	glow.AnchorPoint = Vector2.new(0.5, 0.5)
-	glow.Position = UDim2.fromScale(0.5, 0.5)
-	glow.Size = UDim2.new(1, 6, 1, 6)
-	glow.BackgroundTransparency = 1
-	glow.ZIndex = 99
-	glow.Parent = pill
-	AnimeTheme.AddCorner(glow, UDim.new(1, 0))
-	AnimeTheme.AddStroke(glow, 3.0, AnimeTheme.Colors.Units.Neon, 0.78)
-
-	local iconHolder = Instance.new("Frame")
-	iconHolder.Name = "CoinIconHolder"
-	iconHolder.AnchorPoint = Vector2.new(0, 0.5)
-	iconHolder.Position = UDim2.new(0, 7, 0.5, 0)
-	iconHolder.Size = UDim2.fromOffset(24, 24)
-	iconHolder.BackgroundTransparency = 1
-	iconHolder.ZIndex = 101
-	iconHolder.Parent = pill
-	AnimeIcons.DrawGoldCoin(iconHolder)
+	AnimeIcons.CreateImage(pill, "Coin", {
+		Name = "CoinIconAI",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(26, 26),
+		DropShadow = true,
+		ZIndex = 102,
+	})
 
 	local valLbl = Instance.new("TextLabel")
 	valLbl.Name = "CoinValueLabel"
-	valLbl.Position = UDim2.fromOffset(36, 0)
-	valLbl.Size = UDim2.new(1, -46, 1, 0)
+	valLbl.Position = UDim2.fromOffset(42, 0)
+	valLbl.Size = UDim2.new(1, -56, 1, 0)
 	valLbl.BackgroundTransparency = 1
 	valLbl.Font = Enum.Font.FredokaOne
-	valLbl.TextSize = 16
+	valLbl.TextSize = 17
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 	valLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	valLbl.Text = "0"
 	valLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	valLbl.ZIndex = 102
+	valLbl.ZIndex = 103
 	valLbl.Parent = pill
 	AnimeTheme.ApplyTextStroke(valLbl, 1.8)
 
@@ -293,7 +233,7 @@ local function buildTopCoinPill(parent: Instance)
 end
 
 -- ============================================================================
--- 2. LEFT HUD ANCHOR (COLLAPSIBLE WITHOUT EVER MUTATING CHILD VISIBLE/SIZE)
+-- 2. LEFT HUD ANCHOR (ANTI-DISAPPEAR: Frame_CollapseBtn + 5 AI BUTTONS ONLY)
 -- ============================================================================
 local function SetLeftHudCollapsed(collapsed: boolean)
 	isLeftHudCollapsed = collapsed
@@ -313,110 +253,56 @@ local function SetLeftHudCollapsed(collapsed: boolean)
 		tw:Play()
 	end
 
-	if collapseToggleBtn then
-		collapseToggleBtn.Text = if collapsed then ">" else "<"
+	if collapseArrowImg then
+		AnimeIcons.SetImageKey(collapseArrowImg, if collapsed then "Icon_ArrowRight" else "Icon_ArrowLeft", false)
 	end
-	if collapseToggleStroke then
-		collapseToggleStroke.Color = if collapsed
+	if collapsePlateImg then
+		collapsePlateImg.ImageColor3 = if collapsed
 			then AnimeTheme.Colors.Settings.Neon
 			else AnimeTheme.Colors.Achievements.Neon
 	end
 end
 
-local function createNotificationDot(parent: Instance, name: string, zIndex: number): Frame
+local function createNotificationBadge(parent: Instance, name: string, zIndex: number): Frame
 	local dot = Instance.new("Frame")
 	dot.Name = name
 	dot.AnchorPoint = Vector2.new(1, 0)
 	dot.Position = UDim2.new(1, 3, 0, -3)
-	dot.Size = UDim2.fromOffset(13, 13)
-	dot.BackgroundColor3 = Color3.fromHex("#EF4444")
+	dot.Size = UDim2.fromOffset(18, 18)
+	dot.BackgroundTransparency = 1
 	dot.Visible = false
 	dot.ZIndex = zIndex
 	dot.Parent = parent
-	AnimeTheme.AddCorner(dot, UDim.new(1, 0))
-	AnimeTheme.AddStroke(dot, 1.8, Color3.new(1, 1, 1), 0)
+
+	AnimeIcons.CreateImage(dot, "Frame_CollapseBtn", {
+		Name = "AlertPlateAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = Color3.fromHex("#EF4444"),
+		UseSlice = true,
+		ZIndex = zIndex,
+		ShowPlaceholderTag = false,
+	})
+
+	local bang = Instance.new("TextLabel")
+	bang.Size = UDim2.fromScale(1, 1)
+	bang.BackgroundTransparency = 1
+	bang.Font = Enum.Font.FredokaOne
+	bang.TextSize = 12
+	bang.TextColor3 = Color3.new(1, 1, 1)
+	bang.Text = "!"
+	bang.ZIndex = zIndex + 1
+	bang.Parent = dot
+	AnimeTheme.ApplyTextStroke(bang, 1.4)
+
 	return dot
-end
-
-local function createCompactUtilPill(
-	parent: Instance,
-	name: string,
-	pos: UDim2,
-	labelText: string,
-	hotkey: string,
-	neonColor: Color3,
-	tintBg: Color3,
-	iconBuilder: (Frame) -> (),
-	onClick: () -> ()
-): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Text = ""
-	btn.AutoButtonColor = false
-	btn.BackgroundTransparency = 1
-	btn.Position = pos
-	btn.Size = UDim2.fromOffset(64, 34)
-	btn.ZIndex = 15
-	btn.Parent = parent
-
-	local outer, inner = AnimeTheme.CreateDoubleNeonFrame(btn, UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), neonColor, tintBg, 9, 15)
-
-	local iconHolder = Instance.new("Frame")
-	iconHolder.Name = "IconHolder"
-	iconHolder.AnchorPoint = Vector2.new(0, 0.5)
-	iconHolder.Position = UDim2.new(0, 5, 0.5, 0)
-	iconHolder.Size = UDim2.fromOffset(18, 18)
-	iconHolder.BackgroundTransparency = 1
-	iconHolder.ZIndex = 18
-	iconHolder.Parent = inner
-	iconBuilder(iconHolder)
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Position = UDim2.fromOffset(25, 0)
-	lbl.Size = UDim2.new(1, -27, 1, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.FredokaOne
-	lbl.TextSize = 11
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-	lbl.Text = labelText
-	lbl.ZIndex = 19
-	lbl.Parent = inner
-	AnimeTheme.ApplyTextStroke(lbl, 1.5)
-
-	local hk = Instance.new("TextLabel")
-	hk.Name = "HotkeyBadge"
-	hk.Position = UDim2.fromOffset(-4, -4)
-	hk.Size = UDim2.fromOffset(15, 15)
-	hk.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	hk.Font = Enum.Font.GothamBold
-	hk.TextSize = 9
-	hk.TextColor3 = AnimeTheme.Colors.TextPrimary
-	hk.Text = hotkey
-	hk.ZIndex = 22
-	hk.Parent = btn
-	AnimeTheme.AddCorner(hk, UDim.new(1, 0))
-	AnimeTheme.AddStroke(hk, 1.2, AnimeTheme.Colors.MutedBorder, 0)
-
-	btn.MouseButton1Click:Connect(function()
-		outer.Position = UDim2.fromOffset(0, 1)
-		task.delay(0.08, function()
-			if outer and outer.Parent then
-				outer.Position = UDim2.fromOffset(0, 0)
-			end
-		end)
-		onClick()
-	end)
-
-	return btn
 end
 
 local function buildLeftHud(parent: Instance)
 	local anchor = Instance.new("Frame")
 	anchor.Name = "LeftHudAnchor"
 	anchor.AnchorPoint = Vector2.new(0, 0.5)
-	anchor.Position = UDim2.new(0, 14, 0.46, 0)
-	anchor.Size = UDim2.fromOffset(145, 280)
+	anchor.Position = UDim2.new(0, 14, 0.48, 0)
+	anchor.Size = UDim2.fromOffset(145, 224)
 	anchor.BackgroundTransparency = 1
 	anchor.ClipsDescendants = false
 	anchor.ZIndex = 15
@@ -427,20 +313,29 @@ local function buildLeftHud(parent: Instance)
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "CollapseToggleBtn"
 	toggleBtn.Position = UDim2.fromOffset(0, 0)
-	toggleBtn.Size = UDim2.fromOffset(28, 26)
-	toggleBtn.BackgroundColor3 = AnimeTheme.Colors.PanelBg
+	toggleBtn.Size = UDim2.fromOffset(28, 28)
+	toggleBtn.BackgroundTransparency = 1
 	toggleBtn.AutoButtonColor = false
-	toggleBtn.Font = Enum.Font.FredokaOne
-	toggleBtn.TextSize = 15
-	toggleBtn.TextColor3 = AnimeTheme.Colors.TextPrimary
-	toggleBtn.Text = "<"
+	toggleBtn.Text = ""
 	toggleBtn.ZIndex = 25
 	toggleBtn.Parent = anchor
-	AnimeTheme.AddCorner(toggleBtn, UDim.new(0, 7))
-	local tStroke = AnimeTheme.AddStroke(toggleBtn, 1.8, AnimeTheme.Colors.Achievements.Neon, 0)
-	AnimeTheme.ApplyTextStroke(toggleBtn, 1.6)
-	collapseToggleBtn = toggleBtn
-	collapseToggleStroke = tStroke
+
+	collapsePlateImg = AnimeIcons.CreateImage(toggleBtn, "Frame_CollapseBtn", {
+		Name = "CollapsePlateAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = AnimeTheme.Colors.Achievements.Neon,
+		UseSlice = true,
+		ZIndex = 25,
+		ShowPlaceholderTag = false,
+	})
+
+	collapseArrowImg = AnimeIcons.CreateImage(toggleBtn, "Icon_ArrowLeft", {
+		Name = "CollapseArrowAI",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(16, 16),
+		ZIndex = 26,
+	})
 
 	toggleBtn.MouseButton1Click:Connect(function()
 		playSFX("Button")
@@ -451,127 +346,93 @@ local function buildLeftHud(parent: Instance)
 	local slide = Instance.new("Frame")
 	slide.Name = "ButtonsSlideContainer"
 	slide.Position = UDim2.fromOffset(0, 32)
-	slide.Size = UDim2.fromOffset(138, 246)
+	slide.Size = UDim2.fromOffset(138, 190)
 	slide.BackgroundTransparency = 1
 	slide.ClipsDescendants = false
 	slide.ZIndex = 15
 	slide.Parent = anchor
 	buttonsSlideContainer = slide
 
-	-- Row 0: Pink Neon Store Banner (136x42)
-	AnimeTheme.CreateStoreBannerButton({
+	-- Exact 5 Buttons from Section 3.4: Store (0,0), Units (0,50), Index (72,50), Achieve (0,122), Settings (72,122)
+	AnimeTheme.CreateHudStoreBanner({
 		Parent = slide,
 		Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.fromOffset(136, 42),
 		Hotkey = "F",
-		IconBuilder = AnimeIcons.DrawStoreBasket,
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Store")
 		end,
 	})
 
-	-- Row 1-2: 2x2 Square Neon Grid (Units, Index, Achieve, Settings)
-	AnimeTheme.CreateSquareNeonHudButton({
+	AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
 		Name = "HudBtn_Units",
 		Position = UDim2.fromOffset(0, 50),
 		SizePx = 64,
 		LabelText = "Units",
 		Hotkey = "U",
+		ArtKey = "Units",
 		NeonColor = AnimeTheme.Colors.Units.Neon,
 		TintBg = AnimeTheme.Colors.Units.TintBg,
-		IconBuilder = AnimeIcons.DrawUnitsStar,
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Units")
 		end,
 	})
 
-	AnimeTheme.CreateSquareNeonHudButton({
+	AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
 		Name = "HudBtn_Index",
 		Position = UDim2.fromOffset(72, 50),
 		SizePx = 64,
 		LabelText = "Index",
 		Hotkey = "I",
-		NeonColor = AnimeTheme.Colors.Equipment.Neon,
-		TintBg = AnimeTheme.Colors.Equipment.TintBg,
-		IconBuilder = AnimeIcons.DrawIndexBook,
+		ArtKey = "Index",
+		NeonColor = AnimeTheme.Colors.Index.Neon,
+		TintBg = AnimeTheme.Colors.Index.TintBg,
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Index")
 		end,
 	})
 
-	local achieveBtn = AnimeTheme.CreateSquareNeonHudButton({
+	local achieveHandle = AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
 		Name = "HudBtn_Achieve",
 		Position = UDim2.fromOffset(0, 122),
 		SizePx = 64,
 		LabelText = "Achieve",
 		Hotkey = "J",
+		ArtKey = "Achievements",
 		NeonColor = AnimeTheme.Colors.Achievements.Neon,
 		TintBg = AnimeTheme.Colors.Achievements.TintBg,
-		IconBuilder = AnimeIcons.DrawAchieveScroll,
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Achievements")
 		end,
 	})
-	achievementDot = createNotificationDot(achieveBtn, "AchieveRedDot", 24)
+	achievementDot = createNotificationBadge(achieveHandle.Button, "AchieveRedDot", 24)
 
-	AnimeTheme.CreateSquareNeonHudButton({
+	AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
 		Name = "HudBtn_Settings",
 		Position = UDim2.fromOffset(72, 122),
 		SizePx = 64,
 		LabelText = "Settings",
 		Hotkey = nil,
+		ArtKey = "Settings",
 		NeonColor = AnimeTheme.Colors.Settings.Neon,
 		TintBg = AnimeTheme.Colors.Settings.TintBg,
-		IconBuilder = AnimeIcons.DrawGear,
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Settings")
 		end,
 	})
-
-	-- Row 3: Simulator Quick-Access Pills (Worlds Teleport & Daily/Online Gifts)
-	createCompactUtilPill(
-		slide,
-		"HudBtn_Worlds",
-		UDim2.fromOffset(0, 206),
-		"Worlds",
-		"T",
-		AnimeTheme.Colors.Teleport.Neon,
-		AnimeTheme.Colors.Teleport.TintBg,
-		AnimeIcons.DrawTeleportPortal,
-		function()
-			playSFX("Button")
-			UIComponents.ToggleModal("Teleport")
-		end
-	)
-
-	local giftsBtn = createCompactUtilPill(
-		slide,
-		"HudBtn_Gifts",
-		UDim2.fromOffset(72, 206),
-		"Gifts",
-		"G",
-		AnimeTheme.Colors.Daily.Neon,
-		AnimeTheme.Colors.Daily.TintBg,
-		AnimeIcons.DrawGiftBox,
-		function()
-			playSFX("Button")
-			UIComponents.ToggleModal("Daily")
-		end
-	)
-	dailyDot = createNotificationDot(giftsBtn, "GiftsRedDot", 24)
 end
 
 -- ============================================================================
--- 3. COMBAT ACTIONS: AUTO-CLICK, COMMANDER SKILL + SWITCHER, SPRINT
+-- 3. COMBAT ACTIONS: CLICK ATTACK + BOTTOM-RIGHT 2 SQUARE BUTTONS (SKILL, SPRINT)
 -- ============================================================================
 local function tryFireClickAttack(targetEnemyUID: string?)
 	local now = os.clock()
@@ -628,31 +489,6 @@ local function raycastEnemyUIDAtScreenPos(screenPos: Vector2): string?
 	return nil
 end
 
-local function findNearestEnemyUID(): string?
-	local enemiesFolder = Workspace:FindFirstChild("ClientEnemyVisuals")
-	local char = localPlayer.Character
-	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-	if not enemiesFolder or not hrp or not hrp:IsA("BasePart") then
-		return nil
-	end
-
-	local bestUID: string? = nil
-	local bestDist = 80
-	for _, model in ipairs(enemiesFolder:GetChildren()) do
-		if model:IsA("Model") and string.sub(model.Name, 1, 6) == "Enemy_" then
-			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-			if root and root:IsA("BasePart") then
-				local d = (root.Position - hrp.Position).Magnitude
-				if d < bestDist then
-					bestDist = d
-					bestUID = string.sub(model.Name, 7)
-				end
-			end
-		end
-	end
-	return bestUID
-end
-
 local function triggerToggleSprint()
 	local now = os.clock()
 	if (now - lastSprintToggleClock) < SPRINT_DEBOUNCE_SECONDS then
@@ -663,51 +499,19 @@ local function triggerToggleSprint()
 	Remotes.GetEvent(Remotes.EventNames.ToggleSprint):FireServer()
 end
 
-local function updateAutoClickVisual()
-	if autoClickStroke then
-		autoClickStroke.Color = if autoClickEnabled
-			then AnimeTheme.Colors.Units.Neon
-			else AnimeTheme.Colors.Equipment.Neon
-	end
-	if autoClickBtn then
-		local lbl = autoClickBtn:FindFirstChild("Label")
-		if lbl and lbl:IsA("TextLabel") then
-			lbl.Text = if autoClickEnabled then "Auto: ON" else "Auto"
-			lbl.TextColor3 = if autoClickEnabled then AnimeTheme.Colors.TextGold else AnimeTheme.Colors.TextPrimary
-		end
-	end
-end
-
-local function toggleAutoClick()
-	autoClickEnabled = not autoClickEnabled
-	playSFX("Button")
-	updateAutoClickVisual()
-	UIComponents.ShowToast(
-		if autoClickEnabled then "Auto-Click enabled!" else "Auto-Click paused.",
-		if autoClickEnabled then "Success" else "Info"
-	)
-end
-
 local function updateSprintVisual()
 	local isSprinting = localPlayer:GetAttribute("IsSprinting") == true
-	if sprintOuterStroke then
-		sprintOuterStroke.Color = if isSprinting
-			then AnimeTheme.Colors.Units.Neon
-			else AnimeTheme.Colors.Settings.Neon
-	end
-	if sprintLabel then
-		sprintLabel.Text = if isSprinting then "Sprint *" else "Sprint"
-		sprintLabel.TextColor3 = if isSprinting then AnimeTheme.Colors.TextGold else AnimeTheme.Colors.TextPrimary
+	if sprintHandle then
+		sprintHandle.SetTint(if isSprinting then AnimeTheme.Colors.Units.Neon else AnimeTheme.Colors.Settings.Neon)
+		sprintHandle.Label.Text = if isSprinting then "Sprint *" else "Sprint"
+		sprintHandle.Label.TextColor3 = if isSprinting then AnimeTheme.Colors.TextGold else AnimeTheme.Colors.TextPrimary
 	end
 end
 
-local function updateSkillSelectorVisuals()
+local function updateSkillVisuals()
 	local vis = COMMANDER_SKILL_BY_ID[equippedSkillId] or COMMANDER_SKILL_LIST[1]
-	if skillOuterStroke then
-		skillOuterStroke.Color = vis.NeonColor
-	end
-	if skillTagBadge then
-		skillTagBadge.Text = vis.ShortTag
+	if skillHandle then
+		skillHandle.SetTint(vis.NeonColor)
 	end
 end
 
@@ -730,6 +534,34 @@ local function updateSkillCooldownVisual()
 	local total = math.max(1, cooldownDuration)
 	overlay.Size = UDim2.fromScale(1, math.clamp(remaining / total, 0, 1))
 	label.Text = if remaining < 3 then string.format("%.1f", remaining) else tostring(math.ceil(remaining))
+end
+
+local function cycleNextCommanderSkill()
+	local currentIdx = 1
+	for idx, entry in ipairs(COMMANDER_SKILL_LIST) do
+		if entry.Id == equippedSkillId then
+			currentIdx = idx
+			break
+		end
+	end
+	local nextVis = COMMANDER_SKILL_LIST[(currentIdx % #COMMANDER_SKILL_LIST) + 1]
+	playSFX("Button")
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return Remotes.GetFunction(Remotes.FunctionNames.SelectCommanderSkill):InvokeServer(nextVis.Id)
+		end)
+		if ok and type(res) == "table" and res.Success then
+			equippedSkillId = nextVis.Id
+			local cfg = (GameConfig.CommanderSkills :: { [string]: any })[nextVis.Id]
+			if cfg and type(cfg.CooldownSeconds) == "number" then
+				cooldownDuration = cfg.CooldownSeconds
+			end
+			updateSkillVisuals()
+			UIComponents.ShowToast("Selected Skill: " .. nextVis.Title, "Success")
+		elseif ok and type(res) == "table" and type(res.Message) == "string" then
+			UIComponents.ShowToast(res.Message, "Warning")
+		end
+	end)
 end
 
 local function triggerCastCommanderSkill()
@@ -774,67 +606,33 @@ local function triggerCastCommanderSkill()
 	end)
 end
 
-local function toggleSkillSelectorPopover(forceState: boolean?)
-	if forceState ~= nil then
-		skillSelectorOpen = forceState
-	else
-		skillSelectorOpen = not skillSelectorOpen
-	end
-	if skillSelectorPopover then
-		skillSelectorPopover.Visible = skillSelectorOpen
-	end
-end
-
 local function buildBottomRightActions(parent: Instance)
 	local container = Instance.new("Frame")
 	container.Name = "BottomRightActions"
 	container.AnchorPoint = Vector2.new(1, 1)
 	container.Position = UDim2.new(1, -16, 1, -16)
-	container.Size = UDim2.fromOffset(192, 62)
+	container.Size = UDim2.fromOffset(124, 58)
 	container.BackgroundTransparency = 1
 	container.ClipsDescendants = false
 	container.ZIndex = 15
 	container.Parent = parent
 	bottomRightActions = container
 
-	-- 1. Auto-Click Quick Action [R]
-	local aBtn = AnimeTheme.CreateSquareNeonHudButton({
-		Parent = container,
-		Name = "AutoClickButton",
-		Position = UDim2.fromOffset(0, 0),
-		SizePx = 56,
-		LabelText = "Auto",
-		Hotkey = "R",
-		NeonColor = AnimeTheme.Colors.Equipment.Neon,
-		TintBg = AnimeTheme.Colors.Equipment.TintBg,
-		IconBuilder = AnimeIcons.DrawAutoClick,
-		OnClick = toggleAutoClick,
-	})
-	autoClickBtn = aBtn
-	local aOuter = aBtn:FindFirstChildOfClass("Frame")
-	if aOuter then
-		autoClickStroke = aOuter:FindFirstChildOfClass("UIStroke")
-	end
-
-	-- 2. Commander Skill [E] + Cooldown Overlay + Skill Switcher
-	local skBtn = AnimeTheme.CreateSquareNeonHudButton({
+	-- 1. Skill [56x56]
+	local skH = AnimeTheme.CreateHudSquareButton({
 		Parent = container,
 		Name = "SkillButton",
-		Position = UDim2.fromOffset(66, 0),
+		Position = UDim2.fromOffset(0, 0),
 		SizePx = 56,
 		LabelText = "Skill",
 		Hotkey = "E",
+		ArtKey = "Skill",
 		NeonColor = AnimeTheme.Colors.Achievements.Neon,
 		TintBg = AnimeTheme.Colors.Achievements.TintBg,
-		IconBuilder = AnimeIcons.DrawSkillBurst,
 		OnClick = triggerCastCommanderSkill,
 	})
-	skillBtn = skBtn
-
-	local skOuter = skBtn:FindFirstChildOfClass("Frame")
-	if skOuter then
-		skillOuterStroke = skOuter:FindFirstChildOfClass("UIStroke")
-	end
+	skillHandle = skH
+	skH.Button.MouseButton2Click:Connect(cycleNextCommanderSkill)
 
 	local cdOverlay = Instance.new("Frame")
 	cdOverlay.Name = "CooldownOverlay"
@@ -845,8 +643,8 @@ local function buildBottomRightActions(parent: Instance)
 	cdOverlay.BackgroundTransparency = 0.25
 	cdOverlay.Visible = false
 	cdOverlay.ZIndex = 20
-	cdOverlay.Parent = skBtn
-	AnimeTheme.AddCorner(cdOverlay, UDim.new(0, 12))
+	cdOverlay.Parent = skH.Button
+	AnimeTheme.AddCorner(cdOverlay, UDim.new(0, 11))
 	skillCooldownOverlay = cdOverlay
 
 	local cdLbl = Instance.new("TextLabel")
@@ -859,368 +657,40 @@ local function buildBottomRightActions(parent: Instance)
 	cdLbl.Text = ""
 	cdLbl.Visible = false
 	cdLbl.ZIndex = 23
-	cdLbl.Parent = skBtn
+	cdLbl.Parent = skH.Button
 	AnimeTheme.ApplyTextStroke(cdLbl, 2.0)
 	skillCooldownLabel = cdLbl
 
-	-- Mini tag badge showing HEAL/RAGE/STUN; clicking switches skills
-	local switchPill = Instance.new("TextButton")
-	switchPill.Name = "SkillSwitchPill"
-	switchPill.AnchorPoint = Vector2.new(0.5, 0)
-	switchPill.Position = UDim2.new(0.5, 0, 0, -16)
-	switchPill.Size = UDim2.fromOffset(48, 16)
-	switchPill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	switchPill.AutoButtonColor = false
-	switchPill.Font = Enum.Font.GothamBold
-	switchPill.TextSize = 9
-	switchPill.TextColor3 = AnimeTheme.Colors.TextGold
-	switchPill.Text = "HEAL"
-	switchPill.ZIndex = 24
-	switchPill.Parent = skBtn
-	AnimeTheme.AddCorner(switchPill, UDim.new(1, 0))
-	AnimeTheme.AddStroke(switchPill, 1.4, AnimeTheme.Colors.Achievements.Neon, 0)
-	skillTagBadge = switchPill
-	switchPill.MouseButton1Click:Connect(function()
-		playSFX("Button")
-		toggleSkillSelectorPopover(nil)
-	end)
-
-	-- Popover menu above Skill button
-	local pop = Instance.new("Frame")
-	pop.Name = "SkillSelectorPopover"
-	pop.AnchorPoint = Vector2.new(0.5, 1)
-	pop.Position = UDim2.new(0.5, 0, 0, -22)
-	pop.Size = UDim2.fromOffset(156, 118)
-	pop.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	pop.Visible = false
-	pop.ZIndex = 28
-	pop.Parent = skBtn
-	AnimeTheme.AddCorner(pop, UDim.new(0, 10))
-	AnimeTheme.AddStroke(pop, 2.0, AnimeTheme.Colors.Achievements.Neon, 0)
-	skillSelectorPopover = pop
-
-	local popLayout = Instance.new("UIListLayout")
-	popLayout.FillDirection = Enum.FillDirection.Vertical
-	popLayout.Padding = UDim.new(0, 5)
-	popLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	popLayout.Parent = pop
-
-	local popPad = Instance.new("UIPadding")
-	popPad.PaddingTop = UDim.new(0, 7)
-	popPad.PaddingLeft = UDim.new(0, 7)
-	popPad.PaddingRight = UDim.new(0, 7)
-	popPad.Parent = pop
-
-	for idx, skVis in ipairs(COMMANDER_SKILL_LIST) do
-		AnimeTheme.CreateJuicyButton({
-			Parent = pop,
-			Name = "Select_" .. skVis.Id,
-			Size = UDim2.new(1, 0, 0, 30),
-			Text = skVis.Title,
-			TextSize = 12,
-			LightColor = skVis.NeonColor,
-			DarkColor = AnimeTheme.Colors.PanelBg,
-			LayoutOrder = idx,
-			ZIndex = 29,
-			OnClick = function()
-				toggleSkillSelectorPopover(false)
-				playSFX("Button")
-				task.spawn(function()
-					local ok, res = pcall(function()
-						return Remotes.GetFunction(Remotes.FunctionNames.SelectCommanderSkill):InvokeServer(skVis.Id)
-					end)
-					if ok and type(res) == "table" and res.Success then
-						equippedSkillId = skVis.Id
-						local cfg = (GameConfig.CommanderSkills :: { [string]: any })[skVis.Id]
-						if cfg and type(cfg.CooldownSeconds) == "number" then
-							cooldownDuration = cfg.CooldownSeconds
-						end
-						updateSkillSelectorVisuals()
-						UIComponents.ShowToast("Selected Skill: " .. skVis.Title, "Success")
-					elseif ok and type(res) == "table" and type(res.Message) == "string" then
-						UIComponents.ShowToast(res.Message, "Warning")
-					end
-				end)
-			end,
-		})
-	end
-
-	-- 3. Sprint [Q]
-	local spBtn = AnimeTheme.CreateSquareNeonHudButton({
+	-- 2. Sprint [56x56]
+	sprintHandle = AnimeTheme.CreateHudSquareButton({
 		Parent = container,
 		Name = "SprintButton",
-		Position = UDim2.fromOffset(132, 0),
+		Position = UDim2.fromOffset(66, 0),
 		SizePx = 56,
 		LabelText = "Sprint",
 		Hotkey = "Q",
+		ArtKey = "Sprint",
 		NeonColor = AnimeTheme.Colors.Settings.Neon,
 		TintBg = AnimeTheme.Colors.Settings.TintBg,
-		IconBuilder = AnimeIcons.DrawSprintBolt,
 		OnClick = triggerToggleSprint,
 	})
-	sprintBtn = spBtn
-	local spOuter = spBtn:FindFirstChildOfClass("Frame")
-	if spOuter then
-		sprintOuterStroke = spOuter:FindFirstChildOfClass("UIStroke")
-	end
-	sprintLabel = spBtn:FindFirstChild("Label") :: TextLabel?
 end
 
 -- ============================================================================
--- 4. BOTTOM-CENTER ACTIVE SQUAD MINI-DOCK + TOTAL POWER SCORE
--- ============================================================================
-local function clearChildren(parent: Instance)
-	for _, c in ipairs(parent:GetChildren()) do
-		c:Destroy()
-	end
-end
-
-local function refreshSquadMiniDock(profile: Types.PlayerProfileData?)
-	if not squadMiniDock or not squadPowerLabel then
-		return
-	end
-	if not profile then
-		squadPowerLabel.Text = "PWR: 0"
-		if squadEmptyHintLabel then
-			squadEmptyHintLabel.Visible = true
-		end
-		for _, slot in ipairs(miniSquadSlots) do
-			slot.Button.Visible = false
-		end
-		return
-	end
-
-	local power = StatCalculator.CalculateSquadTotalPower(profile)
-	squadPowerLabel.Text = "PWR: " .. AnimeTheme.FormatCompact(power)
-
-	local squad = profile.ActiveSquad or {}
-	if squadEmptyHintLabel then
-		squadEmptyHintLabel.Visible = (#squad == 0)
-	end
-	for i, slot in ipairs(miniSquadSlots) do
-		local guid = squad[i]
-		local unit = if guid and profile.Units then profile.Units[guid] else nil
-		if unit then
-			slot.Button.Visible = true
-			slot.UnitGUID = guid
-			slot.LvLabel.Text = "Lv." .. tostring(unit.Level)
-
-			local renderKey = unit.UnitId .. "|" .. tostring(unit.Potential)
-			if slot.RenderedKey ~= renderKey then
-				slot.RenderedKey = renderKey
-				clearChildren(slot.PortraitClip)
-				PortraitAndIconRenderer.AttachUnitBustPortrait(slot.PortraitClip, unit.UnitId, false)
-			end
-
-			local rt = latestCombatUnits[guid]
-			if rt then
-				local hpFrac = if rt.MaxHP > 0 then math.clamp(rt.CurrentHP / rt.MaxHP, 0, 1) else 1
-				slot.HPFill.Size = UDim2.fromScale(hpFrac, 1)
-				local def = GameConfig.Units[unit.UnitId]
-				local reqClicks = if def and def.SkillClicksRequired > 0 then def.SkillClicksRequired else 15
-				local chargeFrac = math.clamp((rt.ClickCharge or 0) / reqClicks, 0, 1)
-				slot.ChargeFill.Size = UDim2.fromScale(chargeFrac, 1)
-				slot.KOOverlay.Visible = rt.IsKnockedOut == true
-			else
-				slot.HPFill.Size = UDim2.fromScale(1, 1)
-				slot.ChargeFill.Size = UDim2.fromScale(0, 1)
-				slot.KOOverlay.Visible = false
-			end
-		else
-			slot.Button.Visible = false
-			slot.UnitGUID = nil
-		end
-	end
-end
-
-local function buildSquadMiniDock(parent: Instance)
-	local dock = Instance.new("Frame")
-	dock.Name = "SquadMiniDock"
-	dock.AnchorPoint = Vector2.new(0.5, 1)
-	dock.Position = UDim2.new(0.5, 0, 1, -12)
-	dock.Size = UDim2.fromOffset(270, 56)
-	dock.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	dock.BackgroundTransparency = 0.08
-	dock.ZIndex = 14
-	dock.Parent = parent
-	AnimeTheme.AddCorner(dock, UDim.new(0, 12))
-	AnimeTheme.AddStroke(dock, 1.8, AnimeTheme.Colors.Divider, 0)
-	squadMiniDock = dock
-
-	-- Top Power Pill overlapping top border
-	local pwrPill = Instance.new("Frame")
-	pwrPill.Name = "PowerBadge"
-	pwrPill.AnchorPoint = Vector2.new(0.5, 0.5)
-	pwrPill.Position = UDim2.new(0.5, 0, 0, -2)
-	pwrPill.Size = UDim2.fromOffset(118, 18)
-	pwrPill.BackgroundColor3 = AnimeTheme.Colors.Units.TintBg
-	pwrPill.ZIndex = 18
-	pwrPill.Parent = dock
-	AnimeTheme.AddCorner(pwrPill, UDim.new(1, 0))
-	AnimeTheme.AddStroke(pwrPill, 1.5, AnimeTheme.Colors.Units.Neon, 0)
-
-	local pwrLbl = Instance.new("TextLabel")
-	pwrLbl.Size = UDim2.fromScale(1, 1)
-	pwrLbl.BackgroundTransparency = 1
-	pwrLbl.Font = Enum.Font.FredokaOne
-	pwrLbl.TextSize = 11
-	pwrLbl.TextColor3 = AnimeTheme.Colors.TextGold
-	pwrLbl.Text = "PWR: 0"
-	pwrLbl.ZIndex = 19
-	pwrLbl.Parent = pwrPill
-	AnimeTheme.ApplyTextStroke(pwrLbl, 1.5)
-	squadPowerLabel = pwrLbl
-
-	local row = Instance.new("Frame")
-	row.Name = "SlotsRow"
-	row.Position = UDim2.fromOffset(8, 10)
-	row.Size = UDim2.new(1, -16, 1, -14)
-	row.BackgroundTransparency = 1
-	row.ZIndex = 15
-	row.Parent = dock
-
-	local emptyHint = Instance.new("TextLabel")
-	emptyHint.Name = "EmptySquadHint"
-	emptyHint.Position = UDim2.fromOffset(8, 14)
-	emptyHint.Size = UDim2.new(1, -16, 1, -18)
-	emptyHint.BackgroundTransparency = 1
-	emptyHint.Font = Enum.Font.GothamBold
-	emptyHint.TextSize = 12
-	emptyHint.TextColor3 = AnimeTheme.Colors.TextSecondary
-	emptyHint.Text = "Equip Units [U]"
-	emptyHint.Visible = true
-	emptyHint.ZIndex = 16
-	emptyHint.Parent = dock
-	squadEmptyHintLabel = emptyHint
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	layout.Padding = UDim.new(0, 8)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = row
-
-	for i = 1, 4 do
-		local slotBtn = Instance.new("TextButton")
-		slotBtn.Name = "MiniSlot_" .. tostring(i)
-		slotBtn.LayoutOrder = i
-		slotBtn.Text = ""
-		slotBtn.AutoButtonColor = false
-		slotBtn.Size = UDim2.fromOffset(44, 42)
-		slotBtn.BackgroundColor3 = AnimeTheme.Colors.CardBg
-		slotBtn.Visible = false
-		slotBtn.ZIndex = 16
-		slotBtn.Parent = row
-		AnimeTheme.AddCorner(slotBtn, UDim.new(0, 8))
-		AnimeTheme.AddStroke(slotBtn, 1.5, AnimeTheme.Colors.Units.Neon, 0.25)
-
-		local clip = Instance.new("Frame")
-		clip.Name = "PortraitClip"
-		clip.Position = UDim2.fromOffset(2, 2)
-		clip.Size = UDim2.new(1, -4, 1, -11)
-		clip.ClipsDescendants = true
-		clip.BackgroundTransparency = 1
-		clip.ZIndex = 17
-		clip.Parent = slotBtn
-
-		local lvLbl = Instance.new("TextLabel")
-		lvLbl.Position = UDim2.fromOffset(2, 1)
-		lvLbl.Size = UDim2.fromOffset(30, 12)
-		lvLbl.BackgroundTransparency = 1
-		lvLbl.Font = Enum.Font.GothamBold
-		lvLbl.TextSize = 8
-		lvLbl.TextXAlignment = Enum.TextXAlignment.Left
-		lvLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-		lvLbl.Text = "Lv.1"
-		lvLbl.ZIndex = 20
-		lvLbl.Parent = slotBtn
-		AnimeTheme.ApplyTextStroke(lvLbl, 1.2)
-
-		local hpTrack = Instance.new("Frame")
-		hpTrack.Position = UDim2.new(0, 3, 1, -8)
-		hpTrack.Size = UDim2.new(1, -6, 0, 3)
-		hpTrack.BackgroundColor3 = Color3.fromHex("#090C14")
-		hpTrack.BorderSizePixel = 0
-		hpTrack.ZIndex = 19
-		hpTrack.Parent = slotBtn
-		local hpFill = Instance.new("Frame")
-		hpFill.Size = UDim2.fromScale(1, 1)
-		hpFill.BackgroundColor3 = AnimeTheme.Colors.StatHP
-		hpFill.BorderSizePixel = 0
-		hpFill.ZIndex = 20
-		hpFill.Parent = hpTrack
-
-		local chTrack = Instance.new("Frame")
-		chTrack.Position = UDim2.new(0, 3, 1, -4)
-		chTrack.Size = UDim2.new(1, -6, 0, 2)
-		chTrack.BackgroundColor3 = Color3.fromHex("#090C14")
-		chTrack.BorderSizePixel = 0
-		chTrack.ZIndex = 19
-		chTrack.Parent = slotBtn
-		local chFill = Instance.new("Frame")
-		chFill.Size = UDim2.fromScale(0, 1)
-		chFill.BackgroundColor3 = AnimeTheme.Colors.StatSPD
-		chFill.BorderSizePixel = 0
-		chFill.ZIndex = 20
-		chFill.Parent = chTrack
-
-		local ko = Instance.new("Frame")
-		ko.Size = UDim2.fromScale(1, 1)
-		ko.BackgroundColor3 = Color3.fromHex("#450A0A")
-		ko.BackgroundTransparency = 0.35
-		ko.Visible = false
-		ko.ZIndex = 21
-		ko.Parent = slotBtn
-		AnimeTheme.AddCorner(ko, UDim.new(0, 8))
-		local koTxt = Instance.new("TextLabel")
-		koTxt.Size = UDim2.fromScale(1, 1)
-		koTxt.BackgroundTransparency = 1
-		koTxt.Font = Enum.Font.FredokaOne
-		koTxt.TextSize = 11
-		koTxt.TextColor3 = AnimeTheme.Colors.TextRed
-		koTxt.Text = "KO"
-		koTxt.ZIndex = 22
-		koTxt.Parent = ko
-
-		local handle: MiniSquadSlotHandle = {
-			Button = slotBtn,
-			PortraitClip = clip,
-			HPFill = hpFill,
-			ChargeFill = chFill,
-			KOOverlay = ko,
-			LvLabel = lvLbl,
-			RenderedKey = "",
-			UnitGUID = nil,
-		}
-		table.insert(miniSquadSlots, handle)
-
-		slotBtn.MouseButton1Click:Connect(function()
-			if handle.UnitGUID then
-				UIComponents.SetSelectedUnitGUID(handle.UnitGUID)
-			end
-			playSFX("Button")
-			UIComponents.OpenModal("Units")
-		end)
-	end
-end
-
--- ============================================================================
--- 5. ACTIVE DUNGEON TOP BAR & GLOBAL SUMMON ANNOUNCE BANNER
+-- 4. ACTIVE DUNGEON BAR & GLOBAL SUMMON ANNOUNCEMENT (9-SLICE AI CHROME)
 -- ============================================================================
 local function buildDungeonBar(parent: Instance)
-	local bar = Instance.new("Frame")
+	local bar = AnimeTheme.CreateInnerCard(
+		parent,
+		UDim2.fromOffset(470, 50),
+		UDim2.new(0.5, 0, 0, 56),
+		AnimeTheme.Colors.Equipment.Neon,
+		20,
+		Vector2.new(0.5, 0)
+	)
 	bar.Name = "ActiveDungeonBar"
-	bar.AnchorPoint = Vector2.new(0.5, 0)
-	bar.Position = UDim2.new(0.5, 0, 0, 52)
-	bar.Size = UDim2.fromOffset(470, 50)
-	bar.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	bar.BackgroundTransparency = 0.05
 	bar.Visible = false
-	bar.ZIndex = 20
-	bar.Parent = parent
-	AnimeTheme.AddCorner(bar, UDim.new(0, 12))
-	local stroke = AnimeTheme.AddStroke(bar, 2.0, AnimeTheme.Colors.Equipment.Neon, 0)
+	dungeonFrameImg = bar:FindFirstChild("ChromeFrame") :: ImageLabel?
 
 	local modeLbl = Instance.new("TextLabel")
 	modeLbl.Position = UDim2.fromOffset(14, 5)
@@ -1232,7 +702,7 @@ local function buildDungeonBar(parent: Instance)
 	modeLbl.TextColor3 = AnimeTheme.Colors.TextCyan
 	modeLbl.Text = "TRIAL WAVE 1"
 	modeLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	modeLbl.ZIndex = 21
+	modeLbl.ZIndex = 22
 	modeLbl.Parent = bar
 	AnimeTheme.ApplyTextStroke(modeLbl, 1.6)
 
@@ -1246,22 +716,27 @@ local function buildDungeonBar(parent: Instance)
 	detailLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	detailLbl.Text = "Enemies: 0"
 	detailLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	detailLbl.ZIndex = 21
+	detailLbl.ZIndex = 22
 	detailLbl.Parent = bar
 
+	local timerBox = AnimeTheme.CreateInnerCard(
+		bar,
+		UDim2.fromOffset(74, 28),
+		UDim2.new(1, -104, 0.5, 0),
+		AnimeTheme.Colors.Units.Neon,
+		22,
+		Vector2.new(1, 0.5)
+	)
 	local timerLbl = Instance.new("TextLabel")
-	timerLbl.AnchorPoint = Vector2.new(1, 0.5)
-	timerLbl.Position = UDim2.new(1, -104, 0.5, 0)
-	timerLbl.Size = UDim2.fromOffset(74, 28)
-	timerLbl.BackgroundColor3 = AnimeTheme.Colors.PanelBg
+	timerLbl.Size = UDim2.fromScale(1, 1)
+	timerLbl.BackgroundTransparency = 1
 	timerLbl.Font = Enum.Font.FredokaOne
 	timerLbl.TextSize = 15
 	timerLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	timerLbl.Text = "25:00"
-	timerLbl.ZIndex = 21
-	timerLbl.Parent = bar
-	AnimeTheme.AddCorner(timerLbl, UDim.new(0, 8))
-	AnimeTheme.AddStroke(timerLbl, 1.4, AnimeTheme.Colors.Divider, 0)
+	timerLbl.ZIndex = 23
+	timerLbl.Parent = timerBox
+	AnimeTheme.ApplyTextStroke(timerLbl, 1.4)
 
 	AnimeTheme.CreateJuicyButton({
 		Parent = bar,
@@ -1298,7 +773,6 @@ local function buildDungeonBar(parent: Instance)
 	dungeonModeLabel = modeLbl
 	dungeonDetailLabel = detailLbl
 	dungeonTimerLabel = timerLbl
-	dungeonStroke = stroke
 end
 
 local function onDungeonStateSync(payload: any)
@@ -1325,8 +799,8 @@ local function onDungeonStateSync(payload: any)
 		local reviveIn = math.max(0, math.ceil(tonumber(payload.NextUnitReviveIn) or 0))
 
 		if mode == "Trial" then
-			if dungeonStroke then
-				dungeonStroke.Color = AnimeTheme.Colors.Equipment.Neon
+			if dungeonFrameImg then
+				dungeonFrameImg.ImageColor3 = AnimeTheme.Colors.Equipment.Neon
 			end
 			if dungeonModeLabel then
 				dungeonModeLabel.Text = string.format("TRIAL | WAVE %d", math.max(1, tonumber(payload.Wave) or 1))
@@ -1344,8 +818,8 @@ local function onDungeonStateSync(payload: any)
 				end
 			end
 		else
-			if dungeonStroke then
-				dungeonStroke.Color = AnimeTheme.Colors.Achievements.Neon
+			if dungeonFrameImg then
+				dungeonFrameImg.ImageColor3 = AnimeTheme.Colors.Achievements.Neon
 			end
 			if dungeonModeLabel then
 				local diff = tostring(payload.Difficulty or "Normal")
@@ -1408,29 +882,27 @@ local function showNextSummonAnnouncement()
 	local item = table.remove(announceQueue, 1) :: SummonAnnouncePayload
 
 	local raritySpec = AnimeTheme.Colors.Rarity[item.Rarity] or AnimeTheme.Colors.Rarity.Mythical
-	local yOffset = if dungeonModeActive then 110 else 54
+	local yOffset = if dungeonModeActive then 112 else 58
 
-	local banner = Instance.new("Frame")
+	local banner = AnimeTheme.CreateInnerCard(
+		parent,
+		UDim2.fromOffset(520, 46),
+		UDim2.new(1.5, 0, 0, yOffset),
+		raritySpec.Main,
+		24,
+		Vector2.new(0.5, 0)
+	)
 	banner.Name = "GlobalSummonBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(1.5, 0, 0, yOffset)
-	banner.Size = UDim2.fromOffset(520, 44)
-	banner.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	banner.ZIndex = 24
-	banner.Parent = parent
-	AnimeTheme.AddCorner(banner, UDim.new(1, 0))
-	AnimeTheme.AddStroke(banner, 2.2, raritySpec.Main, 0)
 
-	local portraitFrame = Instance.new("Frame")
-	portraitFrame.AnchorPoint = Vector2.new(0, 0.5)
-	portraitFrame.Position = UDim2.new(0, 6, 0.5, 0)
-	portraitFrame.Size = UDim2.fromOffset(34, 34)
-	portraitFrame.BackgroundColor3 = raritySpec.Bg
-	portraitFrame.ZIndex = 25
-	portraitFrame.Parent = banner
-	AnimeTheme.AddCorner(portraitFrame, UDim.new(1, 0))
-	AnimeTheme.AddStroke(portraitFrame, 1.8, raritySpec.Main, 0)
-	PortraitAndIconRenderer.AttachUnitBustPortrait(portraitFrame, item.UnitId, false)
+	local pSlot = AnimeTheme.CreateSlotCard(
+		banner,
+		UDim2.fromOffset(36, 36),
+		UDim2.new(0, 6, 0.5, -18),
+		raritySpec.Main,
+		25,
+		raritySpec.Bg
+	)
+	PortraitAndIconRenderer.AttachUnitBustPortrait(pSlot.Inner, item.UnitId, false)
 
 	local safePlayer = escapeRichText(item.PlayerName)
 	local safeUnit = escapeRichText(item.UnitName)
@@ -1525,29 +997,14 @@ local function onCombatStateSync(payload: any)
 		end
 		updateSkillCooldownVisual()
 	end
-
-	if type(payload.Units) == "table" then
-		table.clear(latestCombatUnits)
-		for guid, rt in pairs(payload.Units) do
-			if type(rt) == "table" then
-				local unitGuid = tostring(rt.GUID or guid)
-				latestCombatUnits[unitGuid] = rt :: Types.UnitCombatRuntimeState
-			end
-		end
-		refreshSquadMiniDock(currentProfile)
-	end
 end
 
 local function applyProfile(profile: Types.PlayerProfileData)
-	currentProfile = profile
 	local gold = if profile.Currencies and type(profile.Currencies.Gold) == "number" then profile.Currencies.Gold else 0
 	setCoinTarget(gold)
 
 	if achievementDot then
 		achievementDot.Visible = hasClaimableAchievement(profile)
-	end
-	if dailyDot then
-		dailyDot.Visible = hasClaimableDaily(profile)
 	end
 
 	if profile.EquippedCommanderSkill and COMMANDER_SKILL_BY_ID[profile.EquippedCommanderSkill] then
@@ -1557,12 +1014,11 @@ local function applyProfile(profile: Types.PlayerProfileData)
 			cooldownDuration = cfg.CooldownSeconds
 		end
 	end
-	updateSkillSelectorVisuals()
-	refreshSquadMiniDock(profile)
+	updateSkillVisuals()
 end
 
 -- ============================================================================
--- 6. LIFECYCLE & PC HOTKEYS
+-- 5. LIFECYCLE & PC HOTKEYS (F, U, I, J, Esc, E, Q)
 -- ============================================================================
 function HUDAndSidebarUI.Init(controllers: any)
 	if initialized then
@@ -1578,17 +1034,10 @@ function HUDAndSidebarUI.Init(controllers: any)
 	buildTopCoinPill(currencyLayer)
 	buildLeftHud(hudLayer)
 	buildBottomRightActions(hudLayer)
-	buildSquadMiniDock(hudLayer)
 	buildDungeonBar(hudLayer)
 
 	UIComponents.OnModalStateChanged(function(activeModalId: string?)
 		local hasModal = activeModalId ~= nil
-		if hasModal then
-			toggleSkillSelectorPopover(false)
-		end
-		if squadMiniDock then
-			squadMiniDock.Visible = not hasModal
-		end
 		if bottomRightActions then
 			bottomRightActions.Visible = not hasModal
 		end
@@ -1615,7 +1064,6 @@ function HUDAndSidebarUI.Start()
 
 	localPlayer:GetAttributeChangedSignal("IsSprinting"):Connect(updateSprintVisual)
 	updateSprintVisual()
-	updateAutoClickVisual()
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed then
@@ -1651,25 +1099,16 @@ function HUDAndSidebarUI.Start()
 		elseif kc == Enum.KeyCode.J then
 			playSFX("Button")
 			UIComponents.ToggleModal("Achievements")
-		elseif kc == Enum.KeyCode.T then
-			playSFX("Button")
-			UIComponents.ToggleModal("Teleport")
-		elseif kc == Enum.KeyCode.G then
-			playSFX("Button")
-			UIComponents.ToggleModal("Daily")
 		elseif kc == Enum.KeyCode.E then
 			triggerCastCommanderSkill()
 		elseif kc == Enum.KeyCode.Q then
 			triggerToggleSprint()
-		elseif kc == Enum.KeyCode.R then
-			toggleAutoClick()
 		end
 	end)
 
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
 
-		-- Smooth NumberRoll for TopCoinPill
 		if coinValueLabel and math.abs(coinDisplayValue - coinTargetValue) >= 0.5 then
 			local t = math.clamp((now - coinTweenStartClock) / coinTweenDuration, 0, 1)
 			local eased = 1 - (1 - t) * (1 - t)
@@ -1684,13 +1123,6 @@ function HUDAndSidebarUI.Start()
 			dungeonTimerLabel.Text = formatMMSS(math.max(0, dungeonTimeLeft - elapsed))
 		end
 
-		-- Safe Client Auto-Click Loop (max ~4.1 clicks/sec, well under server 5/sec limit)
-		if autoClickEnabled and UIComponents.GetActiveModal() == nil and (now - autoClickLastClock) >= 0.24 then
-			autoClickLastClock = now
-			tryFireClickAttack(findNearestEnemyUID())
-		end
-
-		-- Auto-Sprint Helper when Settings AutoSprintEnabled is true
 		if localPlayer:GetAttribute("AutoSprintEnabled") == true and localPlayer:GetAttribute("IsSprinting") ~= true then
 			if (now - lastAutoSprintTryClock) >= 1.2 then
 				lastAutoSprintTryClock = now

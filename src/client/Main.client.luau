@@ -20,9 +20,10 @@ local ClientRoot = script.Parent
 local _uiReady = ClientRoot:WaitForChild("UI")
 local _visualsReady = ClientRoot:WaitForChild("Visuals")
 
--- Bootstrap Obsidian Dark-Neon Theme, Root ScreenGui & Profile State Bus
-local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
+-- Bootstrap Obsidian Dark-Neon Theme, AI Art Manifest, Root ScreenGui & Profile State Bus
+local AnimeArtManifest = require(ClientRoot.UI.AnimeArtManifest)
 local AnimeIcons = require(ClientRoot.UI.AnimeIcons)
+local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
 UIComponents.GetRootGui()
@@ -40,6 +41,7 @@ local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
 local HUDAndSidebarUI = require(ClientRoot.UI.HUDAndSidebarUI)
 
 local controllers = {
+	AnimeArtManifest = AnimeArtManifest,
 	AnimeTheme = AnimeTheme,
 	AnimeIcons = AnimeIcons,
 	UITheme = UITheme,

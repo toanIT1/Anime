@@ -1,7 +1,6 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
@@ -10,20 +9,17 @@ local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
 local AnimeIcons = require(script.Parent.AnimeIcons)
-local UITheme = require(script.Parent.UITheme)
 local UIComponents = require(script.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
-type TabMode = "Units" | "Equipment" | "Presets"
-type UnitFilterMode = "All" | "Party" | "Locked" | "S-Rank" | "DragonBall" | "OnePiece" | "JujutsuKaisen"
+type TabMode = "Units" | "Equipment"
 type EquipFilterMode = "All" | "Weapon" | "Armor" | "Boots" | "Necklace"
-type UnitSortMode = "Power" | "RarityLv" | "Level"
 
 type GearSlotRefs = {
 	Slot: Types.EquipmentSlot,
+	SlotCard: AnimeTheme.SlotCardHandle,
 	Button: TextButton,
-	Stroke: UIStroke,
-	IconHolder: Frame,
+	IconImage: ImageLabel,
 	TagLabel: TextLabel,
 	EnhLabel: TextLabel,
 }
@@ -31,6 +27,13 @@ type GearSlotRefs = {
 type StatCardRef = {
 	Box: Frame,
 	SetStat: (valueText: string, rankLetter: string?) -> (),
+}
+
+type RenderedUnitCardEntry = {
+	PortraitHolder: Frame,
+	UnitId: string,
+	RowIndex: number,
+	Attached: boolean,
 }
 
 local UnitsModalUI = {}
@@ -46,32 +49,13 @@ local RARITY_ORDER: { [string]: number } = {
 	Craft = 8,
 }
 
-local POTENTIAL_ORDER: { [string]: number } = {
-	D = 1,
-	C = 2,
-	B = 3,
-	A = 4,
-	S = 5,
-}
-
-local UNIT_SELL_BASE_GOLD: { [string]: number } = {
-	Common = 60,
-	Uncommon = 120,
-	Rare = 300,
-	Epic = 900,
-	Legendary = 3500,
-	Mythical = 15000,
-	Secret = 50000,
-	Craft = 75000,
-}
-
-local WORLD_SELL_MULT: { [string]: number } = {
-	DragonBall = 1,
-	OnePiece = 8,
-	JujutsuKaisen = 45,
-}
-
 local SLOT_LIST: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots", "Necklace" }
+local SLOT_ART_KEYS: { [Types.EquipmentSlot]: string } = {
+	Weapon = "Equip_Weapon",
+	Armor = "Equip_Armor",
+	Boots = "Equip_Boots",
+	Necklace = "Equip_Necklace",
+}
 local SLOT_SHORT_TAGS: { [Types.EquipmentSlot]: string } = {
 	Weapon = "WPN",
 	Armor = "ARM",
@@ -85,24 +69,6 @@ local SLOT_STAT_LABEL: { [Types.EquipmentSlot]: string } = {
 	Necklace = "ALL",
 }
 
-local UNIT_FILTER_CYCLE: { UnitFilterMode } = { "All", "Party", "Locked", "S-Rank", "DragonBall", "OnePiece", "JujutsuKaisen" }
-local UNIT_FILTER_LABELS: { [UnitFilterMode]: string } = {
-	All = "Filter: All",
-	Party = "Filter: Party",
-	Locked = "Filter: Lock",
-	["S-Rank"] = "Filter: S-Rank",
-	DragonBall = "Filter: DBZ",
-	OnePiece = "Filter: OP",
-	JujutsuKaisen = "Filter: JJK",
-}
-
-local UNIT_SORT_CYCLE: { UnitSortMode } = { "Power", "RarityLv", "Level" }
-local UNIT_SORT_LABELS: { [UnitSortMode]: string } = {
-	Power = "Sort: Power",
-	RarityLv = "Sort: Rarity",
-	Level = "Sort: Level",
-}
-
 local controllersRef: any = nil
 local isInitialized = false
 local isStarted = false
@@ -110,33 +76,16 @@ local isActionBusy = false
 
 local activeTab: TabMode = "Units"
 local searchQuery = ""
-local unitFilterIdx = 1
-local unitSortIdx = 1
 local equipFilter: EquipFilterMode = "All"
-
-local sellModeActive = false
-local selectedSellGUIDs: { [string]: boolean } = {}
 local selectedEquipGUID: string? = nil
 
 local modalShell: UIComponents.ModalShellHandle? = nil
 local tabHandles: { [TabMode]: AnimeTheme.PillTabHandle } = {}
-local searchBox: TextBox? = nil
 
 local unitsTabContainer: Frame? = nil
 local equipTabContainer: Frame? = nil
-local presetsTabContainer: Frame? = nil
-
-type RenderedUnitCardEntry = {
-	PortraitHolder: Frame,
-	UnitId: string,
-	RowIndex: number,
-	Attached: boolean,
-}
 
 -- Units Tab Refs
-local filterBtnHandle: AnimeTheme.PillTabHandle? = nil
-local sortBtnHandle: AnimeTheme.PillTabHandle? = nil
-local sellBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 local unitsScroll: ScrollingFrame? = nil
 local capacityLabel: TextLabel? = nil
 local squadCountLabel: TextLabel? = nil
@@ -155,13 +104,13 @@ local inspectorRigHolder: Frame? = nil
 local currentRigRenderKey = ""
 local expLeftLabel: TextLabel? = nil
 local expRightLabel: TextLabel? = nil
-local expBarFill: Frame? = nil
+local expProgBar: AnimeTheme.ProgressBarHandle? = nil
 local dmgStatCard: StatCardRef? = nil
 local hpStatCard: StatCardRef? = nil
 local spdStatCard: StatCardRef? = nil
 local gearSlotRefs: { [Types.EquipmentSlot]: GearSlotRefs } = {}
 
--- Bottom 5 Action Dock
+-- Bottom 5 Juicy Action Buttons
 local lockBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 local feedBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 local evolveBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
@@ -171,6 +120,7 @@ local equipBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 -- Equipment Tab Refs
 local equipFilterTabs: { [EquipFilterMode]: AnimeTheme.PillTabHandle } = {}
 local equipGridScroll: ScrollingFrame? = nil
+local equipDetailIconImg: ImageLabel? = nil
 local equipDetailName: TextLabel? = nil
 local equipDetailRarity: TextLabel? = nil
 local equipDetailStat: TextLabel? = nil
@@ -180,10 +130,7 @@ local equipEquipBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 local equipLockBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 local equipSalvageBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 
--- Presets Tab Refs
-local presetsScroll: ScrollingFrame? = nil
-
--- Active Sub-Popup
+-- Active Feed EXP Popup
 local activeFeedPopup: TextButton? = nil
 
 local function playSFX(name: string)
@@ -194,7 +141,7 @@ end
 
 local function clearChildren(container: Instance)
 	for _, child in ipairs(container:GetChildren()) do
-		if not child:IsA("UIListLayout") and not child:IsA("UIGridLayout") and not child:IsA("UIPadding") then
+		if not child:IsA("UIListLayout") and not child:IsA("UIGridLayout") and not child:IsA("UIPadding") and child.Name ~= "ChromeFrame" then
 			child:Destroy()
 		end
 	end
@@ -277,15 +224,6 @@ local function findNecklaceEffectText(effectId: string?): string
 	return effectId
 end
 
-local function estimateUnitSellGold(unit: Types.UnitInstance): number
-	local def = GameConfig.Units[unit.UnitId]
-	local rarity = if def then def.Rarity else "Common"
-	local world = if def then def.WorldId else "DragonBall"
-	local base = UNIT_SELL_BASE_GOLD[rarity] or 60
-	local mult = WORLD_SELL_MULT[world] or 1
-	return math.floor(base * mult * (1 + (unit.Level - 1) * 0.04))
-end
-
 local function computeUnitPower(unit: Types.UnitInstance, profile: Types.PlayerProfileData): number
 	local stats = StatCalculator.CalculateUnitFinalStats(unit, profile)
 	return stats.Damage * (1 + stats.Speed / 30) + stats.MaxHP * 0.2
@@ -314,11 +252,10 @@ local function invokeInventory(payload: { [string]: any }, onSuccess: (() -> ())
 	end)
 end
 
--- Forward declarations
 local refreshAll: () -> ()
 
 -- ============================================================================
--- 1. FEED EXP SUB-POPUP (ESSENCE + UNLOCKED FODDER UNITS)
+-- 1. FEED EXP SUB-POPUP (9-SLICE AI CHROME)
 -- ============================================================================
 local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 	if activeFeedPopup and activeFeedPopup.Parent then
@@ -345,16 +282,24 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 	overlay.Parent = UIComponents.GetPopupLayer()
 	activeFeedPopup = overlay
 
-	local card = Instance.new("Frame")
+	local card = AnimeTheme.CreateInnerCard(
+		overlay,
+		UDim2.fromOffset(490, 400),
+		UDim2.fromScale(0.5, 0.5),
+		AnimeTheme.Colors.Units.Neon,
+		92,
+		Vector2.new(0.5, 0.5)
+	)
 	card.Name = "FeedCard"
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(490, 400)
-	card.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	card.ZIndex = 92
-	card.Parent = overlay
-	AnimeTheme.AddCorner(card, UDim.new(0, 14))
-	AnimeTheme.AddStroke(card, 2.4, AnimeTheme.Colors.Units.Neon, 0)
+
+	AnimeIcons.CreateImage(card, "Chrome_ModalPanel", {
+		Name = "FeedModalFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = AnimeTheme.Colors.Units.Neon,
+		UseSlice = true,
+		ZIndex = 92,
+		ShowPlaceholderTag = false,
+	})
 
 	local closeBtn = UIComponents.CreateCloseButton(card, function()
 		if overlay.Parent then
@@ -373,48 +318,51 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	titleLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	titleLbl.Text = string.format("FEED EXP -> %s (Lv.%d/%d)", targetName, targetUnit.Level, GameConfig.ServerLimits.MaxUnitLevel)
-	titleLbl.ZIndex = 94
+	titleLbl.ZIndex = 95
 	titleLbl.Parent = card
 	AnimeTheme.ApplyTextStroke(titleLbl, 1.8)
 
 	local ownedEssence = if profile.Currencies then math.floor(profile.Currencies.ExpEssence or 0) else 0
-	local essenceUse = math.min(ownedEssence, 0)
+	local essenceUse = 0
 	local selectedFodders: { [string]: boolean } = {}
 
-	-- Essence Strip
-	local essBar = Instance.new("Frame")
-	essBar.Position = UDim2.fromOffset(16, 44)
-	essBar.Size = UDim2.new(1, -32, 0, 44)
-	essBar.BackgroundColor3 = AnimeTheme.Colors.PanelBg
-	essBar.ZIndex = 93
-	essBar.Parent = card
-	AnimeTheme.AddCorner(essBar, UDim.new(0, 9))
-	AnimeTheme.AddStroke(essBar, 1.4, AnimeTheme.Colors.Divider, 0)
+	local essBar = AnimeTheme.CreateInnerCard(
+		card,
+		UDim2.new(1, -32, 0, 44),
+		UDim2.fromOffset(16, 44),
+		AnimeTheme.Colors.Divider,
+		94
+	)
 
 	local essLbl = Instance.new("TextLabel")
 	essLbl.Position = UDim2.fromOffset(12, 0)
-	essLbl.Size = UDim2.new(0.55, 0, 1, 0)
+	essLbl.Size = UDim2.new(0.52, 0, 1, 0)
 	essLbl.BackgroundTransparency = 1
 	essLbl.Font = Enum.Font.GothamBold
 	essLbl.TextSize = 13
 	essLbl.TextXAlignment = Enum.TextXAlignment.Left
 	essLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	essLbl.Text = string.format("EXP Essence (Owned: %d)", ownedEssence)
-	essLbl.ZIndex = 94
+	essLbl.ZIndex = 96
 	essLbl.Parent = essBar
 
+	local essCountBox = AnimeTheme.CreateInnerCard(
+		essBar,
+		UDim2.fromOffset(56, 26),
+		UDim2.new(1, -110, 0.5, 0),
+		AnimeTheme.Colors.MutedBorder,
+		95,
+		Vector2.new(1, 0.5)
+	)
 	local essCountLbl = Instance.new("TextLabel")
-	essCountLbl.AnchorPoint = Vector2.new(1, 0.5)
-	essCountLbl.Position = UDim2.new(1, -110, 0.5, 0)
-	essCountLbl.Size = UDim2.fromOffset(56, 26)
-	essCountLbl.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	essCountLbl.Size = UDim2.fromScale(1, 1)
+	essCountLbl.BackgroundTransparency = 1
 	essCountLbl.Font = Enum.Font.FredokaOne
 	essCountLbl.TextSize = 14
 	essCountLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	essCountLbl.Text = "0"
-	essCountLbl.ZIndex = 94
-	essCountLbl.Parent = essBar
-	AnimeTheme.AddCorner(essCountLbl, UDim.new(0, 6))
+	essCountLbl.ZIndex = 97
+	essCountLbl.Parent = essCountBox
 
 	local previewLbl = Instance.new("TextLabel")
 	previewLbl.Position = UDim2.new(0, 16, 1, -92)
@@ -425,7 +373,7 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 	previewLbl.TextXAlignment = Enum.TextXAlignment.Center
 	previewLbl.TextColor3 = AnimeTheme.Colors.TextGreen
 	previewLbl.Text = "Total EXP Gain: +0 XP"
-	previewLbl.ZIndex = 94
+	previewLbl.ZIndex = 95
 	previewLbl.Parent = card
 
 	local function updatePreview()
@@ -450,7 +398,7 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 		TextSize = 16,
 		LightColor = AnimeTheme.Colors.ActionSlate.Light,
 		DarkColor = AnimeTheme.Colors.ActionSlate.Dark,
-		ZIndex = 95,
+		ZIndex = 96,
 		OnClick = function()
 			essenceUse = math.max(0, essenceUse - 1)
 			updatePreview()
@@ -466,7 +414,7 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 		TextSize = 16,
 		LightColor = AnimeTheme.Colors.ActionGold.Light,
 		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
-		ZIndex = 95,
+		ZIndex = 96,
 		OnClick = function()
 			essenceUse = math.min(ownedEssence, essenceUse + 1)
 			updatePreview()
@@ -482,26 +430,31 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 		TextSize = 12,
 		LightColor = AnimeTheme.Colors.ActionOrange.Light,
 		DarkColor = AnimeTheme.Colors.ActionOrange.Dark,
-		ZIndex = 95,
+		ZIndex = 96,
 		OnClick = function()
 			essenceUse = ownedEssence
 			updatePreview()
 		end,
 	})
 
-	-- Fodder Grid
+	local fodderHost = AnimeTheme.CreateInnerCard(
+		card,
+		UDim2.new(1, -32, 1, -198),
+		UDim2.fromOffset(16, 98),
+		AnimeTheme.Colors.Divider,
+		94
+	)
+
 	local fodderScroll = Instance.new("ScrollingFrame")
-	fodderScroll.Position = UDim2.fromOffset(16, 98)
-	fodderScroll.Size = UDim2.new(1, -32, 1, -198)
-	fodderScroll.BackgroundColor3 = AnimeTheme.Colors.PanelBg
+	fodderScroll.Position = UDim2.fromOffset(4, 4)
+	fodderScroll.Size = UDim2.new(1, -8, 1, -8)
+	fodderScroll.BackgroundTransparency = 1
 	fodderScroll.BorderSizePixel = 0
 	fodderScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	fodderScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	fodderScroll.ScrollBarThickness = 5
-	fodderScroll.ZIndex = 93
-	fodderScroll.Parent = card
-	AnimeTheme.AddCorner(fodderScroll, UDim.new(0, 10))
-	AnimeTheme.AddStroke(fodderScroll, 1.4, AnimeTheme.Colors.Divider, 0)
+	fodderScroll.ZIndex = 95
+	fodderScroll.Parent = fodderHost
 
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.fromOffset(78, 86)
@@ -510,10 +463,10 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 	grid.Parent = fodderScroll
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 6)
-	pad.PaddingLeft = UDim.new(0, 6)
-	pad.PaddingRight = UDim.new(0, 6)
-	pad.PaddingBottom = UDim.new(0, 6)
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingLeft = UDim.new(0, 4)
+	pad.PaddingRight = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
 	pad.Parent = fodderScroll
 
 	local fodderList: { Types.UnitInstance } = {}
@@ -542,39 +495,37 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 		fBtn.LayoutOrder = idx
 		fBtn.Text = ""
 		fBtn.AutoButtonColor = false
-		fBtn.BackgroundColor3 = rSpec.Bg
-		fBtn.ZIndex = 94
+		fBtn.BackgroundTransparency = 1
+		fBtn.ZIndex = 95
 		fBtn.Parent = fodderScroll
-		AnimeTheme.AddCorner(fBtn, UDim.new(0, 8))
-		local fStroke = AnimeTheme.AddStroke(fBtn, 1.8, rSpec.Main, 0)
 
-		local pClip = Instance.new("Frame")
-		pClip.Position = UDim2.fromOffset(3, 3)
-		pClip.Size = UDim2.new(1, -6, 1, -24)
-		pClip.ClipsDescendants = true
-		pClip.BackgroundTransparency = 1
-		pClip.ZIndex = 95
-		pClip.Parent = fBtn
-		PortraitAndIconRenderer.AttachUnitBustPortrait(pClip, fUnit.UnitId, false)
+		local fSlot = AnimeTheme.CreateSlotCard(
+			fBtn,
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			rSpec.Main,
+			95,
+			rSpec.Bg
+		)
+		PortraitAndIconRenderer.AttachUnitBustPortrait(fSlot.Inner, fUnit.UnitId, false)
 
 		local fName = Instance.new("TextLabel")
-		fName.Position = UDim2.new(0, 4, 1, -20)
-		fName.Size = UDim2.new(1, -8, 0, 16)
+		fName.Position = UDim2.new(0, 4, 1, -18)
+		fName.Size = UDim2.new(1, -8, 0, 15)
 		fName.BackgroundTransparency = 1
 		fName.Font = Enum.Font.FredokaOne
 		fName.TextSize = 10
 		fName.TextColor3 = AnimeTheme.Colors.TextPrimary
 		fName.Text = if fDef then fDef.Name else fUnit.UnitId
 		fName.TextTruncate = Enum.TextTruncate.AtEnd
-		fName.ZIndex = 96
+		fName.ZIndex = 99
 		fName.Parent = fBtn
 		AnimeTheme.ApplyTextStroke(fName, 1.2)
 
 		fBtn.MouseButton1Click:Connect(function()
 			local nextState = not (selectedFodders[fUnit.GUID] == true)
 			selectedFodders[fUnit.GUID] = if nextState then true else nil
-			fStroke.Color = if nextState then AnimeTheme.Colors.TextCyan else rSpec.Main
-			fStroke.Thickness = if nextState then 2.8 else 1.8
+			fSlot.SetRarityColor(if nextState then AnimeTheme.Colors.TextCyan else rSpec.Main)
 			updatePreview()
 		end)
 	end
@@ -588,7 +539,7 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 		TextSize = 16,
 		LightColor = AnimeTheme.Colors.ActionGold.Light,
 		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
-		ZIndex = 95,
+		ZIndex = 96,
 		OnClick = function()
 			local fodders: { string } = {}
 			for guid, picked in pairs(selectedFodders) do
@@ -625,69 +576,7 @@ local function openFeedEXPPopup(targetUnit: Types.UnitInstance)
 end
 
 -- ============================================================================
--- 2. EQUIP BEST SQUAD AUTOMATION (ANIME SIMULATOR QOL)
--- ============================================================================
-local function runEquipBest(profile: Types.PlayerProfileData)
-	if isActionBusy then
-		return
-	end
-	local maxSlots = getMaxSquadSlots(profile)
-	local candidates: { { Unit: Types.UnitInstance, CharKey: string, Power: number } } = {}
-	for _, u in pairs(profile.Units or {}) do
-		local def = GameConfig.Units[u.UnitId]
-		local key = if def and def.CharacterKey then def.CharacterKey else u.UnitId
-		table.insert(candidates, {
-			Unit = u,
-			CharKey = key,
-			Power = computeUnitPower(u, profile),
-		})
-	end
-	table.sort(candidates, function(a, b)
-		return a.Power > b.Power
-	end)
-
-	local bestGUIDs: { string } = {}
-	local usedChars: { [string]: boolean } = {}
-	for _, entry in ipairs(candidates) do
-		if #bestGUIDs >= maxSlots then
-			break
-		end
-		if not usedChars[entry.CharKey] then
-			usedChars[entry.CharKey] = true
-			table.insert(bestGUIDs, entry.Unit.GUID)
-		end
-	end
-
-	if #bestGUIDs == 0 then
-		UIComponents.ShowToast("No units available to equip.", "Warning")
-		return
-	end
-
-	isActionBusy = true
-	task.spawn(function()
-		local fn = Remotes.GetFunction(Remotes.FunctionNames.InventoryAction)
-		for _, oldGuid in ipairs(profile.ActiveSquad or {}) do
-			pcall(function()
-				fn:InvokeServer({ Action = "UnequipUnit", UnitGUID = oldGuid })
-			end)
-		end
-		local equippedCount = 0
-		for _, newGuid in ipairs(bestGUIDs) do
-			local ok, res = pcall(function()
-				return fn:InvokeServer({ Action = "EquipUnit", UnitGUID = newGuid })
-			end)
-			if ok and type(res) == "table" and res.Success then
-				equippedCount += 1
-			end
-		end
-		isActionBusy = false
-		playSFX("Button")
-		UIComponents.ShowToast(string.format("Equipped Best Squad (%d/%d)!", equippedCount, maxSlots), "Success")
-	end)
-end
-
--- ============================================================================
--- 3. REFRESH TAB: UNITS
+-- 2. UNIT INSPECTOR REFRESH (Pedestal + 4 Gear AI Slots + EXP + 3 Stat Boxes)
 -- ============================================================================
 local function refreshInspector(profile: Types.PlayerProfileData?)
 	local body = inspectorBody
@@ -701,7 +590,9 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 	if not profile or not unit then
 		body.Visible = false
 		emptyLbl.Visible = true
-		clearViewportChildren(inspectorRigHolder :: Instance)
+		if inspectorRigHolder then
+			clearViewportChildren(inspectorRigHolder)
+		end
 		currentRigRenderKey = ""
 		return
 	end
@@ -720,18 +611,10 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 	if inspectorRarityPill then
 		inspectorRarityPill.Text = string.upper(rarity)
 		inspectorRarityPill.TextColor3 = rSpec.Main
-		local st = inspectorRarityPill:FindFirstChildOfClass("UIStroke")
-		if st then
-			st.Color = rSpec.Main
-		end
 	end
 	if inspectorPotPill then
 		inspectorPotPill.Text = "POT: " .. tostring(unit.Potential)
 		inspectorPotPill.TextColor3 = potColor
-		local st = inspectorPotPill:FindFirstChildOfClass("UIStroke")
-		if st then
-			st.Color = potColor
-		end
 	end
 	if inspectorSubLabel then
 		local passiveName = if def then def.PassiveName else "None"
@@ -739,7 +622,6 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 		inspectorSubLabel.Text = string.format("Passive: %s | Skill: %s", passiveName, skillName)
 	end
 
-	-- 3D Full Body Rig inside Viewport
 	if inspectorRigHolder then
 		local rigKey = unit.UnitId .. "|" .. tostring(unit.Potential) .. "|" .. (if unit.IsEvolved then "1" else "0")
 		if currentRigRenderKey ~= rigKey then
@@ -749,38 +631,33 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 		end
 	end
 
-	-- 4 Flanking Equipment Slots (Weapon, Armor left; Boots, Necklace right)
+	-- 4 Flanking Equipment Slots with exact 4 AI Icons (Equip_Weapon, Equip_Armor, Equip_Boots, Equip_Necklace)
 	local squadSet = buildSquadSet(profile)
 	for _, slotName in ipairs(SLOT_LIST) do
 		local refs = gearSlotRefs[slotName]
 		if refs then
 			local eqGuid = (unit.EquippedGear :: { [string]: string? })[slotName]
 			local eq = if eqGuid and profile.Equipments then profile.Equipments[eqGuid] else nil
-			clearViewportChildren(refs.IconHolder)
-			AnimeIcons.DrawGearSlotIcon(refs.IconHolder, slotName)
-
 			if eq then
 				local eqRSpec = AnimeTheme.Colors.Rarity[eq.Rarity] or AnimeTheme.Colors.Rarity.Rare
-				refs.Button.BackgroundColor3 = eqRSpec.Bg
-				refs.Stroke.Color = eqRSpec.Main
-				refs.Stroke.Thickness = 2.0
+				refs.SlotCard.SetRarityColor(eqRSpec.Main, eqRSpec.Bg)
 				refs.TagLabel.Text = SLOT_SHORT_TAGS[slotName]
 				refs.TagLabel.TextColor3 = eqRSpec.Main
 				refs.EnhLabel.Text = "+" .. tostring(eq.EnhanceLevel)
 				refs.EnhLabel.TextColor3 = AnimeTheme.Colors.TextGold
+				refs.IconImage.ImageTransparency = 0
 			else
-				refs.Button.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-				refs.Stroke.Color = AnimeTheme.Colors.MutedBorder
-				refs.Stroke.Thickness = 1.5
+				refs.SlotCard.SetRarityColor(AnimeTheme.Colors.MutedBorder, AnimeTheme.Colors.SlotBg)
 				refs.TagLabel.Text = SLOT_SHORT_TAGS[slotName]
 				refs.TagLabel.TextColor3 = AnimeTheme.Colors.TextMuted
 				refs.EnhLabel.Text = "+"
 				refs.EnhLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+				refs.IconImage.ImageTransparency = 0.25
 			end
 		end
 	end
 
-	-- EXP Bar
+	-- EXP Bar (Chrome_ProgressTrack + Chrome_ProgressFill)
 	local maxLv = GameConfig.ServerLimits.MaxUnitLevel or 50
 	if expLeftLabel then
 		expLeftLabel.Text = string.format("Lv. %d / %d", unit.Level, maxLv)
@@ -790,20 +667,20 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 		if expRightLabel then
 			expRightLabel.Text = "MAX LEVEL"
 		end
-		if expBarFill then
-			expBarFill.Size = UDim2.fromScale(1, 1)
+		if expProgBar then
+			expProgBar.SetProgress(1)
 		end
 	else
 		local left = math.max(0, reqEXP - (unit.EXP or 0))
 		if expRightLabel then
 			expRightLabel.Text = AnimeTheme.FormatCompact(left) .. " XP Left"
 		end
-		if expBarFill then
-			expBarFill.Size = UDim2.fromScale(math.clamp((unit.EXP or 0) / math.max(1, reqEXP), 0, 1), 1)
+		if expProgBar then
+			expProgBar.SetProgress(math.clamp((unit.EXP or 0) / math.max(1, reqEXP), 0, 1))
 		end
 	end
 
-	-- 3 Boxed Stat Cards (DMG, HP, SPD)
+	-- 3 Horizontal Stat Boxes (Stat_DMG, Stat_HP, Stat_SPD + Rank Letter)
 	local finalStats = StatCalculator.CalculateUnitFinalStats(unit, profile)
 	if dmgStatCard then
 		dmgStatCard.SetStat(AnimeTheme.FormatCompact(finalStats.Damage), unit.StatRanks.Damage)
@@ -835,7 +712,7 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 		inspectorStatusLabel.TextColor3 = if isEquipped then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextSecondary
 	end
 
-	-- Action Buttons State
+	-- Bottom 5 Action Buttons State
 	if lockBtnHandle then
 		lockBtnHandle.SetText(if unit.IsLocked then "Unlock" else "Lock")
 	end
@@ -855,18 +732,21 @@ local function refreshInspector(profile: Types.PlayerProfileData?)
 	end
 end
 
+-- ============================================================================
+-- 3. SCROLL-VIRTUALIZED UNITS GRID (MAX 16 GRID VIEWPORTS CONCURRENTLY)
+-- ============================================================================
 local function updateVisibleUnitPortraits(force: boolean?)
 	local scroll = unitsScroll
 	if not scroll or not modalShell or not modalShell.IsOpen() or activeTab ~= "Units" then
 		return
 	end
-	local rowPitch = 104 -- CellSize.Y (96) + CellPadding.Y (8)
+	local rowPitch = 104
 	local topRow = math.max(0, math.floor(scroll.CanvasPosition.Y / rowPitch))
 	if not force and topRow == lastVisibleTopRow then
 		return
 	end
 	lastVisibleTopRow = topRow
-	local bottomRow = topRow + 3 -- 4 visible rows x 4 columns = max 16 grid ViewportFrames
+	local bottomRow = topRow + 3
 
 	for _, entry in ipairs(renderedUnitCards) do
 		local inWindow = (entry.RowIndex >= topRow) and (entry.RowIndex <= bottomRow)
@@ -884,7 +764,20 @@ local function updateVisibleUnitPortraits(force: boolean?)
 	end
 end
 
+local function updateTopTabCounts(profile: Types.PlayerProfileData?)
+	local unitCount = if profile then countDict(profile.Units) else 0
+	local unitMax = if profile then getMaxUnitCapacity(profile) else 150
+	local eqCount = if profile then countDict(profile.Equipments) else 0
+	if tabHandles.Units then
+		tabHandles.Units.SetText(string.format("Units (%d/%d)", unitCount, unitMax))
+	end
+	if tabHandles.Equipment then
+		tabHandles.Equipment.SetText(string.format("Equipment (%d/100)", eqCount))
+	end
+end
+
 local function refreshUnitsTab(profile: Types.PlayerProfileData?)
+	updateTopTabCounts(profile)
 	local grid = unitsScroll
 	if not grid then
 		return
@@ -897,12 +790,8 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 	clearChildren(grid)
 
 	if not profile then
-		if capacityLabel then
-			capacityLabel.Text = "[+] 0 / 150"
-		end
-		if squadCountLabel then
-			squadCountLabel.Text = "Squad: 0 / 2"
-		end
+		if capacityLabel then capacityLabel.Text = "0 / 150" end
+		if squadCountLabel then squadCountLabel.Text = "Squad: 0 / 2" end
 		refreshInspector(nil)
 		return
 	end
@@ -913,19 +802,10 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 	local activeCount = if profile.ActiveSquad then #profile.ActiveSquad else 0
 
 	if capacityLabel then
-		capacityLabel.Text = string.format("[+] %d / %d", totalCount, maxCap)
+		capacityLabel.Text = string.format("%d / %d Units", totalCount, maxCap)
 	end
 	if squadCountLabel then
 		squadCountLabel.Text = string.format("Squad: %d / %d", activeCount, maxSquad)
-	end
-
-	local filterMode = UNIT_FILTER_CYCLE[unitFilterIdx]
-	local sortMode = UNIT_SORT_CYCLE[unitSortIdx]
-	if filterBtnHandle then
-		filterBtnHandle.SetText(UNIT_FILTER_LABELS[filterMode])
-	end
-	if sortBtnHandle then
-		sortBtnHandle.SetText(UNIT_SORT_LABELS[sortMode])
 	end
 
 	local squadSet = buildSquadSet(profile)
@@ -935,24 +815,10 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 	for _, unit in pairs(profile.Units or {}) do
 		local def = GameConfig.Units[unit.UnitId]
 		local name = if def then def.Name else unit.UnitId
-		local worldId = if def then def.WorldId else ""
-
-		local passFilter = true
-		if filterMode == "Party" then
-			passFilter = squadSet[unit.GUID] == true
-		elseif filterMode == "Locked" then
-			passFilter = unit.IsLocked == true
-		elseif filterMode == "S-Rank" then
-			passFilter = unit.Potential == "S"
-		elseif filterMode == "DragonBall" or filterMode == "OnePiece" or filterMode == "JujutsuKaisen" then
-			passFilter = worldId == filterMode
-		end
-
 		local passSearch = (lowerQuery == "")
 			or (string.find(string.lower(name), lowerQuery, 1, true) ~= nil)
 			or (string.find(string.lower(unit.UnitId), lowerQuery, 1, true) ~= nil)
-
-		if passFilter and passSearch then
+		if passSearch then
 			table.insert(list, unit)
 		end
 	end
@@ -963,24 +829,6 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 		if eqA ~= eqB then
 			return eqA > eqB
 		end
-
-		if sortMode == "Level" then
-			if a.Level ~= b.Level then
-				return a.Level > b.Level
-			end
-		elseif sortMode == "RarityLv" then
-			local da = GameConfig.Units[a.UnitId]
-			local db = GameConfig.Units[b.UnitId]
-			local ra = if da then (RARITY_ORDER[da.Rarity] or 1) else 1
-			local rb = if db then (RARITY_ORDER[db.Rarity] or 1) else 1
-			if ra ~= rb then
-				return ra > rb
-			end
-			if a.Level ~= b.Level then
-				return a.Level > b.Level
-			end
-		end
-
 		local pA = computeUnitPower(a, profile)
 		local pB = computeUnitPower(b, profile)
 		if math.abs(pA - pB) > 0.5 then
@@ -1000,32 +848,34 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 		local rarity = if def then def.Rarity else "Common"
 		local rSpec = AnimeTheme.Colors.Rarity[rarity] or AnimeTheme.Colors.Rarity.Common
 		local isSelected = (unit.GUID == selectedGuid)
-		local isSellPicked = (selectedSellGUIDs[unit.GUID] == true)
 		local isEquipped = (squadSet[unit.GUID] == true)
 
-		local card = Instance.new("TextButton")
-		card.Name = "UnitCard_" .. unit.UnitId
-		card.LayoutOrder = idx
-		card.Text = ""
-		card.AutoButtonColor = false
-		card.BackgroundColor3 = rSpec.Bg
-		card.ZIndex = 48
-		card.Parent = grid
-		AnimeTheme.AddCorner(card, UDim.new(0, 10))
-		AnimeTheme.AddStroke(
-			card,
-			if isSellPicked or isSelected then 2.8 else 2.2,
-			if isSellPicked then AnimeTheme.Colors.TextRed elseif isSelected then Color3.new(1, 1, 1) else rSpec.Main,
-			0
+		local cardBtn = Instance.new("TextButton")
+		cardBtn.Name = "UnitCard_" .. unit.UnitId
+		cardBtn.LayoutOrder = idx
+		cardBtn.Text = ""
+		cardBtn.AutoButtonColor = false
+		cardBtn.BackgroundTransparency = 1
+		cardBtn.ZIndex = 48
+		cardBtn.Parent = grid
+
+		local slotCard = AnimeTheme.CreateSlotCard(
+			cardBtn,
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			if isSelected then Color3.new(1, 1, 1) else rSpec.Main,
+			48,
+			rSpec.Bg
 		)
 
 		local portraitHolder = Instance.new("Frame")
-		portraitHolder.Position = UDim2.fromOffset(3, 3)
-		portraitHolder.Size = UDim2.new(1, -6, 1, -24)
+		portraitHolder.Position = UDim2.fromOffset(2, 2)
+		portraitHolder.Size = UDim2.new(1, -4, 1, -20)
 		portraitHolder.ClipsDescendants = true
 		portraitHolder.BackgroundTransparency = 1
 		portraitHolder.ZIndex = 49
-		portraitHolder.Parent = card
+		portraitHolder.Parent = slotCard.Inner
+
 		table.insert(renderedUnitCards, {
 			PortraitHolder = portraitHolder,
 			UnitId = unit.UnitId,
@@ -1035,39 +885,33 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 
 		local lvLbl = Instance.new("TextLabel")
 		lvLbl.Position = UDim2.fromOffset(5, 3)
-		lvLbl.Size = UDim2.fromOffset(42, 14)
+		lvLbl.Size = UDim2.fromOffset(44, 14)
 		lvLbl.BackgroundTransparency = 1
 		lvLbl.Font = Enum.Font.GothamBold
 		lvLbl.TextSize = 10
 		lvLbl.TextXAlignment = Enum.TextXAlignment.Left
 		lvLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		lvLbl.Text = "Lv." .. tostring(unit.Level)
-		lvLbl.ZIndex = 51
-		lvLbl.Parent = card
+		lvLbl.ZIndex = 53
+		lvLbl.Parent = cardBtn
 		AnimeTheme.ApplyTextStroke(lvLbl, 1.5)
 
 		local potBadge = Instance.new("TextLabel")
 		potBadge.AnchorPoint = Vector2.new(1, 0)
-		potBadge.Position = UDim2.new(1, -4, 0, 4)
-		potBadge.Size = UDim2.fromOffset(20, 20)
-		potBadge.BackgroundColor3 = AnimeTheme.Colors.ShellBg
+		potBadge.Position = UDim2.new(1, -5, 0, 3)
+		potBadge.Size = UDim2.fromOffset(18, 18)
+		potBadge.BackgroundTransparency = 1
 		potBadge.Font = Enum.Font.FredokaOne
-		potBadge.TextSize = 12
+		potBadge.TextSize = 13
 		potBadge.TextColor3 = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
 		potBadge.Text = tostring(unit.Potential)
-		potBadge.ZIndex = 51
-		potBadge.Parent = card
-		AnimeTheme.AddCorner(potBadge, UDim.new(1, 0))
-		AnimeTheme.AddStroke(
-			potBadge,
-			if unit.Potential == "S" then 1.8 else 1.3,
-			AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.MutedBorder,
-			0
-		)
+		potBadge.ZIndex = 53
+		potBadge.Parent = cardBtn
+		AnimeTheme.ApplyTextStroke(potBadge, 1.8)
 
 		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.new(0, 4, 1, -20)
-		nameLbl.Size = UDim2.new(1, -8, 0, 17)
+		nameLbl.Position = UDim2.new(0, 4, 1, -19)
+		nameLbl.Size = UDim2.new(1, -8, 0, 16)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.Font = Enum.Font.FredokaOne
 		nameLbl.TextSize = 11
@@ -1075,53 +919,40 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 		nameLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		nameLbl.Text = if def then def.Name else unit.UnitId
 		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		nameLbl.ZIndex = 51
-		nameLbl.Parent = card
+		nameLbl.ZIndex = 53
+		nameLbl.Parent = cardBtn
 		AnimeTheme.ApplyTextStroke(nameLbl, 1.5)
 
-		if isEquipped or unit.IsLocked or isSellPicked then
-			local statusBadge = Instance.new("TextLabel")
-			statusBadge.Position = UDim2.fromOffset(4, 58)
-			statusBadge.Size = UDim2.fromOffset(30, 15)
-			statusBadge.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-			statusBadge.Font = Enum.Font.GothamBold
-			statusBadge.TextSize = 9
-			statusBadge.Text = if isSellPicked then "DEL" elseif isEquipped then "[EQ]" else "[LK]"
-			statusBadge.TextColor3 = if isSellPicked
-				then AnimeTheme.Colors.TextRed
-				elseif isEquipped then AnimeTheme.Colors.TextGreen
-				else AnimeTheme.Colors.TextGold
-			statusBadge.ZIndex = 52
-			statusBadge.Parent = card
-			AnimeTheme.AddCorner(statusBadge, UDim.new(0, 4))
-			AnimeTheme.AddStroke(statusBadge, 1.2, statusBadge.TextColor3, 0)
+		if isEquipped then
+			local eqLbl = Instance.new("TextLabel")
+			eqLbl.Position = UDim2.fromOffset(5, 58)
+			eqLbl.Size = UDim2.fromOffset(28, 14)
+			eqLbl.BackgroundTransparency = 1
+			eqLbl.Font = Enum.Font.GothamBold
+			eqLbl.TextSize = 9
+			eqLbl.TextXAlignment = Enum.TextXAlignment.Left
+			eqLbl.TextColor3 = AnimeTheme.Colors.TextGreen
+			eqLbl.Text = "EQ"
+			eqLbl.ZIndex = 53
+			eqLbl.Parent = cardBtn
+			AnimeTheme.ApplyTextStroke(eqLbl, 1.4)
 		end
 
-		card.MouseButton1Click:Connect(function()
+		if unit.IsLocked then
+			AnimeIcons.CreateImage(cardBtn, "Icon_LockClosed", {
+				Name = "LockIconAI",
+				Position = UDim2.fromOffset(5, 19),
+				Size = UDim2.fromOffset(16, 16),
+				DropShadow = true,
+				ZIndex = 54,
+			})
+		end
+
+		cardBtn.MouseButton1Click:Connect(function()
 			playSFX("Button")
-			if sellModeActive then
-				if squadSet[unit.GUID] or unit.IsLocked then
-					UIComponents.ShowToast("Unlock and unequip before selling!", "Warning")
-					return
-				end
-				selectedSellGUIDs[unit.GUID] = if selectedSellGUIDs[unit.GUID] then nil else true
-				refreshUnitsTab(profile)
-			else
-				UIComponents.SetSelectedUnitGUID(unit.GUID)
-				refreshUnitsTab(profile)
-			end
+			UIComponents.SetSelectedUnitGUID(unit.GUID)
+			refreshUnitsTab(profile)
 		end)
-	end
-
-	if sellBtnHandle then
-		if sellModeActive then
-			local sc = countDict(selectedSellGUIDs)
-			sellBtnHandle.SetText(if sc > 0 then string.format("Sell (%d)", sc) else "Cancel")
-			sellBtnHandle.SetColors(AnimeTheme.Colors.ActionRed.Light, AnimeTheme.Colors.ActionRed.Dark)
-		else
-			sellBtnHandle.SetText("Sell")
-			sellBtnHandle.SetColors(AnimeTheme.Colors.ActionOrange.Light, AnimeTheme.Colors.ActionOrange.Dark)
-		end
 	end
 
 	lastVisibleTopRow = -1
@@ -1130,9 +961,11 @@ local function refreshUnitsTab(profile: Types.PlayerProfileData?)
 end
 
 -- ============================================================================
--- 4. REFRESH TAB: EQUIPMENT
+-- 4. REFRESH TAB: EQUIPMENT (100 SLOTS + 4 AI GEAR ICONS)
 -- ============================================================================
 local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
+	updateTopTabCounts(profile)
+
 	for mode, handle in pairs(equipFilterTabs) do
 		local count = 0
 		if profile and profile.Equipments then
@@ -1188,25 +1021,34 @@ local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
 	for idx, eq in ipairs(eqList) do
 		local rSpec = AnimeTheme.Colors.Rarity[eq.Rarity] or AnimeTheme.Colors.Rarity.Rare
 		local isSel = (eq.GUID == selectedEquipGUID)
-		local card = Instance.new("TextButton")
-		card.Name = "EquipCard_" .. eq.Slot
-		card.LayoutOrder = idx
-		card.Text = ""
-		card.AutoButtonColor = false
-		card.BackgroundColor3 = rSpec.Bg
-		card.ZIndex = 48
-		card.Parent = grid
-		AnimeTheme.AddCorner(card, UDim.new(0, 10))
-		AnimeTheme.AddStroke(card, if isSel then 2.8 else 2.0, if isSel then Color3.new(1, 1, 1) else rSpec.Main, 0)
 
-		local iconHolder = Instance.new("Frame")
-		iconHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-		iconHolder.Position = UDim2.fromScale(0.5, 0.44)
-		iconHolder.Size = UDim2.fromOffset(44, 44)
-		iconHolder.BackgroundTransparency = 1
-		iconHolder.ZIndex = 49
-		iconHolder.Parent = card
-		AnimeIcons.DrawGearSlotIcon(iconHolder, eq.Slot)
+		local cardBtn = Instance.new("TextButton")
+		cardBtn.Name = "EquipCard_" .. eq.Slot
+		cardBtn.LayoutOrder = idx
+		cardBtn.Text = ""
+		cardBtn.AutoButtonColor = false
+		cardBtn.BackgroundTransparency = 1
+		cardBtn.ZIndex = 48
+		cardBtn.Parent = grid
+
+		local slotCard = AnimeTheme.CreateSlotCard(
+			cardBtn,
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			if isSel then Color3.new(1, 1, 1) else rSpec.Main,
+			48,
+			rSpec.Bg
+		)
+
+		local gearArtKey = SLOT_ART_KEYS[eq.Slot] or "Equip_Weapon"
+		AnimeIcons.CreateImage(slotCard.Inner, gearArtKey, {
+			Name = "GearCardIconAI",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.44),
+			Size = UDim2.fromOffset(48, 48),
+			DropShadow = true,
+			ZIndex = 50,
+		})
 
 		local enhLbl = Instance.new("TextLabel")
 		enhLbl.AnchorPoint = Vector2.new(1, 0)
@@ -1218,8 +1060,8 @@ local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
 		enhLbl.TextXAlignment = Enum.TextXAlignment.Right
 		enhLbl.TextColor3 = AnimeTheme.Colors.TextGold
 		enhLbl.Text = "+" .. tostring(eq.EnhanceLevel)
-		enhLbl.ZIndex = 51
-		enhLbl.Parent = card
+		enhLbl.ZIndex = 53
+		enhLbl.Parent = cardBtn
 		AnimeTheme.ApplyTextStroke(enhLbl, 1.5)
 
 		local slotLbl = Instance.new("TextLabel")
@@ -1230,25 +1072,36 @@ local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
 		slotLbl.TextSize = 11
 		slotLbl.TextColor3 = rSpec.Main
 		slotLbl.Text = eq.Slot
-		slotLbl.ZIndex = 51
-		slotLbl.Parent = card
+		slotLbl.ZIndex = 53
+		slotLbl.Parent = cardBtn
 		AnimeTheme.ApplyTextStroke(slotLbl, 1.4)
 
-		if eq.EquippedByUnitGUID or eq.IsLocked then
-			local bdg = Instance.new("TextLabel")
-			bdg.Position = UDim2.fromOffset(4, 4)
-			bdg.Size = UDim2.fromOffset(28, 15)
-			bdg.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-			bdg.Font = Enum.Font.GothamBold
-			bdg.TextSize = 9
-			bdg.Text = if eq.EquippedByUnitGUID then "[EQ]" else "[LK]"
-			bdg.TextColor3 = if eq.EquippedByUnitGUID then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextGold
-			bdg.ZIndex = 52
-			bdg.Parent = card
-			AnimeTheme.AddCorner(bdg, UDim.new(0, 4))
+		if eq.EquippedByUnitGUID then
+			local eqLbl = Instance.new("TextLabel")
+			eqLbl.Position = UDim2.fromOffset(5, 4)
+			eqLbl.Size = UDim2.fromOffset(26, 14)
+			eqLbl.BackgroundTransparency = 1
+			eqLbl.Font = Enum.Font.GothamBold
+			eqLbl.TextSize = 9
+			eqLbl.TextXAlignment = Enum.TextXAlignment.Left
+			eqLbl.TextColor3 = AnimeTheme.Colors.TextGreen
+			eqLbl.Text = "EQ"
+			eqLbl.ZIndex = 53
+			eqLbl.Parent = cardBtn
+			AnimeTheme.ApplyTextStroke(eqLbl, 1.4)
 		end
 
-		card.MouseButton1Click:Connect(function()
+		if eq.IsLocked then
+			AnimeIcons.CreateImage(cardBtn, "Icon_LockClosed", {
+				Name = "EquipLockAI",
+				Position = UDim2.fromOffset(5, 20),
+				Size = UDim2.fromOffset(15, 15),
+				DropShadow = true,
+				ZIndex = 54,
+			})
+		end
+
+		cardBtn.MouseButton1Click:Connect(function()
 			playSFX("Button")
 			selectedEquipGUID = eq.GUID
 			refreshEquipmentTab(profile)
@@ -1267,6 +1120,10 @@ local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
 		if equipLockBtnHandle then equipLockBtnHandle.SetEnabled(false) end
 		if equipSalvageBtnHandle then equipSalvageBtnHandle.SetEnabled(false) end
 		return
+	end
+
+	if equipDetailIconImg then
+		AnimeIcons.SetImageKey(equipDetailIconImg, SLOT_ART_KEYS[selEq.Slot] or "Equip_Weapon", false)
 	end
 
 	local rSpec = AnimeTheme.Colors.Rarity[selEq.Rarity] or AnimeTheme.Colors.Rarity.Rare
@@ -1313,101 +1170,6 @@ local function refreshEquipmentTab(profile: Types.PlayerProfileData?)
 	end
 end
 
--- ============================================================================
--- 5. REFRESH TAB: SQUAD PRESETS
--- ============================================================================
-local function refreshPresetsTab(profile: Types.PlayerProfileData?)
-	local scroll = presetsScroll
-	if not scroll then
-		return
-	end
-	clearChildren(scroll)
-	if not profile then
-		return
-	end
-
-	local maxPresets = GameConfig.ServerLimits.MaxSquadPresets or 5
-	for i = 1, maxPresets do
-		local preset = if profile.SquadPresets then profile.SquadPresets[i] else nil
-		local pName = if preset and #preset.Name > 0 then preset.Name else ("Squad Preset #" .. tostring(i))
-		local guids = if preset and preset.UnitGUIDs then preset.UnitGUIDs else {}
-
-		local namesList: { string } = {}
-		for _, g in ipairs(guids) do
-			local u = profile.Units[g]
-			if u then
-				local d = GameConfig.Units[u.UnitId]
-				table.insert(namesList, if d then d.Name else u.UnitId)
-			end
-		end
-
-		local row = Instance.new("Frame")
-		row.LayoutOrder = i
-		row.Size = UDim2.new(1, -8, 0, 68)
-		row.BackgroundColor3 = AnimeTheme.Colors.CardBg
-		row.ZIndex = 47
-		row.Parent = scroll
-		AnimeTheme.AddCorner(row, UDim.new(0, 10))
-		AnimeTheme.AddStroke(row, 1.5, AnimeTheme.Colors.Divider, 0)
-
-		local title = Instance.new("TextLabel")
-		title.Position = UDim2.fromOffset(14, 8)
-		title.Size = UDim2.new(1, -240, 0, 22)
-		title.BackgroundTransparency = 1
-		title.Font = Enum.Font.FredokaOne
-		title.TextSize = 16
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.TextColor3 = AnimeTheme.Colors.TextGold
-		title.Text = pName
-		title.ZIndex = 48
-		title.Parent = row
-		AnimeTheme.ApplyTextStroke(title, 1.6)
-
-		local sub = Instance.new("TextLabel")
-		sub.Position = UDim2.fromOffset(14, 34)
-		sub.Size = UDim2.new(1, -240, 0, 22)
-		sub.BackgroundTransparency = 1
-		sub.Font = Enum.Font.GothamBold
-		sub.TextSize = 12
-		sub.TextXAlignment = Enum.TextXAlignment.Left
-		sub.TextColor3 = AnimeTheme.Colors.TextSecondary
-		sub.Text = if #namesList > 0 then table.concat(namesList, ", ") else "Empty slot - click Save"
-		sub.TextTruncate = Enum.TextTruncate.AtEnd
-		sub.ZIndex = 48
-		sub.Parent = row
-
-		AnimeTheme.CreateJuicyButton({
-			Parent = row,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -112, 0.5, 0),
-			Size = UDim2.fromOffset(96, 36),
-			Text = "Save",
-			TextSize = 14,
-			LightColor = AnimeTheme.Colors.ActionGold.Light,
-			DarkColor = AnimeTheme.Colors.ActionGold.Dark,
-			ZIndex = 49,
-			OnClick = function()
-				invokeInventory({ Action = "SavePreset", PresetIndex = i, Name = pName })
-			end,
-		})
-
-		AnimeTheme.CreateJuicyButton({
-			Parent = row,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
-			Size = UDim2.fromOffset(94, 36),
-			Text = "Load",
-			TextSize = 14,
-			LightColor = AnimeTheme.Colors.ActionGreen.Light,
-			DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
-			ZIndex = 49,
-			OnClick = function()
-				invokeInventory({ Action = "LoadPreset", PresetIndex = i })
-			end,
-		})
-	end
-end
-
 local function setTab(tab: TabMode)
 	activeTab = tab
 	for key, handle in pairs(tabHandles) do
@@ -1415,23 +1177,21 @@ local function setTab(tab: TabMode)
 	end
 	if unitsTabContainer then unitsTabContainer.Visible = (tab == "Units") end
 	if equipTabContainer then equipTabContainer.Visible = (tab == "Equipment") end
-	if presetsTabContainer then presetsTabContainer.Visible = (tab == "Presets") end
 	refreshAll()
 end
 
 refreshAll = function()
 	local profile = UIComponents.GetProfile()
+	updateTopTabCounts(profile)
 	if activeTab == "Units" then
 		refreshUnitsTab(profile)
-	elseif activeTab == "Equipment" then
-		refreshEquipmentTab(profile)
 	else
-		refreshPresetsTab(profile)
+		refreshEquipmentTab(profile)
 	end
 end
 
 -- ============================================================================
--- 6. LIFECYCLE & BUILDER
+-- 5. LIFECYCLE & BUILDER
 -- ============================================================================
 function UnitsModalUI.Init(controllers: any)
 	if isInitialized then
@@ -1440,15 +1200,33 @@ function UnitsModalUI.Init(controllers: any)
 	isInitialized = true
 	controllersRef = controllers
 
+	-- Proactive Remote Sync with 3x Retry on Init() so starter Units never show 0/150
+	UIComponents.EnsureProfileSyncStarted()
+	if UIComponents.GetProfile() == nil then
+		task.spawn(function()
+			local reqFn = Remotes.GetFunction(Remotes.FunctionNames.RequestProfileSync)
+			for _ = 1, 3 do
+				if UIComponents.GetProfile() ~= nil then
+					break
+				end
+				local ok, initial = pcall(function()
+					return reqFn:InvokeServer()
+				end)
+				if ok and type(initial) == "table" then
+					UIComponents.SetProfile(initial :: Types.PlayerProfileData)
+					break
+				end
+				task.wait(0.35)
+			end
+		end)
+	end
+
 	local shell = UIComponents.CreateModalShell({
 		ModalId = "Units",
 		Title = "UNITS",
 		GlowTheme = "Units",
-		HeaderStyle = "SlantedRedLeft",
 		Size = UDim2.fromOffset(820, 485),
 		OnOpened = function()
-			sellModeActive = false
-			table.clear(selectedSellGUIDs)
 			refreshAll()
 		end,
 		OnClosed = function()
@@ -1465,7 +1243,7 @@ function UnitsModalUI.Init(controllers: any)
 	})
 	modalShell = shell
 
-	-- TopBarSlot: Pill Tabs (Units, Equipment, Presets) + SearchBox
+	-- TopBarSlot: Strictly 2 Pill Tabs (`Units (curr/150)` & `Equipment (curr/100)`) + Search Box w/ Icon_SearchGlass
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
 	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -1473,46 +1251,52 @@ function UnitsModalUI.Init(controllers: any)
 	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topLayout.Parent = shell.TopBarSlot
 
-	tabHandles.Units = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Units", UDim2.fromOffset(78, 28), AnimeTheme.Colors.Units.Dark, function()
+	tabHandles.Units = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Units (0/150)", UDim2.fromOffset(124, 28), AnimeTheme.Colors.Units.Neon, function()
 		playSFX("Button")
 		setTab("Units")
 	end, 1, 56)
 
-	tabHandles.Equipment = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Equipment", UDim2.fromOffset(94, 28), AnimeTheme.Colors.Equipment.Dark, function()
+	tabHandles.Equipment = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Equipment (0/100)", UDim2.fromOffset(146, 28), AnimeTheme.Colors.Equipment.Neon, function()
 		playSFX("Button")
 		setTab("Equipment")
 	end, 2, 56)
 
-	tabHandles.Presets = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Presets", UDim2.fromOffset(76, 28), AnimeTheme.Colors.Index.Dark, function()
-		playSFX("Button")
-		setTab("Presets")
-	end, 3, 56)
+	local searchCard = AnimeTheme.CreateInnerCard(
+		shell.TopBarSlot,
+		UDim2.fromOffset(192, 28),
+		UDim2.fromOffset(0, 0),
+		AnimeTheme.Colors.MutedBorder,
+		56
+	)
+	searchCard.LayoutOrder = 3
+
+	AnimeIcons.CreateImage(searchCard, "Icon_SearchGlass", {
+		Name = "SearchGlassAI",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 8, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		ZIndex = 58,
+	})
 
 	local sb = Instance.new("TextBox")
 	sb.Name = "SearchBox"
-	sb.LayoutOrder = 4
-	sb.Size = UDim2.fromOffset(196, 28)
-	sb.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	sb.Position = UDim2.fromOffset(28, 0)
+	sb.Size = UDim2.new(1, -34, 1, 0)
+	sb.BackgroundTransparency = 1
 	sb.Font = Enum.Font.GothamBold
 	sb.TextSize = 12
+	sb.TextXAlignment = Enum.TextXAlignment.Left
 	sb.TextColor3 = AnimeTheme.Colors.TextPrimary
 	sb.PlaceholderColor3 = AnimeTheme.Colors.TextMuted
-	sb.PlaceholderText = "Search units..."
+	sb.PlaceholderText = "Search..."
 	sb.Text = ""
 	sb.ClearTextOnFocus = false
-	sb.ZIndex = 56
-	sb.Parent = shell.TopBarSlot
-	AnimeTheme.AddCorner(sb, UDim.new(0, 8))
-	AnimeTheme.AddStroke(sb, 1.5, AnimeTheme.Colors.MutedBorder, 0)
-	local sbPad = Instance.new("UIPadding")
-	sbPad.PaddingLeft = UDim.new(0, 10)
-	sbPad.PaddingRight = UDim.new(0, 8)
-	sbPad.Parent = sb
+	sb.ZIndex = 58
+	sb.Parent = searchCard
 	sb:GetPropertyChangedSignal("Text"):Connect(function()
 		searchQuery = sb.Text
 		refreshAll()
 	end)
-	searchBox = sb
 
 	-- ==================== TAB 1: UNITS ====================
 	local uCont = Instance.new("Frame")
@@ -1522,122 +1306,18 @@ function UnitsModalUI.Init(controllers: any)
 	uCont.Parent = shell.ContentArea
 	unitsTabContainer = uCont
 
-	-- Left Column (55%): Grid + Toolbar + Counter
-	local leftCol = Instance.new("Frame")
-	leftCol.Position = UDim2.fromOffset(0, 0)
-	leftCol.Size = UDim2.new(0.55, -8, 1, -50)
-	leftCol.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	leftCol.ZIndex = 46
-	leftCol.Parent = uCont
-	AnimeTheme.AddCorner(leftCol, UDim.new(0, 12))
-	AnimeTheme.AddStroke(leftCol, 1.6, AnimeTheme.Colors.Divider, 0)
-
-	local toolbar = Instance.new("Frame")
-	toolbar.Position = UDim2.fromOffset(8, 7)
-	toolbar.Size = UDim2.new(1, -16, 0, 26)
-	toolbar.BackgroundTransparency = 1
-	toolbar.ZIndex = 47
-	toolbar.Parent = leftCol
-
-	local tbLayout = Instance.new("UIListLayout")
-	tbLayout.FillDirection = Enum.FillDirection.Horizontal
-	tbLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tbLayout.Padding = UDim.new(0, 6)
-	tbLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tbLayout.Parent = toolbar
-
-	filterBtnHandle = AnimeTheme.CreatePillTab(toolbar, "Filter: All", UDim2.fromOffset(94, 26), AnimeTheme.Colors.CardBgHover, function()
-		playSFX("Button")
-		unitFilterIdx = (unitFilterIdx % #UNIT_FILTER_CYCLE) + 1
-		refreshUnitsTab(UIComponents.GetProfile())
-	end, 1, 48)
-
-	sortBtnHandle = AnimeTheme.CreatePillTab(toolbar, "Sort: Power", UDim2.fromOffset(94, 26), AnimeTheme.Colors.CardBgHover, function()
-		playSFX("Button")
-		unitSortIdx = (unitSortIdx % #UNIT_SORT_CYCLE) + 1
-		refreshUnitsTab(UIComponents.GetProfile())
-	end, 2, 48)
-
-	AnimeTheme.CreateJuicyButton({
-		Parent = toolbar,
-		Name = "EquipBestBtn",
-		LayoutOrder = 3,
-		Size = UDim2.fromOffset(114, 26),
-		Text = "Equip Best",
-		TextSize = 12,
-		LightColor = AnimeTheme.Colors.ActionGold.Light,
-		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
-		ZIndex = 49,
-		OnClick = function()
-			local prof = UIComponents.GetProfile()
-			if prof then
-				runEquipBest(prof)
-			end
-		end,
-	})
-
-	sellBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
-		Parent = toolbar,
-		Name = "SellModeBtn",
-		LayoutOrder = 4,
-		Size = UDim2.fromOffset(76, 26),
-		Text = "Sell",
-		TextSize = 12,
-		LightColor = AnimeTheme.Colors.ActionOrange.Light,
-		DarkColor = AnimeTheme.Colors.ActionOrange.Dark,
-		ZIndex = 49,
-		OnClick = function()
-			local prof = UIComponents.GetProfile()
-			if not sellModeActive then
-				sellModeActive = true
-				table.clear(selectedSellGUIDs)
-				refreshUnitsTab(prof)
-				return
-			end
-			local toSell: { string } = {}
-			local hasHighRarity = false
-			local totalGold = 0
-			if prof then
-				for guid, picked in pairs(selectedSellGUIDs) do
-					local u = if picked and prof.Units then prof.Units[guid] else nil
-					if u then
-						table.insert(toSell, guid)
-						totalGold += estimateUnitSellGold(u)
-						local d = GameConfig.Units[u.UnitId]
-						if d and (RARITY_ORDER[d.Rarity] or 1) >= 5 then
-							hasHighRarity = true
-						end
-					end
-				end
-			end
-			if #toSell == 0 then
-				sellModeActive = false
-				table.clear(selectedSellGUIDs)
-				refreshUnitsTab(prof)
-				return
-			end
-			local function execSell()
-				sellModeActive = false
-				table.clear(selectedSellGUIDs)
-				invokeInventory({ Action = "SellUnits", UnitGUIDs = toSell })
-			end
-			if hasHighRarity then
-				UIComponents.ShowConfirmDialog({
-					Title = "SELL RARE UNITS?",
-					Message = string.format("Sell %d selected unit(s) including Legendary+ units for +%s Gold?", #toSell, AnimeTheme.FormatCompact(totalGold)),
-					ConfirmText = "Sell Now",
-					AccentColor = AnimeTheme.Colors.ActionRed.Light,
-					OnConfirm = execSell,
-				})
-			else
-				execSell()
-			end
-		end,
-	})
+	-- Left Column (55%): Grid of Chrome_SlotFrame cards + capacity footer
+	local leftCol = AnimeTheme.CreateInnerCard(
+		uCont,
+		UDim2.new(0.55, -8, 1, -50),
+		UDim2.fromOffset(0, 0),
+		AnimeTheme.Colors.Divider,
+		46
+	)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position = UDim2.fromOffset(8, 38)
-	scroll.Size = UDim2.new(1, -16, 1, -72)
+	scroll.Position = UDim2.fromOffset(8, 8)
+	scroll.Size = UDim2.new(1, -16, 1, -40)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -1651,7 +1331,7 @@ function UnitsModalUI.Init(controllers: any)
 	end)
 
 	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(82, 96)
+	gridLayout.CellSize = UDim2.fromOffset(88, 96)
 	gridLayout.CellPadding = UDim2.fromOffset(8, 8)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.Parent = scroll
@@ -1662,44 +1342,51 @@ function UnitsModalUI.Init(controllers: any)
 	gridPad.PaddingBottom = UDim.new(0, 6)
 	gridPad.Parent = scroll
 
+	local capBox = AnimeTheme.CreateInnerCard(
+		leftCol,
+		UDim2.fromOffset(118, 22),
+		UDim2.new(0, 8, 1, -28),
+		AnimeTheme.Colors.Divider,
+		48
+	)
 	local capPill = Instance.new("TextLabel")
-	capPill.Position = UDim2.new(0, 8, 1, -29)
-	capPill.Size = UDim2.fromOffset(108, 23)
-	capPill.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	capPill.Size = UDim2.fromScale(1, 1)
+	capPill.BackgroundTransparency = 1
 	capPill.Font = Enum.Font.GothamBold
 	capPill.TextSize = 11
 	capPill.TextColor3 = AnimeTheme.Colors.TextPrimary
-	capPill.Text = "[+] 0 / 150"
-	capPill.ZIndex = 48
-	capPill.Parent = leftCol
-	AnimeTheme.AddCorner(capPill, UDim.new(0, 6))
-	AnimeTheme.AddStroke(capPill, 1.3, AnimeTheme.Colors.Divider, 0)
+	capPill.Text = "0 / 150 Units"
+	capPill.ZIndex = 50
+	capPill.Parent = capBox
 	capacityLabel = capPill
 
+	local sqBox = AnimeTheme.CreateInnerCard(
+		leftCol,
+		UDim2.fromOffset(112, 22),
+		UDim2.new(1, -8, 1, -28),
+		AnimeTheme.Colors.TextGreen,
+		48,
+		Vector2.new(1, 0)
+	)
 	local sqPill = Instance.new("TextLabel")
-	sqPill.AnchorPoint = Vector2.new(1, 0)
-	sqPill.Position = UDim2.new(1, -8, 1, -29)
-	sqPill.Size = UDim2.fromOffset(106, 23)
-	sqPill.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	sqPill.Size = UDim2.fromScale(1, 1)
+	sqPill.BackgroundTransparency = 1
 	sqPill.Font = Enum.Font.GothamBold
 	sqPill.TextSize = 11
 	sqPill.TextColor3 = AnimeTheme.Colors.TextGreen
 	sqPill.Text = "Squad: 0 / 2"
-	sqPill.ZIndex = 48
-	sqPill.Parent = leftCol
-	AnimeTheme.AddCorner(sqPill, UDim.new(0, 6))
-	AnimeTheme.AddStroke(sqPill, 1.3, AnimeTheme.Colors.Divider, 0)
+	sqPill.ZIndex = 50
+	sqPill.Parent = sqBox
 	squadCountLabel = sqPill
 
-	-- Right Column (45%): Unit Inspector
-	local rightCol = Instance.new("Frame")
-	rightCol.Position = UDim2.new(0.55, 6, 0, 0)
-	rightCol.Size = UDim2.new(0.45, -6, 1, -50)
-	rightCol.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	rightCol.ZIndex = 46
-	rightCol.Parent = uCont
-	AnimeTheme.AddCorner(rightCol, UDim.new(0, 12))
-	AnimeTheme.AddStroke(rightCol, 1.6, AnimeTheme.Colors.Units.Neon, 0.35)
+	-- Right Column (45%): Unit Inspector (Pedestal + 4 Gear AI Slots + EXP Bar + 3 Stat Boxes)
+	local rightCol = AnimeTheme.CreateInnerCard(
+		uCont,
+		UDim2.new(0.45, -6, 1, -50),
+		UDim2.new(0.55, 6, 0, 0),
+		AnimeTheme.Colors.Units.Neon,
+		46
+	)
 
 	local emptyLbl = Instance.new("TextLabel")
 	emptyLbl.Size = UDim2.fromScale(1, 1)
@@ -1708,7 +1395,7 @@ function UnitsModalUI.Init(controllers: any)
 	emptyLbl.TextSize = 16
 	emptyLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	emptyLbl.Text = "Summon a Unit to inspect!"
-	emptyLbl.ZIndex = 47
+	emptyLbl.ZIndex = 48
 	emptyLbl.Parent = rightCol
 	inspectorEmptyLabel = emptyLbl
 
@@ -1720,7 +1407,6 @@ function UnitsModalUI.Init(controllers: any)
 	body.Parent = rightCol
 	inspectorBody = body
 
-	-- Y: 0..48 Unit Name + Rarity/Potential + Passive/Skill
 	local nameLbl = Instance.new("TextLabel")
 	nameLbl.Position = UDim2.fromOffset(12, 8)
 	nameLbl.Size = UDim2.new(1, -150, 0, 24)
@@ -1731,37 +1417,45 @@ function UnitsModalUI.Init(controllers: any)
 	nameLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	nameLbl.Text = "Unit"
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLbl.ZIndex = 48
+	nameLbl.ZIndex = 49
 	nameLbl.Parent = body
 	AnimeTheme.ApplyTextStroke(nameLbl, 1.8)
 	inspectorNameLabel = nameLbl
 
+	local rarBox = AnimeTheme.CreateInnerCard(
+		body,
+		UDim2.fromOffset(72, 20),
+		UDim2.new(1, -68, 0, 9),
+		AnimeTheme.Colors.MutedBorder,
+		48,
+		Vector2.new(1, 0)
+	)
 	local rarPill = Instance.new("TextLabel")
-	rarPill.AnchorPoint = Vector2.new(1, 0)
-	rarPill.Position = UDim2.new(1, -68, 0, 9)
-	rarPill.Size = UDim2.fromOffset(74, 20)
-	rarPill.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	rarPill.Size = UDim2.fromScale(1, 1)
+	rarPill.BackgroundTransparency = 1
 	rarPill.Font = Enum.Font.GothamBold
 	rarPill.TextSize = 10
 	rarPill.Text = "COMMON"
-	rarPill.ZIndex = 48
-	rarPill.Parent = body
-	AnimeTheme.AddCorner(rarPill, UDim.new(1, 0))
-	AnimeTheme.AddStroke(rarPill, 1.3, AnimeTheme.Colors.MutedBorder, 0)
+	rarPill.ZIndex = 50
+	rarPill.Parent = rarBox
 	inspectorRarityPill = rarPill
 
+	local potBox = AnimeTheme.CreateInnerCard(
+		body,
+		UDim2.fromOffset(52, 20),
+		UDim2.new(1, -10, 0, 9),
+		AnimeTheme.Colors.Units.Neon,
+		48,
+		Vector2.new(1, 0)
+	)
 	local potPill = Instance.new("TextLabel")
-	potPill.AnchorPoint = Vector2.new(1, 0)
-	potPill.Position = UDim2.new(1, -10, 0, 9)
-	potPill.Size = UDim2.fromOffset(52, 20)
-	potPill.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	potPill.Size = UDim2.fromScale(1, 1)
+	potPill.BackgroundTransparency = 1
 	potPill.Font = Enum.Font.FredokaOne
 	potPill.TextSize = 11
 	potPill.Text = "POT: S"
-	potPill.ZIndex = 48
-	potPill.Parent = body
-	AnimeTheme.AddCorner(potPill, UDim.new(1, 0))
-	AnimeTheme.AddStroke(potPill, 1.4, AnimeTheme.Colors.TextGold, 0)
+	potPill.ZIndex = 50
+	potPill.Parent = potBox
 	inspectorPotPill = potPill
 
 	local subLbl = Instance.new("TextLabel")
@@ -1774,28 +1468,37 @@ function UnitsModalUI.Init(controllers: any)
 	subLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	subLbl.Text = "Passive: -- | Skill: --"
 	subLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	subLbl.ZIndex = 48
+	subLbl.ZIndex = 49
 	subLbl.Parent = body
 	inspectorSubLabel = subLbl
 
-	-- Y: 50..226 Center 3D Rig Stage flanked by 4 Equipment Slots (46x46)
-	local stageHalo = Instance.new("Frame")
-	stageHalo.AnchorPoint = Vector2.new(0.5, 0)
-	stageHalo.Position = UDim2.new(0.5, 0, 0, 52)
-	stageHalo.Size = UDim2.new(0.58, 0, 0, 174)
-	stageHalo.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-	stageHalo.ZIndex = 47
-	stageHalo.Parent = body
-	AnimeTheme.AddCorner(stageHalo, UDim.new(0, 12))
-	AnimeTheme.AddStroke(stageHalo, 1.4, AnimeTheme.Colors.Units.Dark, 0.35)
+	-- Center Stage + AI Chrome_UnitPedestal + 3D R15 Viewport
+	local stageHalo = AnimeTheme.CreateInnerCard(
+		body,
+		UDim2.new(0.56, 0, 0, 174),
+		UDim2.new(0.5, 0, 0, 52),
+		AnimeTheme.Colors.Units.Dark,
+		47,
+		Vector2.new(0.5, 0)
+	)
+
+	AnimeIcons.CreateImage(stageHalo, "Chrome_UnitPedestal", {
+		Name = "UnitPedestalAI",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -4),
+		Size = UDim2.fromOffset(170, 58),
+		ZIndex = 48,
+	})
 
 	local rigHolder = Instance.new("Frame")
-	rigHolder.Size = UDim2.fromScale(1, 1)
+	rigHolder.Position = UDim2.fromOffset(0, 0)
+	rigHolder.Size = UDim2.new(1, 0, 1, -18)
 	rigHolder.BackgroundTransparency = 1
-	rigHolder.ZIndex = 48
+	rigHolder.ZIndex = 49
 	rigHolder.Parent = stageHalo
 	inspectorRigHolder = rigHolder
 
+	-- 4 Flanking Chrome_SlotFrame Equipment Slots
 	local slotPositions: { { Slot: Types.EquipmentSlot, AnchorX: number, Pos: UDim2 } } = {
 		{ Slot = "Weapon", AnchorX = 0, Pos = UDim2.fromOffset(10, 72) },
 		{ Slot = "Armor", AnchorX = 0, Pos = UDim2.fromOffset(10, 130) },
@@ -1807,38 +1510,46 @@ function UnitsModalUI.Init(controllers: any)
 		gBtn.Name = "GearSlot_" .. sCfg.Slot
 		gBtn.AnchorPoint = Vector2.new(sCfg.AnchorX, 0)
 		gBtn.Position = sCfg.Pos
-		gBtn.Size = UDim2.fromOffset(46, 46)
-		gBtn.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+		gBtn.Size = UDim2.fromOffset(50, 50)
+		gBtn.BackgroundTransparency = 1
 		gBtn.AutoButtonColor = false
 		gBtn.Text = ""
 		gBtn.ZIndex = 49
 		gBtn.Parent = body
-		AnimeTheme.AddCorner(gBtn, UDim.new(0, 9))
-		local gStroke = AnimeTheme.AddStroke(gBtn, 1.5, AnimeTheme.Colors.MutedBorder, 0)
 
-		local iHolder = Instance.new("Frame")
-		iHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-		iHolder.Position = UDim2.fromScale(0.5, 0.44)
-		iHolder.Size = UDim2.fromOffset(26, 26)
-		iHolder.BackgroundTransparency = 1
-		iHolder.ZIndex = 50
-		iHolder.Parent = gBtn
+		local sCard = AnimeTheme.CreateSlotCard(
+			gBtn,
+			UDim2.fromScale(1, 1),
+			UDim2.fromOffset(0, 0),
+			AnimeTheme.Colors.MutedBorder,
+			49,
+			AnimeTheme.Colors.SlotBg
+		)
+
+		local iconImg = AnimeIcons.CreateImage(sCard.Inner, SLOT_ART_KEYS[sCfg.Slot], {
+			Name = "GearSlotIconAI",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.44),
+			Size = UDim2.fromOffset(28, 28),
+			DropShadow = true,
+			ZIndex = 51,
+		})
 
 		local tLbl = Instance.new("TextLabel")
 		tLbl.AnchorPoint = Vector2.new(0.5, 1)
-		tLbl.Position = UDim2.new(0.5, 0, 1, -1)
-		tLbl.Size = UDim2.fromOffset(44, 12)
+		tLbl.Position = UDim2.new(0.5, 0, 1, -2)
+		tLbl.Size = UDim2.fromOffset(46, 12)
 		tLbl.BackgroundTransparency = 1
 		tLbl.Font = Enum.Font.GothamBold
 		tLbl.TextSize = 8
 		tLbl.TextColor3 = AnimeTheme.Colors.TextMuted
 		tLbl.Text = SLOT_SHORT_TAGS[sCfg.Slot]
-		tLbl.ZIndex = 51
+		tLbl.ZIndex = 53
 		tLbl.Parent = gBtn
 
 		local eLbl = Instance.new("TextLabel")
 		eLbl.AnchorPoint = Vector2.new(1, 0)
-		eLbl.Position = UDim2.new(1, -3, 0, 1)
+		eLbl.Position = UDim2.new(1, -3, 0, 2)
 		eLbl.Size = UDim2.fromOffset(22, 12)
 		eLbl.BackgroundTransparency = 1
 		eLbl.Font = Enum.Font.FredokaOne
@@ -1846,19 +1557,18 @@ function UnitsModalUI.Init(controllers: any)
 		eLbl.TextXAlignment = Enum.TextXAlignment.Right
 		eLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 		eLbl.Text = "+"
-		eLbl.ZIndex = 51
+		eLbl.ZIndex = 53
 		eLbl.Parent = gBtn
 
 		gearSlotRefs[sCfg.Slot] = {
 			Slot = sCfg.Slot,
+			SlotCard = sCard,
 			Button = gBtn,
-			Stroke = gStroke,
-			IconHolder = iHolder,
+			IconImage = iconImg,
 			TagLabel = tLbl,
 			EnhLabel = eLbl,
 		}
 
-		-- Clicking any of the 4 gear slots opens the Equipment tab pre-filtered to that slot!
 		gBtn.MouseButton1Click:Connect(function()
 			playSFX("Button")
 			equipFilter = sCfg.Slot :: EquipFilterMode
@@ -1866,7 +1576,7 @@ function UnitsModalUI.Init(controllers: any)
 		end)
 	end
 
-	-- Y: 232..258 Slim EXP Bar
+	-- EXP Bar (Chrome_ProgressTrack + Chrome_ProgressFill)
 	local expL = Instance.new("TextLabel")
 	expL.Position = UDim2.fromOffset(12, 232)
 	expL.Size = UDim2.new(0.5, -12, 0, 15)
@@ -1876,7 +1586,7 @@ function UnitsModalUI.Init(controllers: any)
 	expL.TextXAlignment = Enum.TextXAlignment.Left
 	expL.TextColor3 = AnimeTheme.Colors.TextPrimary
 	expL.Text = "Lv. 1 / 50"
-	expL.ZIndex = 48
+	expL.ZIndex = 49
 	expL.Parent = body
 	expLeftLabel = expL
 
@@ -1889,46 +1599,42 @@ function UnitsModalUI.Init(controllers: any)
 	expR.TextXAlignment = Enum.TextXAlignment.Right
 	expR.TextColor3 = AnimeTheme.Colors.TextGold
 	expR.Text = "0 XP Left"
-	expR.ZIndex = 48
+	expR.ZIndex = 49
 	expR.Parent = body
 	expRightLabel = expR
 
-	local expTrack = Instance.new("Frame")
-	expTrack.Position = UDim2.fromOffset(12, 250)
-	expTrack.Size = UDim2.new(1, -24, 0, 6)
-	expTrack.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-	expTrack.BorderSizePixel = 0
-	expTrack.ZIndex = 48
-	expTrack.Parent = body
-	AnimeTheme.AddCorner(expTrack, UDim.new(1, 0))
-	local expFill = Instance.new("Frame")
-	expFill.Size = UDim2.fromScale(0, 1)
-	expFill.BackgroundColor3 = AnimeTheme.Colors.Units.Neon
-	expFill.BorderSizePixel = 0
-	expFill.ZIndex = 49
-	expFill.Parent = expTrack
-	AnimeTheme.AddCorner(expFill, UDim.new(1, 0))
-	expBarFill = expFill
+	expProgBar = AnimeTheme.CreateProgressBar(
+		body,
+		UDim2.fromOffset(12, 249),
+		UDim2.new(1, -24, 0, 12),
+		AnimeTheme.Colors.Units.Neon,
+		49
+	)
 
-	-- Y: 262..310 Three Boxed Stat Cards (DMG, HP, SPD)
-	dmgStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.fromOffset(12, 264), UDim2.new(0.31, -4, 0, 46), "DMG", AnimeTheme.Colors.StatDMG, 48)
-	hpStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.new(0.345, 0, 0, 264), UDim2.new(0.31, -4, 0, 46), "HP", AnimeTheme.Colors.StatHP, 48)
-	spdStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.new(0.69, 0, 0, 264), UDim2.new(0.31, -10, 0, 46), "SPD", AnimeTheme.Colors.StatSPD, 48)
+	-- 3 Horizontal Boxed Stat Cards with AI Icons (Stat_DMG, Stat_HP, Stat_SPD)
+	dmgStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.fromOffset(12, 265), UDim2.new(0.31, -4, 0, 48), "DMG", "Stat_DMG", AnimeTheme.Colors.StatDMG, 49)
+	hpStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.new(0.345, 0, 0, 265), UDim2.new(0.31, -4, 0, 48), "HP", "Stat_HP", AnimeTheme.Colors.StatHP, 49)
+	spdStatCard = AnimeTheme.CreateBoxedStatCard(body, UDim2.new(0.69, 0, 0, 265), UDim2.new(0.31, -10, 0, 48), "SPD", "Stat_SPD", AnimeTheme.Colors.StatSPD, 49)
 
+	local stBox = AnimeTheme.CreateInnerCard(
+		body,
+		UDim2.new(1, -24, 0, 22),
+		UDim2.fromOffset(12, 319),
+		AnimeTheme.Colors.Divider,
+		49
+	)
 	local stLbl = Instance.new("TextLabel")
-	stLbl.Position = UDim2.fromOffset(12, 318)
-	stLbl.Size = UDim2.new(1, -24, 0, 20)
-	stLbl.BackgroundColor3 = AnimeTheme.Colors.SlotBg
+	stLbl.Size = UDim2.fromScale(1, 1)
+	stLbl.BackgroundTransparency = 1
 	stLbl.Font = Enum.Font.GothamBold
 	stLbl.TextSize = 11
 	stLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	stLbl.Text = "[IN BAG] | Evo Stage"
-	stLbl.ZIndex = 48
-	stLbl.Parent = body
-	AnimeTheme.AddCorner(stLbl, UDim.new(0, 6))
+	stLbl.ZIndex = 51
+	stLbl.Parent = stBox
 	inspectorStatusLabel = stLbl
 
-	-- Full-Width Bottom Action Dock (Lock, Feed EXP, Evolve, Unequip, Equip)
+	-- Bottom 5 Chrome_BtnJuicy Action Buttons (Lock, Feed EXP, Evolve, Unequip, Equip)
 	local dock = Instance.new("Frame")
 	dock.Position = UDim2.new(0, 0, 1, -42)
 	dock.Size = UDim2.new(1, 0, 0, 40)
@@ -2055,21 +1761,20 @@ function UnitsModalUI.Init(controllers: any)
 
 	local eqModes: { EquipFilterMode } = { "All", "Weapon", "Armor", "Boots", "Necklace" }
 	for idx, m in ipairs(eqModes) do
-		equipFilterTabs[m] = AnimeTheme.CreatePillTab(eqFilterBar, m .. " (0)", UDim2.fromOffset(118, 28), AnimeTheme.Colors.Equipment.Dark, function()
+		equipFilterTabs[m] = AnimeTheme.CreatePillTab(eqFilterBar, m .. " (0)", UDim2.fromOffset(118, 28), AnimeTheme.Colors.Equipment.Neon, function()
 			playSFX("Button")
 			equipFilter = m
 			refreshEquipmentTab(UIComponents.GetProfile())
 		end, idx, 48)
 	end
 
-	local eqLeft = Instance.new("Frame")
-	eqLeft.Position = UDim2.fromOffset(0, 38)
-	eqLeft.Size = UDim2.new(0.62, -6, 1, -38)
-	eqLeft.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	eqLeft.ZIndex = 46
-	eqLeft.Parent = eCont
-	AnimeTheme.AddCorner(eqLeft, UDim.new(0, 12))
-	AnimeTheme.AddStroke(eqLeft, 1.5, AnimeTheme.Colors.Divider, 0)
+	local eqLeft = AnimeTheme.CreateInnerCard(
+		eCont,
+		UDim2.new(0.62, -6, 1, -38),
+		UDim2.fromOffset(0, 38),
+		AnimeTheme.Colors.Divider,
+		46
+	)
 
 	local eqScroll = Instance.new("ScrollingFrame")
 	eqScroll.Position = UDim2.fromOffset(8, 8)
@@ -2089,57 +1794,77 @@ function UnitsModalUI.Init(controllers: any)
 	eqGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	eqGrid.Parent = eqScroll
 
-	local eqRight = Instance.new("Frame")
-	eqRight.Position = UDim2.new(0.62, 6, 0, 38)
-	eqRight.Size = UDim2.new(0.38, -6, 1, -38)
-	eqRight.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	eqRight.ZIndex = 46
-	eqRight.Parent = eCont
-	AnimeTheme.AddCorner(eqRight, UDim.new(0, 12))
-	AnimeTheme.AddStroke(eqRight, 1.6, AnimeTheme.Colors.Equipment.Neon, 0.35)
+	local eqRight = AnimeTheme.CreateInnerCard(
+		eCont,
+		UDim2.new(0.38, -6, 1, -38),
+		UDim2.new(0.62, 6, 0, 38),
+		AnimeTheme.Colors.Equipment.Neon,
+		46
+	)
+
+	local detIconSlot = AnimeTheme.CreateSlotCard(
+		eqRight,
+		UDim2.fromOffset(64, 64),
+		UDim2.fromOffset(16, 16),
+		AnimeTheme.Colors.Equipment.Neon,
+		48,
+		AnimeTheme.Colors.SlotBg
+	)
+	equipDetailIconImg = AnimeIcons.CreateImage(detIconSlot.Inner, "Equip_Weapon", {
+		Name = "EquipDetailIconAI",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.84, 0.84),
+		DropShadow = true,
+		ZIndex = 50,
+	})
 
 	equipDetailName = Instance.new("TextLabel")
-	equipDetailName.Position = UDim2.fromOffset(16, 16)
-	equipDetailName.Size = UDim2.new(1, -32, 0, 28)
+	equipDetailName.Position = UDim2.fromOffset(90, 16)
+	equipDetailName.Size = UDim2.new(1, -102, 0, 32)
 	equipDetailName.BackgroundTransparency = 1
 	equipDetailName.Font = Enum.Font.FredokaOne
-	equipDetailName.TextSize = 18
+	equipDetailName.TextSize = 17
+	equipDetailName.TextWrapped = true
 	equipDetailName.TextXAlignment = Enum.TextXAlignment.Left
 	equipDetailName.TextColor3 = AnimeTheme.Colors.TextPrimary
 	equipDetailName.Text = "Select Equipment"
-	equipDetailName.TextTruncate = Enum.TextTruncate.AtEnd
-	equipDetailName.ZIndex = 48
+	equipDetailName.ZIndex = 49
 	equipDetailName.Parent = eqRight
 	AnimeTheme.ApplyTextStroke(equipDetailName, 1.8)
 
 	equipDetailRarity = Instance.new("TextLabel")
-	equipDetailRarity.Position = UDim2.fromOffset(16, 48)
-	equipDetailRarity.Size = UDim2.new(1, -32, 0, 20)
+	equipDetailRarity.Position = UDim2.fromOffset(90, 52)
+	equipDetailRarity.Size = UDim2.new(1, -102, 0, 20)
 	equipDetailRarity.BackgroundTransparency = 1
 	equipDetailRarity.Font = Enum.Font.GothamBold
-	equipDetailRarity.TextSize = 13
+	equipDetailRarity.TextSize = 12
 	equipDetailRarity.TextXAlignment = Enum.TextXAlignment.Left
 	equipDetailRarity.TextColor3 = AnimeTheme.Colors.Equipment.Neon
 	equipDetailRarity.Text = "--"
-	equipDetailRarity.ZIndex = 48
+	equipDetailRarity.ZIndex = 49
 	equipDetailRarity.Parent = eqRight
 
+	local statBox = AnimeTheme.CreateInnerCard(
+		eqRight,
+		UDim2.new(1, -32, 0, 40),
+		UDim2.fromOffset(16, 92),
+		AnimeTheme.Colors.TextGreen,
+		48
+	)
 	equipDetailStat = Instance.new("TextLabel")
-	equipDetailStat.Position = UDim2.fromOffset(16, 86)
-	equipDetailStat.Size = UDim2.new(1, -32, 0, 38)
-	equipDetailStat.BackgroundColor3 = AnimeTheme.Colors.CardBg
+	equipDetailStat.Size = UDim2.fromScale(1, 1)
+	equipDetailStat.BackgroundTransparency = 1
 	equipDetailStat.Font = Enum.Font.FredokaOne
 	equipDetailStat.TextSize = 18
 	equipDetailStat.TextColor3 = AnimeTheme.Colors.TextGreen
 	equipDetailStat.Text = "--"
-	equipDetailStat.ZIndex = 48
-	equipDetailStat.Parent = eqRight
-	AnimeTheme.AddCorner(equipDetailStat, UDim.new(0, 8))
-	AnimeTheme.AddStroke(equipDetailStat, 1.4, AnimeTheme.Colors.Divider, 0)
+	equipDetailStat.ZIndex = 50
+	equipDetailStat.Parent = statBox
 
 	equipDetailBonus = Instance.new("TextLabel")
-	equipDetailBonus.Position = UDim2.fromOffset(16, 136)
-	equipDetailBonus.Size = UDim2.new(1, -32, 0, 44)
+	equipDetailBonus.Position = UDim2.fromOffset(16, 142)
+	equipDetailBonus.Size = UDim2.new(1, -32, 0, 42)
 	equipDetailBonus.BackgroundTransparency = 1
 	equipDetailBonus.Font = Enum.Font.Gotham
 	equipDetailBonus.TextSize = 12
@@ -2148,11 +1873,11 @@ function UnitsModalUI.Init(controllers: any)
 	equipDetailBonus.TextYAlignment = Enum.TextYAlignment.Top
 	equipDetailBonus.TextColor3 = AnimeTheme.Colors.TextSecondary
 	equipDetailBonus.Text = ""
-	equipDetailBonus.ZIndex = 48
+	equipDetailBonus.ZIndex = 49
 	equipDetailBonus.Parent = eqRight
 
 	equipDetailOwner = Instance.new("TextLabel")
-	equipDetailOwner.Position = UDim2.fromOffset(16, 190)
+	equipDetailOwner.Position = UDim2.fromOffset(16, 188)
 	equipDetailOwner.Size = UDim2.new(1, -32, 0, 22)
 	equipDetailOwner.BackgroundTransparency = 1
 	equipDetailOwner.Font = Enum.Font.GothamBold
@@ -2160,7 +1885,7 @@ function UnitsModalUI.Init(controllers: any)
 	equipDetailOwner.TextXAlignment = Enum.TextXAlignment.Left
 	equipDetailOwner.TextColor3 = AnimeTheme.Colors.TextGold
 	equipDetailOwner.Text = ""
-	equipDetailOwner.ZIndex = 48
+	equipDetailOwner.ZIndex = 49
 	equipDetailOwner.Parent = eqRight
 
 	equipEquipBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
@@ -2234,35 +1959,6 @@ function UnitsModalUI.Init(controllers: any)
 			end
 		end,
 	})
-
-	-- ==================== TAB 3: PRESETS ====================
-	local pCont = Instance.new("Frame")
-	pCont.Size = UDim2.fromScale(1, 1)
-	pCont.BackgroundColor3 = Color3.fromHex("#0B0F19")
-	pCont.Visible = false
-	pCont.ZIndex = 45
-	pCont.Parent = shell.ContentArea
-	AnimeTheme.AddCorner(pCont, UDim.new(0, 12))
-	AnimeTheme.AddStroke(pCont, 1.5, AnimeTheme.Colors.Divider, 0)
-	presetsTabContainer = pCont
-
-	local pScroll = Instance.new("ScrollingFrame")
-	pScroll.Position = UDim2.fromOffset(10, 10)
-	pScroll.Size = UDim2.new(1, -20, 1, -20)
-	pScroll.BackgroundTransparency = 1
-	pScroll.BorderSizePixel = 0
-	pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	pScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	pScroll.ScrollBarThickness = 5
-	pScroll.ZIndex = 46
-	pScroll.Parent = pCont
-	presetsScroll = pScroll
-
-	local pList = Instance.new("UIListLayout")
-	pList.FillDirection = Enum.FillDirection.Vertical
-	pList.Padding = UDim.new(0, 10)
-	pList.SortOrder = Enum.SortOrder.LayoutOrder
-	pList.Parent = pScroll
 
 	setTab("Units")
 end

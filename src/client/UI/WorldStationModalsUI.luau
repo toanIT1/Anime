@@ -248,50 +248,6 @@ local function createRpgBevelButton(cfg: {
 		OnActivated = cfg.OnActivated,
 	})
 
-	handle.OuterStroke.Thickness = 2.2
-
-	local glossBand = handle.Button:FindFirstChild("GlossHighlight")
-	if glossBand and glossBand:IsA("Frame") then
-		glossBand.Position = UDim2.new(0.5, 0, 0, 2)
-		glossBand.Size = UDim2.new(1, -6, 0.36, 0)
-		glossBand.BackgroundTransparency = 0.76
-	end
-
-	local bottomBevel = Instance.new("Frame")
-	bottomBevel.Name = "BottomBevel"
-	bottomBevel.AnchorPoint = Vector2.new(0.5, 1)
-	bottomBevel.Position = UDim2.new(0.5, 0, 1, -1)
-	bottomBevel.Size = UDim2.new(1, -2, 0, 7)
-	bottomBevel.BackgroundColor3 = Color3.fromRGB(6, 10, 18)
-	bottomBevel.BackgroundTransparency = 0.44
-	bottomBevel.BorderSizePixel = 0
-	bottomBevel.ZIndex = baseZ + 1
-	bottomBevel.Parent = handle.Button
-
-	local bevelCorner = Instance.new("UICorner")
-	bevelCorner.CornerRadius = UDim.new(0, 8)
-	bevelCorner.Parent = bottomBevel
-
-	local innerRim = Instance.new("Frame")
-	innerRim.Name = "InnerRim"
-	innerRim.AnchorPoint = Vector2.new(0.5, 0.5)
-	innerRim.Position = UDim2.fromScale(0.5, 0.5)
-	innerRim.Size = UDim2.new(1, -4, 1, -4)
-	innerRim.BackgroundTransparency = 1
-	innerRim.ZIndex = baseZ + 2
-	innerRim.Parent = handle.Button
-
-	local rimCorner = Instance.new("UICorner")
-	rimCorner.CornerRadius = UDim.new(0, 8)
-	rimCorner.Parent = innerRim
-
-	local rimStroke = Instance.new("UIStroke")
-	rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rimStroke.Color = Color3.fromRGB(255, 245, 210)
-	rimStroke.Thickness = 1.3
-	rimStroke.Transparency = 0.55
-	rimStroke.Parent = innerRim
-
 	if cfg.EmblemIcon and cfg.EmblemIcon ~= "" then
 		local emblemBadge = Instance.new("Frame")
 		emblemBadge.Name = "EmblemBadge"
@@ -307,13 +263,6 @@ local function createRpgBevelButton(cfg: {
 		local emblemCorner = Instance.new("UICorner")
 		emblemCorner.CornerRadius = UITheme.Corners.Pill
 		emblemCorner.Parent = emblemBadge
-
-		local emblemStroke = Instance.new("UIStroke")
-		emblemStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		emblemStroke.Color = Color3.fromRGB(255, 240, 200)
-		emblemStroke.Thickness = 1.2
-		emblemStroke.Transparency = 0.5
-		emblemStroke.Parent = emblemBadge
 
 		local emblemIcon = Instance.new("Frame")
 		emblemIcon.Name = "EmblemIcon"

@@ -7,6 +7,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
+local AnimeIcons = require(script.Parent.AnimeIcons)
 local UIComponents = require(script.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
@@ -42,13 +43,13 @@ local isClaiming = false
 local modalShell: UIComponents.ModalShellHandle? = nil
 local tabHandles: { [Types.WorldId]: AnimeTheme.PillTabHandle } = {}
 local gridScroll: ScrollingFrame? = nil
-local segBarHandle: { Container: Frame, SetProgress: (number) -> (), SetFillColor: (Color3) -> () }? = nil
+local progBarHandle: AnimeTheme.ProgressBarHandle? = nil
 local bonusLabel: TextLabel? = nil
 local claimBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 
 local function clearChildren(container: Instance)
 	for _, c in ipairs(container:GetChildren()) do
-		if not c:IsA("UIGridLayout") and not c:IsA("UIListLayout") and not c:IsA("UIPadding") then
+		if not c:IsA("UIGridLayout") and not c:IsA("UIListLayout") and not c:IsA("UIPadding") and c.Name ~= "ChromeFrame" then
 			c:Destroy()
 		end
 	end
@@ -117,46 +118,41 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 		end
 		local rSpec = AnimeTheme.Colors.Rarity[def.Rarity] or AnimeTheme.Colors.Rarity.Common
 
-		local card = Instance.new("Frame")
+		local card = AnimeTheme.CreateInnerCard(
+			grid,
+			UDim2.fromOffset(240, 108),
+			UDim2.fromOffset(0, 0),
+			if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider,
+			47
+		)
 		card.Name = "IndexCard_" .. def.Id
 		card.LayoutOrder = idx
-		card.BackgroundColor3 = if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
-		card.ZIndex = 47
-		card.Parent = grid
-		AnimeTheme.AddCorner(card, UDim.new(0, 12))
-		AnimeTheme.AddStroke(card, if isUnlocked then 2.2 else 1.5, if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider, 0)
 
-		-- Left 82x92 3D Portrait (or Silhouette + "?")
-		local pBox = Instance.new("Frame")
-		pBox.AnchorPoint = Vector2.new(0, 0.5)
-		pBox.Position = UDim2.new(0, 8, 0.5, 0)
-		pBox.Size = UDim2.fromOffset(82, 92)
-		pBox.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-		pBox.ClipsDescendants = true
-		pBox.ZIndex = 48
-		pBox.Parent = card
-		AnimeTheme.AddCorner(pBox, UDim.new(0, 9))
-		AnimeTheme.AddStroke(pBox, 1.4, if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder, 0.25)
+		-- Left 84x90 AI Chrome_SlotFrame containing either 3D portrait (unlocked) or AI Icon_IndexLocked (locked)
+		local slotHandle = AnimeTheme.CreateSlotCard(
+			card,
+			UDim2.fromOffset(84, 90),
+			UDim2.new(0, 8, 0.5, -45),
+			if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder,
+			48,
+			if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
+		)
 
-		PortraitAndIconRenderer.AttachUnitBustPortrait(pBox, def.Id, not isUnlocked)
-
-		if not isUnlocked then
-			local qLbl = Instance.new("TextLabel")
-			qLbl.Size = UDim2.fromScale(1, 1)
-			qLbl.BackgroundTransparency = 1
-			qLbl.Font = Enum.Font.FredokaOne
-			qLbl.TextSize = 32
-			qLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-			qLbl.Text = "?"
-			qLbl.ZIndex = 51
-			qLbl.Parent = pBox
-			AnimeTheme.ApplyTextStroke(qLbl, 2.2)
+		if isUnlocked then
+			PortraitAndIconRenderer.AttachUnitBustPortrait(slotHandle.Inner, def.Id, false)
+		else
+			AnimeIcons.CreateImage(slotHandle.Inner, "Icon_IndexLocked", {
+				Name = "IndexLockedAI",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.84, 0.84),
+				ZIndex = 50,
+			})
 		end
 
-		-- Right Metadata
 		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.fromOffset(98, 12)
-		nameLbl.Size = UDim2.new(1, -106, 0, 34)
+		nameLbl.Position = UDim2.fromOffset(100, 12)
+		nameLbl.Size = UDim2.new(1, -108, 0, 34)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.Font = Enum.Font.FredokaOne
 		nameLbl.TextSize = 15
@@ -170,44 +166,44 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 		AnimeTheme.ApplyTextStroke(nameLbl, 1.6)
 
 		local rarLbl = Instance.new("TextLabel")
-		rarLbl.Position = UDim2.fromOffset(98, 50)
-		rarLbl.Size = UDim2.new(1, -106, 0, 18)
+		rarLbl.Position = UDim2.fromOffset(100, 50)
+		rarLbl.Size = UDim2.new(1, -108, 0, 18)
 		rarLbl.BackgroundTransparency = 1
 		rarLbl.Font = Enum.Font.GothamBold
 		rarLbl.TextSize = 11
 		rarLbl.TextXAlignment = Enum.TextXAlignment.Left
 		rarLbl.TextColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.TextMuted
-		rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "UNDISCOVERED"
+		rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
 		rarLbl.ZIndex = 49
 		rarLbl.Parent = card
 
-		local statusPill = Instance.new("TextLabel")
-		statusPill.Position = UDim2.fromOffset(98, 74)
-		statusPill.Size = UDim2.fromOffset(82, 22)
-		statusPill.BackgroundColor3 = if isUnlocked then Color3.fromHex("#0B2A1A") else AnimeTheme.Colors.PanelBg
-		statusPill.Font = Enum.Font.GothamBold
-		statusPill.TextSize = 10
-		statusPill.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
-		statusPill.Text = if isUnlocked then "UNLOCKED" else "Locked"
-		statusPill.ZIndex = 49
-		statusPill.Parent = card
-		AnimeTheme.AddCorner(statusPill, UDim.new(1, 0))
-		AnimeTheme.AddStroke(statusPill, 1.2, if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder, 0.2)
+		local statusHolder = AnimeTheme.CreateInnerCard(
+			card,
+			UDim2.fromOffset(88, 24),
+			UDim2.fromOffset(100, 74),
+			if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder,
+			49
+		)
+		local statusLbl = Instance.new("TextLabel")
+		statusLbl.Size = UDim2.fromScale(1, 1)
+		statusLbl.BackgroundTransparency = 1
+		statusLbl.Font = Enum.Font.GothamBold
+		statusLbl.TextSize = 10
+		statusLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
+		statusLbl.Text = if isUnlocked then "UNLOCKED" else "Locked"
+		statusLbl.ZIndex = 51
+		statusLbl.Parent = statusHolder
 	end
 
-	-- Bottom 9-Segment Progress Bar + World Bonus
+	-- Bottom AI Progress Bar + World Bonus
 	local totalCount = math.max(1, #units)
-	if segBarHandle then
-		segBarHandle.SetProgress(discCount / totalCount)
-		segBarHandle.SetFillColor(if discCount >= totalCount then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Index.Neon)
+	if progBarHandle then
+		progBarHandle.SetProgress(discCount / totalCount)
+		progBarHandle.SetFillColor(if discCount >= totalCount then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Index.Neon)
 	end
 
-	local worldCfg = (GameConfig.Worlds :: { [string]: any })[selectedWorldId]
-	local bonus = if worldCfg then worldCfg.IndexCompletionBonus else nil
-	local dmgPct = if bonus then math.floor((bonus.DamagePct or 0.15) * 100 + 0.5) else 15
-	local hpPct = if bonus then math.floor((bonus.HPPct or 0.10) * 100 + 0.5) else 10
 	if bonusLabel then
-		bonusLabel.Text = string.format("+%d%% Squad DMG & +%d%% HP World Bonus (%d/%d)", dmgPct, hpPct, discCount, totalCount)
+		bonusLabel.Text = string.format("+15%% Total Squad Damage World Bonus (%d/%d)", discCount, totalCount)
 	end
 
 	local claimedMap = if profile and profile.ClaimedWorldIndexRewards then profile.ClaimedWorldIndexRewards else {}
@@ -236,7 +232,6 @@ function IndexModalUI.Init(_controllers: any)
 		ModalId = "Index",
 		Title = "INDEX",
 		GlowTheme = "Index",
-		HeaderStyle = "TrapezoidGold",
 		Size = UDim2.fromOffset(820, 485),
 		OnOpened = function()
 			refreshUI(UIComponents.GetProfile())
@@ -249,7 +244,7 @@ function IndexModalUI.Init(_controllers: any)
 	})
 	modalShell = shell
 
-	-- TopBarSlot: 3 World Pill Tabs
+	-- TopBarSlot: 3 World Pill Tabs (Dragon Ball, One Piece, Jujutsu Kaisen)
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
 	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -262,7 +257,7 @@ function IndexModalUI.Init(_controllers: any)
 			shell.TopBarSlot,
 			info.DisplayLabel .. " (0/9)",
 			UDim2.fromOffset(154, 28),
-			AnimeTheme.Colors.Index.Dark,
+			AnimeTheme.Colors.Index.Neon,
 			function()
 				selectedWorldId = info.WorldId
 				refreshUI(UIComponents.GetProfile())
@@ -272,19 +267,25 @@ function IndexModalUI.Init(_controllers: any)
 		)
 	end
 
-	-- 3-Column x 3-Row Portrait Card Grid (Y: 0..356)
+	-- 3x3 Grid Container
+	local gridPanel = AnimeTheme.CreateInnerCard(
+		shell.ContentArea,
+		UDim2.new(1, 0, 1, -60),
+		UDim2.fromOffset(0, 0),
+		AnimeTheme.Colors.Divider,
+		46
+	)
+
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position = UDim2.fromOffset(0, 0)
-	scroll.Size = UDim2.new(1, 0, 1, -60)
-	scroll.BackgroundColor3 = Color3.fromHex("#0B0F19")
+	scroll.Position = UDim2.fromOffset(4, 4)
+	scroll.Size = UDim2.new(1, -8, 1, -8)
+	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.ScrollBarThickness = 5
-	scroll.ZIndex = 46
-	scroll.Parent = shell.ContentArea
-	AnimeTheme.AddCorner(scroll, UDim.new(0, 12))
-	AnimeTheme.AddStroke(scroll, 1.5, AnimeTheme.Colors.Divider, 0)
+	scroll.ZIndex = 47
+	scroll.Parent = gridPanel
 	gridScroll = scroll
 
 	local grid = Instance.new("UIGridLayout")
@@ -294,21 +295,20 @@ function IndexModalUI.Init(_controllers: any)
 	grid.Parent = scroll
 
 	local gPad = Instance.new("UIPadding")
-	gPad.PaddingTop = UDim.new(0, 10)
-	gPad.PaddingLeft = UDim.new(0, 10)
-	gPad.PaddingRight = UDim.new(0, 10)
-	gPad.PaddingBottom = UDim.new(0, 10)
+	gPad.PaddingTop = UDim.new(0, 8)
+	gPad.PaddingLeft = UDim.new(0, 8)
+	gPad.PaddingRight = UDim.new(0, 8)
+	gPad.PaddingBottom = UDim.new(0, 8)
 	gPad.Parent = scroll
 
-	-- Bottom World Completion Bar (Y: 100%-52)
-	local footer = Instance.new("Frame")
-	footer.Position = UDim2.new(0, 0, 1, -52)
-	footer.Size = UDim2.new(1, 0, 0, 50)
-	footer.BackgroundColor3 = AnimeTheme.Colors.PanelBg
-	footer.ZIndex = 47
-	footer.Parent = shell.ContentArea
-	AnimeTheme.AddCorner(footer, UDim.new(0, 12))
-	AnimeTheme.AddStroke(footer, 1.6, AnimeTheme.Colors.Index.Neon, 0.35)
+	-- Bottom AI Progress Bar + World Bonus Claim
+	local footer = AnimeTheme.CreateInnerCard(
+		shell.ContentArea,
+		UDim2.new(1, 0, 0, 52),
+		UDim2.new(0, 0, 1, -52),
+		AnimeTheme.Colors.Index.Neon,
+		47
+	)
 
 	local bLbl = Instance.new("TextLabel")
 	bLbl.Position = UDim2.fromOffset(14, 5)
@@ -318,19 +318,18 @@ function IndexModalUI.Init(_controllers: any)
 	bLbl.TextSize = 14
 	bLbl.TextXAlignment = Enum.TextXAlignment.Left
 	bLbl.TextColor3 = AnimeTheme.Colors.TextGold
-	bLbl.Text = "+15% Squad Damage World Bonus"
-	bLbl.ZIndex = 48
+	bLbl.Text = "+15% Total Squad Damage World Bonus (0/9)"
+	bLbl.ZIndex = 49
 	bLbl.Parent = footer
 	AnimeTheme.ApplyTextStroke(bLbl, 1.6)
 	bonusLabel = bLbl
 
-	segBarHandle = AnimeTheme.CreateSegmentedProgressBar(
+	progBarHandle = AnimeTheme.CreateProgressBar(
 		footer,
-		UDim2.fromOffset(14, 28),
-		UDim2.new(1, -196, 0, 13),
-		9,
+		UDim2.fromOffset(14, 27),
+		UDim2.new(1, -196, 0, 16),
 		AnimeTheme.Colors.Index.Neon,
-		48
+		49
 	)
 
 	claimBtnHandle = AnimeTheme.CreateJuicyButtonHandle({

@@ -2,6 +2,8 @@
 
 local TweenService = game:GetService("TweenService")
 
+local AnimeIcons = require(script.Parent.AnimeIcons)
+
 local AnimeTheme = {}
 
 export type AccentTheme = {
@@ -24,7 +26,7 @@ export type RaritySpec = {
 
 AnimeTheme.Colors = {
 	-- Obsidian Dark-Neon Core Surfaces
-	ShellBg       = Color3.fromHex("#07090F"),
+	ShellBg       = Color3.fromHex("#080A11"),
 	ShellBgBottom = Color3.fromHex("#0B0E18"),
 	PanelBg       = Color3.fromHex("#0D111C"),
 	CardBg        = Color3.fromHex("#121726"),
@@ -144,17 +146,6 @@ function AnimeTheme.AddCorner(parent: Instance, radius: UDim): UICorner
 	return c
 end
 
-function AnimeTheme.AddStroke(parent: Instance, thickness: number, color: Color3, transparency: number?): UIStroke
-	local s = Instance.new("UIStroke")
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.LineJoinMode = Enum.LineJoinMode.Round
-	s.Thickness = thickness
-	s.Color = color
-	s.Transparency = transparency or 0
-	s.Parent = parent
-	return s
-end
-
 function AnimeTheme.ApplyTextStroke(obj: TextLabel | TextButton | TextBox, thickness: number?, color: Color3?): UIStroke
 	local existing = obj:FindFirstChildOfClass("UIStroke")
 	if existing and existing.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
@@ -213,63 +204,145 @@ function AnimeTheme.FormatCompact(n: number): string
 	end
 end
 
-function AnimeTheme.CreateDoubleNeonFrame(
+local function createHotkeyBadge(parent: Instance, hotkey: string, zIndex: number): Frame
+	local badge = Instance.new("Frame")
+	badge.Name = "HotkeyBadge"
+	badge.Position = UDim2.fromOffset(-5, -5)
+	badge.Size = UDim2.fromOffset(20, 20)
+	badge.BackgroundTransparency = 1
+	badge.ZIndex = zIndex
+	badge.Parent = parent
+
+	AnimeIcons.CreateImage(badge, "Frame_CollapseBtn", {
+		Name = "BadgePlate",
+		Size = UDim2.fromScale(1, 1),
+		Tint = AnimeTheme.Colors.MutedBorder,
+		UseSlice = true,
+		ZIndex = zIndex,
+		ShowPlaceholderTag = false,
+	})
+
+	local hkLbl = Instance.new("TextLabel")
+	hkLbl.Size = UDim2.fromScale(1, 1)
+	hkLbl.BackgroundTransparency = 1
+	hkLbl.Font = Enum.Font.GothamBold
+	hkLbl.TextSize = 10
+	hkLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+	hkLbl.Text = hotkey
+	hkLbl.ZIndex = zIndex + 1
+	hkLbl.Parent = badge
+	AnimeTheme.ApplyTextStroke(hkLbl, 1.4)
+
+	return badge
+end
+
+-- ============================================================================
+-- 1. 9-SLICE AI CHROME: INNER SUB-PANEL & RARITY SLOT CARD
+-- ============================================================================
+function AnimeTheme.CreateInnerCard(
 	parent: Instance,
 	size: UDim2,
 	pos: UDim2,
-	neonColor: Color3,
-	tintBg: Color3,
-	cornerPx: number?,
-	zIndex: number?
-): (Frame, Frame)
-	local radius = cornerPx or 12
-	local z = zIndex or 10
+	tintColor: Color3?,
+	zIndex: number?,
+	anchorPoint: Vector2?
+): Frame
+	local z = zIndex or 46
+	local container = Instance.new("Frame")
+	container.Name = "AIInnerCard"
+	container.Size = size
+	container.Position = pos
+	container.AnchorPoint = anchorPoint or Vector2.new(0, 0)
+	container.BackgroundColor3 = AnimeTheme.Colors.PanelBg
+	container.BackgroundTransparency = 0.22
+	container.BorderSizePixel = 0
+	container.ZIndex = z
+	container.Parent = parent
+	AnimeTheme.AddCorner(container, UDim.new(0, 10))
 
-	local outer = Instance.new("Frame")
-	outer.Size = size
-	outer.Position = pos
-	outer.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	outer.ZIndex = z
-	outer.Parent = parent
-	AnimeTheme.AddCorner(outer, UDim.new(0, radius))
-	AnimeTheme.AddStroke(outer, 2.4, neonColor, 0)
+	AnimeIcons.CreateImage(container, "Chrome_InnerCard", {
+		Name = "ChromeFrame",
+		Size = UDim2.fromScale(1, 1),
+		Tint = tintColor or AnimeTheme.Colors.MutedBorder,
+		UseSlice = true,
+		ZIndex = z,
+		ShowPlaceholderTag = false,
+	})
 
-	local halo = Instance.new("Frame")
-	halo.Name = "GlowHalo"
-	halo.AnchorPoint = Vector2.new(0.5, 0.5)
-	halo.Position = UDim2.fromScale(0.5, 0.5)
-	halo.Size = UDim2.new(1, 6, 1, 6)
-	halo.BackgroundTransparency = 1
-	halo.ZIndex = math.max(1, z - 1)
-	halo.Parent = outer
-	AnimeTheme.AddCorner(halo, UDim.new(0, radius + 3))
-	AnimeTheme.AddStroke(halo, 3.5, neonColor, 0.72)
-
-	local inner = Instance.new("Frame")
-	inner.Name = "InnerSurface"
-	inner.AnchorPoint = Vector2.new(0.5, 0.5)
-	inner.Position = UDim2.fromScale(0.5, 0.5)
-	inner.Size = UDim2.new(1, -6, 1, -6)
-	inner.BackgroundColor3 = tintBg
-	inner.ZIndex = z + 1
-	inner.Parent = outer
-	AnimeTheme.AddCorner(inner, UDim.new(0, math.max(4, radius - 3)))
-	AnimeTheme.AddStroke(inner, 1.2, neonColor, 0.5)
-	AnimeTheme.AddGradient(inner, Color3.new(1, 1, 1), Color3.fromRGB(165, 165, 185), 115)
-
-	return outer, inner
+	return container
 end
 
-export type StoreBannerConfig = {
+export type SlotCardHandle = {
+	Root: Frame,
+	Inner: Frame,
+	FrameImage: ImageLabel,
+	SetRarityColor: (color: Color3, bgTint: Color3?) -> (),
+}
+
+function AnimeTheme.CreateSlotCard(
+	parent: Instance,
+	size: UDim2,
+	pos: UDim2,
+	rarityColor: Color3,
+	zIndex: number?,
+	bgTint: Color3?
+): SlotCardHandle
+	local z = zIndex or 48
+	local root = Instance.new("Frame")
+	root.Name = "AISlotCard"
+	root.Size = size
+	root.Position = pos
+	root.BackgroundColor3 = bgTint or AnimeTheme.Colors.SlotBg
+	root.BackgroundTransparency = 0.15
+	root.BorderSizePixel = 0
+	root.ZIndex = z
+	root.Parent = parent
+	AnimeTheme.AddCorner(root, UDim.new(0, 10))
+
+	local frameImg = AnimeIcons.CreateImage(root, "Chrome_SlotFrame", {
+		Name = "SlotBorderAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = rarityColor,
+		UseSlice = true,
+		ZIndex = z,
+		ShowPlaceholderTag = false,
+	})
+
+	local inner = Instance.new("Frame")
+	inner.Name = "SlotInner"
+	inner.AnchorPoint = Vector2.new(0.5, 0.5)
+	inner.Position = UDim2.fromScale(0.5, 0.5)
+	inner.Size = UDim2.new(1, -12, 1, -12)
+	inner.BackgroundTransparency = 1
+	inner.ClipsDescendants = true
+	inner.ZIndex = z + 2
+	inner.Parent = root
+
+	return {
+		Root = root,
+		Inner = inner,
+		FrameImage = frameImg,
+		SetRarityColor = function(color: Color3, newBg: Color3?)
+			frameImg.ImageColor3 = color
+			if newBg then
+				root.BackgroundColor3 = newBg
+			end
+		end,
+	}
+end
+
+-- ============================================================================
+-- 2. 9-SLICE AI CHROME: HUD STORE BANNER & SQUARE NEON HUD BUTTONS
+-- ============================================================================
+export type HudStoreBannerConfig = {
 	Parent: Instance,
 	Position: UDim2,
 	Size: UDim2?,
 	Hotkey: string?,
-	IconBuilder: (parent: Frame) -> (),
 	OnClick: () -> (),
 }
 
-function AnimeTheme.CreateStoreBannerButton(cfg: StoreBannerConfig): TextButton
+function AnimeTheme.CreateHudStoreBanner(cfg: HudStoreBannerConfig): TextButton
 	local sz = cfg.Size or UDim2.fromOffset(136, 42)
 	local btn = Instance.new("TextButton")
 	btn.Name = "HudBtn_Store"
@@ -278,37 +351,40 @@ function AnimeTheme.CreateStoreBannerButton(cfg: StoreBannerConfig): TextButton
 	btn.BackgroundTransparency = 1
 	btn.Position = cfg.Position
 	btn.Size = sz
+	btn.ClipsDescendants = false
 	btn.ZIndex = 15
 	btn.Parent = cfg.Parent
 
-	local outer, inner = AnimeTheme.CreateDoubleNeonFrame(
-		btn,
-		UDim2.fromScale(1, 1),
-		UDim2.fromOffset(0, 0),
-		AnimeTheme.Colors.Store.Neon,
-		AnimeTheme.Colors.Store.TintBg,
-		10,
-		15
-	)
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
 
-	local sheen = Instance.new("Frame")
-	sheen.Size = UDim2.new(1, -4, 0.45, 0)
-	sheen.Position = UDim2.fromOffset(2, 2)
-	sheen.BackgroundColor3 = AnimeTheme.Colors.Store.Light
-	sheen.BackgroundTransparency = 0.88
-	sheen.ZIndex = 17
-	sheen.Parent = inner
-	AnimeTheme.AddCorner(sheen, UDim.new(0, 6))
+	local body = Instance.new("Frame")
+	body.Name = "BannerBody"
+	body.Size = UDim2.fromScale(1, 1)
+	body.BackgroundColor3 = AnimeTheme.Colors.Store.TintBg
+	body.BackgroundTransparency = 0.25
+	body.BorderSizePixel = 0
+	body.ZIndex = 15
+	body.Parent = btn
+	AnimeTheme.AddCorner(body, UDim.new(0, 10))
 
-	local iconHolder = Instance.new("Frame")
-	iconHolder.Name = "IconHolder"
-	iconHolder.AnchorPoint = Vector2.new(0, 0.5)
-	iconHolder.Position = UDim2.new(0, 10, 0.5, 0)
-	iconHolder.Size = UDim2.fromOffset(30, 30)
-	iconHolder.BackgroundTransparency = 1
-	iconHolder.ZIndex = 18
-	iconHolder.Parent = inner
-	cfg.IconBuilder(iconHolder)
+	AnimeIcons.CreateImage(body, "Frame_HudStoreBanner", {
+		Name = "BannerFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		UseSlice = true,
+		ZIndex = 16,
+		ShowPlaceholderTag = false,
+	})
+
+	AnimeIcons.CreateImage(body, "Store", {
+		Name = "StoreIcon",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(28, 28),
+		DropShadow = true,
+		ZIndex = 18,
+	})
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "Label"
@@ -321,42 +397,28 @@ function AnimeTheme.CreateStoreBannerButton(cfg: StoreBannerConfig): TextButton
 	lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	lbl.Text = "Store"
 	lbl.ZIndex = 19
-	lbl.Parent = inner
+	lbl.Parent = body
 	AnimeTheme.ApplyTextStroke(lbl, 2.0)
 
 	if cfg.Hotkey and cfg.Hotkey ~= "" then
-		local hk = Instance.new("TextLabel")
-		hk.Name = "HotkeyBadge"
-		hk.Position = UDim2.fromOffset(-5, -5)
-		hk.Size = UDim2.fromOffset(18, 18)
-		hk.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-		hk.Font = Enum.Font.GothamBold
-		hk.TextSize = 10
-		hk.TextColor3 = AnimeTheme.Colors.TextPrimary
-		hk.Text = cfg.Hotkey
-		hk.ZIndex = 22
-		hk.Parent = btn
-		AnimeTheme.AddCorner(hk, UDim.new(1, 0))
-		AnimeTheme.AddStroke(hk, 1.4, AnimeTheme.Colors.MutedBorder, 0)
+		createHotkeyBadge(btn, cfg.Hotkey, 22)
 	end
 
 	btn.MouseEnter:Connect(function()
-		TweenService:Create(outer, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Size = UDim2.new(1, 4, 1, 3),
-			Position = UDim2.fromOffset(-2, -1),
+		TweenService:Create(uiScale, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.05,
 		}):Play()
 	end)
 	btn.MouseLeave:Connect(function()
-		TweenService:Create(outer, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
-			Size = UDim2.fromScale(1, 1),
-			Position = UDim2.fromOffset(0, 0),
+		TweenService:Create(uiScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+			Scale = 1.0,
 		}):Play()
 	end)
 	btn.MouseButton1Click:Connect(function()
-		outer.Position = UDim2.fromOffset(0, 2)
+		body.Position = UDim2.fromOffset(0, 2)
 		task.delay(0.08, function()
-			if outer and outer.Parent then
-				outer.Position = UDim2.fromOffset(0, 0)
+			if body.Parent then
+				body.Position = UDim2.fromOffset(0, 0)
 			end
 		end)
 		cfg.OnClick()
@@ -372,14 +434,22 @@ export type SquareHudConfig = {
 	SizePx: number?,
 	LabelText: string,
 	Hotkey: string?,
+	ArtKey: string,
 	NeonColor: Color3,
-	TintBg: Color3,
+	TintBg: Color3?,
 	ZIndex: number?,
-	IconBuilder: (parent: Frame) -> (),
 	OnClick: () -> (),
 }
 
-function AnimeTheme.CreateSquareNeonHudButton(cfg: SquareHudConfig): TextButton
+export type SquareHudHandle = {
+	Button: TextButton,
+	FrameImage: ImageLabel,
+	IconImage: ImageLabel,
+	Label: TextLabel,
+	SetTint: (color: Color3) -> (),
+}
+
+function AnimeTheme.CreateHudSquareButton(cfg: SquareHudConfig): SquareHudHandle
 	local px = cfg.SizePx or 64
 	local baseZ = cfg.ZIndex or 15
 
@@ -394,35 +464,51 @@ function AnimeTheme.CreateSquareNeonHudButton(cfg: SquareHudConfig): TextButton
 	btn.ZIndex = baseZ
 	btn.Parent = cfg.Parent
 
-	local outer, inner = AnimeTheme.CreateDoubleNeonFrame(
-		btn,
-		UDim2.fromScale(1, 1),
-		UDim2.fromOffset(0, 0),
-		cfg.NeonColor,
-		cfg.TintBg,
-		12,
-		baseZ
-	)
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
 
-	local topGloss = Instance.new("Frame")
-	topGloss.Name = "TopGloss"
-	topGloss.Size = UDim2.new(1, -4, 0.38, 0)
-	topGloss.Position = UDim2.fromOffset(2, 2)
-	topGloss.BackgroundColor3 = cfg.NeonColor
-	topGloss.BackgroundTransparency = 0.86
-	topGloss.ZIndex = baseZ + 2
-	topGloss.Parent = inner
-	AnimeTheme.AddCorner(topGloss, UDim.new(0, 7))
+	local body = Instance.new("Frame")
+	body.Name = "SquareBody"
+	body.Size = UDim2.fromScale(1, 1)
+	body.BackgroundColor3 = cfg.TintBg or AnimeTheme.Colors.ShellBg
+	body.BackgroundTransparency = 0.25
+	body.BorderSizePixel = 0
+	body.ClipsDescendants = true
+	body.ZIndex = baseZ
+	body.Parent = btn
+	AnimeTheme.AddCorner(body, UDim.new(0, 11))
 
-	local iconHolder = Instance.new("Frame")
-	iconHolder.Name = "IconHolder"
-	iconHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-	iconHolder.Position = UDim2.new(0.5, 0, 0.44, 0)
-	iconHolder.Size = UDim2.fromScale(0.62, 0.62)
-	iconHolder.BackgroundTransparency = 1
-	iconHolder.ZIndex = baseZ + 3
-	iconHolder.Parent = inner
-	cfg.IconBuilder(iconHolder)
+	local frameImg = AnimeIcons.CreateImage(body, "Frame_HudSquareBtn", {
+		Name = "SquareFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = cfg.NeonColor,
+		UseSlice = true,
+		ZIndex = baseZ + 1,
+		ShowPlaceholderTag = false,
+	})
+
+	AnimeIcons.CreateImage(body, "Chrome_HudPattern", {
+		Name = "PatternTile",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -10, 1, -10),
+		Tint = cfg.NeonColor,
+		TileSize = UDim2.fromOffset(48, 48),
+		ImageTransparency = 0.88,
+		ZIndex = baseZ + 2,
+		ShowPlaceholderTag = false,
+	})
+
+	local iconSize = math.floor(px * 0.60)
+	local iconImg = AnimeIcons.CreateImage(body, cfg.ArtKey, {
+		Name = "CenterIconAI",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.44, 0),
+		Size = UDim2.fromOffset(iconSize, iconSize),
+		DropShadow = true,
+		ZIndex = baseZ + 4,
+	})
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "Label"
@@ -434,55 +520,52 @@ function AnimeTheme.CreateSquareNeonHudButton(cfg: SquareHudConfig): TextButton
 	lbl.TextSize = 13
 	lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	lbl.Text = cfg.LabelText
-	lbl.ZIndex = baseZ + 6
+	lbl.ZIndex = baseZ + 7
 	lbl.Parent = btn
 	AnimeTheme.ApplyTextStroke(lbl, 2.0)
 
 	if cfg.Hotkey and cfg.Hotkey ~= "" then
-		local hk = Instance.new("TextLabel")
-		hk.Name = "HotkeyBadge"
-		hk.Position = UDim2.fromOffset(-5, -5)
-		hk.Size = UDim2.fromOffset(18, 18)
-		hk.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-		hk.Font = Enum.Font.GothamBold
-		hk.TextSize = 10
-		hk.TextColor3 = AnimeTheme.Colors.TextPrimary
-		hk.Text = cfg.Hotkey
-		hk.ZIndex = baseZ + 7
-		hk.Parent = btn
-		AnimeTheme.AddCorner(hk, UDim.new(1, 0))
-		AnimeTheme.AddStroke(hk, 1.4, AnimeTheme.Colors.MutedBorder, 0)
+		createHotkeyBadge(btn, cfg.Hotkey, baseZ + 8)
 	end
 
 	btn.MouseEnter:Connect(function()
-		TweenService:Create(outer, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Size = UDim2.new(1, 4, 1, 4),
-			Position = UDim2.fromOffset(-2, -2),
+		TweenService:Create(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.08,
 		}):Play()
 	end)
 	btn.MouseLeave:Connect(function()
-		TweenService:Create(outer, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
-			Size = UDim2.fromScale(1, 1),
-			Position = UDim2.fromOffset(0, 0),
+		TweenService:Create(uiScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {
+			Scale = 1.0,
 		}):Play()
 	end)
 	btn.MouseButton1Click:Connect(function()
-		outer.Position = UDim2.fromOffset(0, 2)
+		body.Position = UDim2.fromOffset(0, 2)
 		task.delay(0.08, function()
-			if outer and outer.Parent then
-				outer.Position = UDim2.fromOffset(0, 0)
+			if body.Parent then
+				body.Position = UDim2.fromOffset(0, 0)
 			end
 		end)
 		cfg.OnClick()
 	end)
 
-	return btn
+	return {
+		Button = btn,
+		FrameImage = frameImg,
+		IconImage = iconImg,
+		Label = lbl,
+		SetTint = function(color: Color3)
+			frameImg.ImageColor3 = color
+		end,
+	}
 end
 
+-- ============================================================================
+-- 3. 9-SLICE AI CHROME: PILL TABS & JUICY ACTION BUTTONS
+-- ============================================================================
 export type PillTabHandle = {
 	Button: TextButton,
 	Label: TextLabel,
-	Stroke: UIStroke,
+	FrameImage: ImageLabel,
 	SetActive: (isActive: boolean) -> (),
 	SetText: (newText: string) -> (),
 }
@@ -498,43 +581,48 @@ function AnimeTheme.CreatePillTab(
 ): PillTabHandle
 	local baseZ = zIndex or 56
 	local btn = Instance.new("TextButton")
+	btn.Name = "PillTab_" .. text
 	btn.Text = ""
 	btn.AutoButtonColor = false
+	btn.BackgroundTransparency = 1
 	btn.Size = size
 	if layoutOrder then
 		btn.LayoutOrder = layoutOrder
 	end
-	btn.BackgroundColor3 = AnimeTheme.Colors.PanelBg
 	btn.ZIndex = baseZ
 	btn.Parent = parent
-	AnimeTheme.AddCorner(btn, UDim.new(0, 8))
-	local stroke = AnimeTheme.AddStroke(btn, 1.6, AnimeTheme.Colors.MutedBorder, 0)
+
+	local pillImg = AnimeIcons.CreateImage(btn, "Chrome_TabPill", {
+		Name = "PillFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = Color3.fromHex("#1E293B"),
+		UseSlice = true,
+		ZIndex = baseZ,
+		ShowPlaceholderTag = false,
+	})
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "Label"
-	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.Size = UDim2.new(1, -10, 1, 0)
+	lbl.Position = UDim2.fromOffset(5, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextSize = 12
 	lbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	lbl.Text = text
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl.ZIndex = baseZ + 1
+	lbl.ZIndex = baseZ + 2
 	lbl.Parent = btn
-	AnimeTheme.ApplyTextStroke(lbl, 1.4)
+	AnimeTheme.ApplyTextStroke(lbl, 1.5)
 
 	btn.MouseButton1Click:Connect(onClick)
 
 	local function setActive(isActive: boolean)
 		if isActive then
-			btn.BackgroundColor3 = activeColor
-			stroke.Color = Color3.new(1, 1, 1)
-			stroke.Thickness = 2.0
+			pillImg.ImageColor3 = activeColor
 			lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		else
-			btn.BackgroundColor3 = AnimeTheme.Colors.PanelBg
-			stroke.Color = AnimeTheme.Colors.MutedBorder
-			stroke.Thickness = 1.5
+			pillImg.ImageColor3 = Color3.fromHex("#1E293B")
 			lbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 		end
 	end
@@ -542,7 +630,7 @@ function AnimeTheme.CreatePillTab(
 	return {
 		Button = btn,
 		Label = lbl,
-		Stroke = stroke,
+		FrameImage = pillImg,
 		SetActive = setActive,
 		SetText = function(newText: string)
 			lbl.Text = newText
@@ -564,6 +652,7 @@ export type JuicyBtnConfig = {
 	LayoutOrder: number?,
 	ZIndex: number?,
 	CornerRadius: number?,
+	IconKey: string?,
 	OnClick: () -> (),
 }
 
@@ -572,7 +661,7 @@ export type JuicyBtnHandle = {
 	Face: Frame,
 	Label: TextLabel,
 	Gradient: UIGradient,
-	Stroke: UIStroke,
+	FrameImage: ImageLabel,
 	SetText: (text: string) -> (),
 	SetColors: (lightColor: Color3, darkColor: Color3) -> (),
 	SetEnabled: (enabled: boolean) -> (),
@@ -580,7 +669,6 @@ export type JuicyBtnHandle = {
 
 function AnimeTheme.CreateJuicyButton(cfg: JuicyBtnConfig): TextButton
 	local baseZ = cfg.ZIndex or 50
-	local cornerPx = cfg.CornerRadius or 9
 
 	local btn = Instance.new("TextButton")
 	btn.Name = cfg.Name or "JuicyBtn"
@@ -600,50 +688,71 @@ function AnimeTheme.CreateJuicyButton(cfg: JuicyBtnConfig): TextButton
 	btn.ZIndex = baseZ
 	btn.Parent = cfg.Parent
 
-	local shadow = Instance.new("Frame")
-	shadow.Name = "Shadow"
-	shadow.Size = UDim2.fromScale(1, 1)
-	shadow.Position = UDim2.fromOffset(0, 3)
-	shadow.BackgroundColor3 = Color3.fromHex("#020306")
-	shadow.BackgroundTransparency = 0.15
-	shadow.ZIndex = baseZ
-	shadow.Parent = btn
-	AnimeTheme.AddCorner(shadow, UDim.new(0, cornerPx))
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = btn
 
 	local face = Instance.new("Frame")
 	face.Name = "Face"
 	face.Size = UDim2.fromScale(1, 1)
-	face.BackgroundColor3 = Color3.new(1, 1, 1)
+	face.BackgroundTransparency = 1
 	face.ZIndex = baseZ + 1
 	face.Parent = btn
-	AnimeTheme.AddCorner(face, UDim.new(0, cornerPx))
-	local grad = AnimeTheme.AddGradient(face, cfg.LightColor, cfg.DarkColor, 90)
-	grad.Name = "FaceGradient"
-	AnimeTheme.AddStroke(face, 1.8, cfg.StrokeColor or Color3.new(1, 1, 1), 0.25)
 
-	local sheen = Instance.new("Frame")
-	sheen.Name = "Sheen"
-	sheen.Size = UDim2.new(1, -6, 0.44, 0)
-	sheen.Position = UDim2.fromOffset(3, 2)
-	sheen.BackgroundColor3 = Color3.new(1, 1, 1)
-	sheen.BackgroundTransparency = 0.78
-	sheen.ZIndex = baseZ + 2
-	sheen.Parent = face
-	AnimeTheme.AddCorner(sheen, UDim.new(0, math.max(4, cornerPx - 3)))
+	local plateImg = AnimeIcons.CreateImage(face, "Chrome_BtnJuicy", {
+		Name = "BtnPlateAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = Color3.new(1, 1, 1),
+		Gradient = { cfg.LightColor, cfg.DarkColor },
+		GradientRotation = 90,
+		UseSlice = true,
+		ZIndex = baseZ + 1,
+		ShowPlaceholderTag = false,
+	})
+
+	local grad = plateImg:FindFirstChild("ArtGradient") :: UIGradient
+
+	local textLeftOffset = 4
+	local textWidthSub = -8
+	if cfg.IconKey and cfg.IconKey ~= "" then
+		AnimeIcons.CreateImage(face, cfg.IconKey, {
+			Name = "BtnIconAI",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 10, 0.5, -1),
+			Size = UDim2.fromOffset(18, 18),
+			DropShadow = true,
+			ZIndex = baseZ + 3,
+		})
+		textLeftOffset = 28
+		textWidthSub = -34
+	end
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
-	label.Size = UDim2.new(1, -8, 1, 0)
-	label.Position = UDim2.fromOffset(4, 0)
+	label.Size = UDim2.new(1, textWidthSub, 1, -2)
+	label.Position = UDim2.fromOffset(textLeftOffset, 0)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextSize = cfg.TextSize or 15
 	label.TextColor3 = AnimeTheme.Colors.TextPrimary
 	label.Text = cfg.Text
 	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.ZIndex = baseZ + 3
+	label.ZIndex = baseZ + 4
 	label.Parent = face
-	AnimeTheme.ApplyTextStroke(label, 1.8)
+	AnimeTheme.ApplyTextStroke(label, 1.9)
+
+	btn.MouseEnter:Connect(function()
+		if btn.Active then
+			TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Scale = 1.03,
+			}):Play()
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
+			Scale = 1.0,
+		}):Play()
+	end)
 
 	btn.MouseButton1Click:Connect(function()
 		if not btn.Active then
@@ -651,12 +760,20 @@ function AnimeTheme.CreateJuicyButton(cfg: JuicyBtnConfig): TextButton
 		end
 		face.Position = UDim2.fromOffset(0, 2)
 		task.delay(0.08, function()
-			if face and face.Parent then
+			if face.Parent then
 				face.Position = UDim2.fromOffset(0, 0)
 			end
 		end)
 		cfg.OnClick()
 	end)
+
+	-- Reference gradient on face for handle compatibility
+	if not face:FindFirstChild("FaceGradientRef") then
+		local marker = Instance.new("ObjectValue")
+		marker.Name = "FaceGradientRef"
+		marker.Value = grad
+		marker.Parent = face
+	end
 
 	return btn
 end
@@ -664,8 +781,8 @@ end
 function AnimeTheme.CreateJuicyButtonHandle(cfg: JuicyBtnConfig): JuicyBtnHandle
 	local btn = AnimeTheme.CreateJuicyButton(cfg)
 	local face = btn:FindFirstChild("Face") :: Frame
-	local grad = face:FindFirstChild("FaceGradient") :: UIGradient
-	local stroke = face:FindFirstChildOfClass("UIStroke") :: UIStroke
+	local plateImg = face:FindFirstChild("BtnPlateAI") :: ImageLabel
+	local grad = plateImg:FindFirstChild("ArtGradient") :: UIGradient
 	local lbl = face:FindFirstChild("Label") :: TextLabel
 
 	local activeLight = cfg.LightColor
@@ -676,7 +793,7 @@ function AnimeTheme.CreateJuicyButtonHandle(cfg: JuicyBtnConfig): JuicyBtnHandle
 		Face = face,
 		Label = lbl,
 		Gradient = grad,
-		Stroke = stroke,
+		FrameImage = plateImg,
 		SetText = function(text: string)
 			lbl.Text = text
 		end,
@@ -690,16 +807,19 @@ function AnimeTheme.CreateJuicyButtonHandle(cfg: JuicyBtnConfig): JuicyBtnHandle
 			if enabled then
 				grad.Color = ColorSequence.new(activeLight, activeDark)
 				lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-				face.BackgroundTransparency = 0
+				plateImg.ImageTransparency = 0
 			else
 				grad.Color = ColorSequence.new(AnimeTheme.Colors.ActionSlate.Light, AnimeTheme.Colors.ActionSlate.Dark)
 				lbl.TextColor3 = AnimeTheme.Colors.TextSecondary
-				face.BackgroundTransparency = 0.08
+				plateImg.ImageTransparency = 0.12
 			end
 		end,
 	}
 end
 
+-- ============================================================================
+-- 4. 9-SLICE AI CHROME: MODAL WINDOW SHELL (RIBBON HEADER + FLAME X)
+-- ============================================================================
 export type ModalConfig = {
 	Parent: Instance,
 	Name: string,
@@ -727,8 +847,7 @@ function AnimeTheme.CreateModalWindow(cfg: ModalConfig): ModalWindowHandle
 	root.AnchorPoint = Vector2.new(0.5, 0.5)
 	root.Position = UDim2.fromScale(0.5, 0.54)
 	root.Size = cfg.Size or UDim2.fromOffset(820, 485)
-	root.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	root.BackgroundTransparency = 0.02
+	root.BackgroundTransparency = 1
 	root.Visible = false
 	root.Active = true
 	root.ClipsDescendants = false
@@ -740,68 +859,62 @@ function AnimeTheme.CreateModalWindow(cfg: ModalConfig): ModalWindowHandle
 	popScale.Scale = 0.90
 	popScale.Parent = root
 
-	AnimeTheme.AddCorner(root, UDim.new(0, 14))
-	AnimeTheme.AddStroke(root, 2.6, cfg.AccentNeon, 0)
+	-- Outer 9-Slice AI Modal Panel Frame (behind interior pattern & content)
+	AnimeIcons.CreateImage(root, "Chrome_ModalPanel", {
+		Name = "ModalFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = cfg.AccentNeon,
+		UseSlice = true,
+		ZIndex = 41,
+		ShowPlaceholderTag = false,
+	})
 
-	local outerGlow = Instance.new("Frame")
-	outerGlow.Name = "OuterGlow"
-	outerGlow.AnchorPoint = Vector2.new(0.5, 0.5)
-	outerGlow.Position = UDim2.fromScale(0.5, 0.5)
-	outerGlow.Size = UDim2.new(1, 8, 1, 8)
-	outerGlow.BackgroundTransparency = 1
-	outerGlow.ZIndex = 39
-	outerGlow.Parent = root
-	AnimeTheme.AddCorner(outerGlow, UDim.new(0, 18))
-	AnimeTheme.AddStroke(outerGlow, 4, cfg.AccentNeon, 0.78)
+	-- Subtle tiled HUD pattern inside modal bounds above panel interior
+	local backdrop = Instance.new("Frame")
+	backdrop.Name = "ObsidianInterior"
+	backdrop.AnchorPoint = Vector2.new(0.5, 0.5)
+	backdrop.Position = UDim2.fromScale(0.5, 0.5)
+	backdrop.Size = UDim2.new(1, -24, 1, -24)
+	backdrop.BackgroundTransparency = 1
+	backdrop.BorderSizePixel = 0
+	backdrop.ClipsDescendants = true
+	backdrop.ZIndex = 42
+	backdrop.Parent = root
+	AnimeTheme.AddCorner(backdrop, UDim.new(0, 12))
 
-	local innerBezel = Instance.new("Frame")
-	innerBezel.Name = "InnerInsetFrame"
-	innerBezel.AnchorPoint = Vector2.new(0.5, 0.5)
-	innerBezel.Position = UDim2.fromScale(0.5, 0.5)
-	innerBezel.Size = UDim2.new(1, -6, 1, -6)
-	innerBezel.BackgroundTransparency = 1
-	innerBezel.ZIndex = 41
-	innerBezel.Parent = root
-	AnimeTheme.AddCorner(innerBezel, UDim.new(0, 11))
-	AnimeTheme.AddStroke(innerBezel, 1.2, cfg.AccentNeon, 0.5)
+	AnimeIcons.CreateImage(backdrop, "Chrome_HudPattern", {
+		Name = "PatternTile",
+		Size = UDim2.fromScale(1, 1),
+		Tint = cfg.AccentNeon,
+		TileSize = UDim2.fromOffset(72, 72),
+		ImageTransparency = 0.86,
+		ZIndex = 42,
+		ShowPlaceholderTag = false,
+	})
 
-	-- Asymmetric Top-Left Anime Ribbon Header
+	-- Top-Left AI Ribbon Nameplate Banner
 	local ribbon = Instance.new("Frame")
 	ribbon.Name = "RibbonHeader"
-	ribbon.Position = UDim2.new(0, 18, 0, -18)
-	ribbon.Size = UDim2.fromOffset(250, 36)
-	ribbon.BackgroundColor3 = Color3.new(1, 1, 1)
+	ribbon.Position = UDim2.new(0, 16, 0, -20)
+	ribbon.Size = UDim2.fromOffset(264, 42)
+	ribbon.BackgroundTransparency = 1
 	ribbon.ZIndex = 68
 	ribbon.Parent = root
-	AnimeTheme.AddCorner(ribbon, UDim.new(0, 8))
-	AnimeTheme.AddGradient(ribbon, cfg.AccentLight, cfg.AccentDark, 15)
-	AnimeTheme.AddStroke(ribbon, 2.2, AnimeTheme.Colors.StrokeBlack, 0)
 
-	local crest = Instance.new("Frame")
-	crest.Name = "DiamondCrest"
-	crest.AnchorPoint = Vector2.new(0.5, 0.5)
-	crest.Position = UDim2.new(0, 4, 0.5, 0)
-	crest.Size = UDim2.fromOffset(22, 22)
-	crest.Rotation = 45
-	crest.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	crest.ZIndex = 69
-	crest.Parent = ribbon
-	AnimeTheme.AddCorner(crest, UDim.new(0, 4))
-	AnimeTheme.AddStroke(crest, 2.0, cfg.AccentLight, 0)
-
-	local crestCore = Instance.new("Frame")
-	crestCore.AnchorPoint = Vector2.new(0.5, 0.5)
-	crestCore.Position = UDim2.fromScale(0.5, 0.5)
-	crestCore.Size = UDim2.fromOffset(9, 9)
-	crestCore.BackgroundColor3 = cfg.AccentLight
-	crestCore.ZIndex = 70
-	crestCore.Parent = crest
-	AnimeTheme.AddCorner(crestCore, UDim.new(0, 2))
+	AnimeIcons.CreateImage(ribbon, "Chrome_RibbonBanner", {
+		Name = "RibbonBannerAI",
+		Size = UDim2.fromScale(1, 1),
+		Gradient = { cfg.AccentLight, cfg.AccentDark },
+		GradientRotation = 15,
+		ScaleType = Enum.ScaleType.Stretch,
+		ZIndex = 68,
+		ShowPlaceholderTag = false,
+	})
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "TitleLabel"
-	titleLbl.Position = UDim2.fromOffset(26, 0)
-	titleLbl.Size = UDim2.new(1, -34, 1, 0)
+	titleLbl.Position = UDim2.fromOffset(28, 0)
+	titleLbl.Size = UDim2.new(1, -44, 1, -2)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.FredokaOne
 	titleLbl.TextSize = 20
@@ -811,64 +924,59 @@ function AnimeTheme.CreateModalWindow(cfg: ModalConfig): ModalWindowHandle
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLbl.ZIndex = 70
 	titleLbl.Parent = ribbon
-	AnimeTheme.ApplyTextStroke(titleLbl, 2.2)
+	AnimeTheme.ApplyTextStroke(titleLbl, 2.0)
 
-	-- TopBar right of RibbonHeader (Pill Tabs + Search)
+	-- TopBar right of RibbonHeader
 	local topBarSlot = Instance.new("Frame")
 	topBarSlot.Name = "TopBarSlot"
-	topBarSlot.Position = UDim2.new(0, 282, 0, 8)
-	topBarSlot.Size = UDim2.new(1, -334, 0, 32)
+	topBarSlot.Position = UDim2.new(0, 290, 0, 10)
+	topBarSlot.Size = UDim2.new(1, -342, 0, 32)
 	topBarSlot.BackgroundTransparency = 1
 	topBarSlot.ZIndex = 55
 	topBarSlot.Parent = root
 
-	-- Glowing Flame Emblem Close Button
+	-- AI Spirit Flame Close Button (58x58 Flame Aura behind bold "X")
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseBtn"
 	closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeBtn.Position = UDim2.new(1, -2, 0, 2)
-	closeBtn.Size = UDim2.fromOffset(40, 40)
-	closeBtn.BackgroundColor3 = cfg.AccentDark
+	closeBtn.Position = UDim2.new(1, -4, 0, 2)
+	closeBtn.Size = UDim2.fromOffset(58, 58)
+	closeBtn.BackgroundTransparency = 1
 	closeBtn.AutoButtonColor = false
 	closeBtn.Font = Enum.Font.FredokaOne
-	closeBtn.TextSize = 22
+	closeBtn.TextSize = 24
 	closeBtn.TextColor3 = AnimeTheme.Colors.TextPrimary
 	closeBtn.Text = "X"
-	closeBtn.ZIndex = 72
+	closeBtn.ZIndex = 73
 	closeBtn.Parent = root
-	AnimeTheme.AddCorner(closeBtn, UDim.new(1, 0))
-	AnimeTheme.AddGradient(closeBtn, cfg.AccentLight, cfg.AccentDark, 45)
-	AnimeTheme.AddStroke(closeBtn, 2.4, Color3.new(1, 1, 1), 0.15)
 	AnimeTheme.ApplyTextStroke(closeBtn, 2.4)
 
-	local flameAura = Instance.new("Frame")
-	flameAura.Name = "FlameAura"
-	flameAura.AnchorPoint = Vector2.new(0.5, 0.5)
-	flameAura.Position = UDim2.fromScale(0.5, 0.5)
-	flameAura.Size = UDim2.fromOffset(48, 48)
-	flameAura.Rotation = 25
-	flameAura.BackgroundColor3 = cfg.AccentNeon
-	flameAura.BackgroundTransparency = 0.65
-	flameAura.ZIndex = 71
-	flameAura.Parent = closeBtn
-	AnimeTheme.AddCorner(flameAura, UDim.new(0, 14))
+	local flameImg = AnimeIcons.CreateImage(closeBtn, "Chrome_FlameClose", {
+		Name = "FlameAuraAI",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		Tint = cfg.AccentNeon,
+		ZIndex = 71,
+		ShowPlaceholderTag = false,
+	})
 
 	closeBtn.MouseEnter:Connect(function()
-		TweenService:Create(closeBtn, TweenInfo.new(0.15, Enum.EasingStyle.Back), {
-			Size = UDim2.fromOffset(44, 44),
+		TweenService:Create(flameImg, TweenInfo.new(0.15, Enum.EasingStyle.Back), {
+			Size = UDim2.fromOffset(64, 64),
 		}):Play()
 	end)
 	closeBtn.MouseLeave:Connect(function()
-		TweenService:Create(closeBtn, TweenInfo.new(0.15), {
-			Size = UDim2.fromOffset(40, 40),
+		TweenService:Create(flameImg, TweenInfo.new(0.15), {
+			Size = UDim2.fromScale(1, 1),
 		}):Play()
 	end)
 	closeBtn.MouseButton1Click:Connect(cfg.OnClose)
 
 	local content = Instance.new("Frame")
 	content.Name = "Content"
-	content.Position = UDim2.new(0, 14, 0, 46)
-	content.Size = UDim2.new(1, -28, 1, -58)
+	content.Position = UDim2.new(0, 16, 0, 48)
+	content.Size = UDim2.new(1, -32, 1, -62)
 	content.BackgroundTransparency = 1
 	content.ZIndex = 44
 	content.Parent = root
@@ -884,57 +992,90 @@ function AnimeTheme.CreateModalWindow(cfg: ModalConfig): ModalWindowHandle
 	}
 end
 
-function AnimeTheme.CreateSegmentedProgressBar(
+-- ============================================================================
+-- 5. 9-SLICE AI CHROME: PROGRESS BAR, BOXED STAT CARD, TOGGLE SWITCH
+-- ============================================================================
+export type ProgressBarHandle = {
+	Container: Frame,
+	SetProgress: (ratio: number) -> (),
+	SetFillColor: (newColor: Color3) -> (),
+}
+
+function AnimeTheme.CreateProgressBar(
 	parent: Instance,
 	pos: UDim2,
 	size: UDim2,
-	segments: number,
 	fillColor: Color3,
 	zIndex: number?
-)
+): ProgressBarHandle
 	local z = zIndex or 48
 	local container = Instance.new("Frame")
+	container.Name = "AIProgressBar"
 	container.Position = pos
 	container.Size = size
-	container.BackgroundColor3 = Color3.fromHex("#080B12")
+	container.BackgroundTransparency = 1
 	container.ZIndex = z
 	container.Parent = parent
-	AnimeTheme.AddCorner(container, UDim.new(1, 0))
-	AnimeTheme.AddStroke(container, 1.3, AnimeTheme.Colors.Divider, 0)
 
-	local fill = Instance.new("Frame")
-	fill.Name = "Fill"
-	fill.Size = UDim2.fromScale(0, 1)
-	fill.BackgroundColor3 = fillColor
-	fill.ZIndex = z + 1
-	fill.Parent = container
-	AnimeTheme.AddCorner(fill, UDim.new(1, 0))
+	AnimeIcons.CreateImage(container, "Chrome_ProgressTrack", {
+		Name = "ProgressTrackAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = Color3.fromHex("#475569"),
+		UseSlice = true,
+		ZIndex = z,
+		ShowPlaceholderTag = false,
+	})
 
-	local count = math.max(2, segments)
-	for i = 1, count - 1 do
-		local notch = Instance.new("Frame")
-		notch.Position = UDim2.fromScale(i / count, 0)
-		notch.Size = UDim2.new(0, 2, 1, 0)
-		notch.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-		notch.BackgroundTransparency = 0.25
-		notch.BorderSizePixel = 0
-		notch.ZIndex = z + 2
-		notch.Parent = container
-	end
+	local inset = Instance.new("Frame")
+	inset.Name = "FillInset"
+	inset.AnchorPoint = Vector2.new(0.5, 0.5)
+	inset.Position = UDim2.fromScale(0.5, 0.5)
+	inset.Size = UDim2.new(1, -6, 1, -6)
+	inset.BackgroundTransparency = 1
+	inset.ZIndex = z + 1
+	inset.Parent = container
+
+	local clip = Instance.new("Frame")
+	clip.Name = "FillClip"
+	clip.Size = UDim2.fromScale(0, 1)
+	clip.BackgroundTransparency = 1
+	clip.ClipsDescendants = true
+	clip.ZIndex = z + 1
+	clip.Parent = inset
+
+	local fillImg = AnimeIcons.CreateImage(clip, "Chrome_ProgressFill", {
+		Name = "ProgressFillAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = fillColor,
+		UseSlice = true,
+		ZIndex = z + 2,
+		ShowPlaceholderTag = false,
+	})
 
 	return {
 		Container = container,
-		Fill = fill,
 		SetProgress = function(ratio: number)
 			local clamped = math.clamp(ratio, 0, 1)
-			TweenService:Create(fill, TweenInfo.new(0.25, Enum.EasingStyle.Quad), {
+			TweenService:Create(clip, TweenInfo.new(0.25, Enum.EasingStyle.Quad), {
 				Size = UDim2.fromScale(clamped, 1),
 			}):Play()
 		end,
 		SetFillColor = function(newColor: Color3)
-			fill.BackgroundColor3 = newColor
+			fillImg.ImageColor3 = newColor
 		end,
 	}
+end
+
+-- Alias kept cleanly so existing modules can call either name
+function AnimeTheme.CreateSegmentedProgressBar(
+	parent: Instance,
+	pos: UDim2,
+	size: UDim2,
+	_segments: number,
+	fillColor: Color3,
+	zIndex: number?
+): ProgressBarHandle
+	return AnimeTheme.CreateProgressBar(parent, pos, size, fillColor, zIndex)
 end
 
 function AnimeTheme.CreateBoxedStatCard(
@@ -942,57 +1083,59 @@ function AnimeTheme.CreateBoxedStatCard(
 	pos: UDim2,
 	size: UDim2,
 	statTitle: string,
+	statArtKey: string,
 	accentColor: Color3,
 	zIndex: number?
 )
 	local z = zIndex or 48
-	local box = Instance.new("Frame")
-	box.Position = pos
-	box.Size = size
-	box.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-	box.ZIndex = z
-	box.Parent = parent
-	AnimeTheme.AddCorner(box, UDim.new(0, 8))
-	AnimeTheme.AddStroke(box, 1.6, accentColor, 0.25)
+	local box = AnimeTheme.CreateInnerCard(parent, size, pos, accentColor, z)
+
+	AnimeIcons.CreateImage(box, statArtKey, {
+		Name = "StatIconAI",
+		Position = UDim2.fromOffset(7, 6),
+		Size = UDim2.fromOffset(22, 22),
+		DropShadow = true,
+		ZIndex = z + 2,
+	})
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Position = UDim2.fromOffset(7, 3)
-	titleLbl.Size = UDim2.new(0.5, 0, 0, 14)
+	titleLbl.Position = UDim2.fromOffset(33, 5)
+	titleLbl.Size = UDim2.new(1, -40, 0, 14)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.GothamBold
 	titleLbl.TextSize = 10
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	titleLbl.TextColor3 = accentColor
 	titleLbl.Text = statTitle
-	titleLbl.ZIndex = z + 1
+	titleLbl.ZIndex = z + 2
 	titleLbl.Parent = box
 
 	local rankLbl = Instance.new("TextLabel")
 	rankLbl.Name = "RankLabel"
-	rankLbl.Position = UDim2.new(0, 7, 1, -18)
-	rankLbl.Size = UDim2.fromOffset(22, 16)
+	rankLbl.Position = UDim2.new(0, 8, 1, -18)
+	rankLbl.Size = UDim2.fromOffset(24, 15)
 	rankLbl.BackgroundTransparency = 1
 	rankLbl.Font = Enum.Font.FredokaOne
-	rankLbl.TextSize = 13
+	rankLbl.TextSize = 12
 	rankLbl.TextXAlignment = Enum.TextXAlignment.Left
 	rankLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	rankLbl.Text = "B"
-	rankLbl.ZIndex = z + 1
+	rankLbl.ZIndex = z + 2
 	rankLbl.Parent = box
 	AnimeTheme.ApplyTextStroke(rankLbl, 1.4)
 
 	local valLbl = Instance.new("TextLabel")
 	valLbl.Name = "ValueLabel"
-	valLbl.Position = UDim2.new(0.32, 0, 0, 0)
-	valLbl.Size = UDim2.new(0.68, -7, 1, 0)
+	valLbl.Position = UDim2.fromOffset(34, 18)
+	valLbl.Size = UDim2.new(1, -41, 1, -22)
 	valLbl.BackgroundTransparency = 1
 	valLbl.Font = Enum.Font.FredokaOne
-	valLbl.TextSize = 15
+	valLbl.TextSize = 14
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 	valLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	valLbl.Text = "0"
 	valLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	valLbl.ZIndex = z + 1
+	valLbl.ZIndex = z + 2
 	valLbl.Parent = box
 	AnimeTheme.ApplyTextStroke(valLbl, 1.5)
 
@@ -1025,19 +1168,15 @@ function AnimeTheme.CreateToggleSwitch(
 	local state = initial
 	local z = zIndex or 46
 
-	local row = Instance.new("Frame")
-	row.BackgroundColor3 = AnimeTheme.Colors.CardBg
+	local row = AnimeTheme.CreateInnerCard(parent, UDim2.fromOffset(360, 56), UDim2.fromOffset(0, 0), AnimeTheme.Colors.Divider, z)
+	row.Name = "ToggleRow_" .. title
 	if layoutOrder then
 		row.LayoutOrder = layoutOrder
 	end
-	row.ZIndex = z
-	row.Parent = parent
-	AnimeTheme.AddCorner(row, UDim.new(0, 10))
-	AnimeTheme.AddStroke(row, 1.5, AnimeTheme.Colors.Divider, 0)
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Position = UDim2.fromOffset(14, 8)
-	titleLbl.Size = UDim2.new(1, -92, 0, 18)
+	titleLbl.Position = UDim2.fromOffset(14, 9)
+	titleLbl.Size = UDim2.new(1, -96, 0, 18)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.GothamBold
 	titleLbl.TextSize = 13
@@ -1045,13 +1184,13 @@ function AnimeTheme.CreateToggleSwitch(
 	titleLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	titleLbl.Text = title
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	titleLbl.ZIndex = z + 1
+	titleLbl.ZIndex = z + 2
 	titleLbl.Parent = row
-	AnimeTheme.ApplyTextStroke(titleLbl, 1.3)
+	AnimeTheme.ApplyTextStroke(titleLbl, 1.4)
 
 	local subLbl = Instance.new("TextLabel")
-	subLbl.Position = UDim2.fromOffset(14, 27)
-	subLbl.Size = UDim2.new(1, -92, 0, 15)
+	subLbl.Position = UDim2.fromOffset(14, 29)
+	subLbl.Size = UDim2.new(1, -96, 0, 15)
 	subLbl.BackgroundTransparency = 1
 	subLbl.Font = Enum.Font.Gotham
 	subLbl.TextSize = 11
@@ -1059,25 +1198,28 @@ function AnimeTheme.CreateToggleSwitch(
 	subLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	subLbl.Text = subtitle
 	subLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	subLbl.ZIndex = z + 1
+	subLbl.ZIndex = z + 2
 	subLbl.Parent = row
 
-	local pill = Instance.new("TextButton")
-	pill.Text = ""
-	pill.AutoButtonColor = false
-	pill.AnchorPoint = Vector2.new(1, 0.5)
-	pill.Position = UDim2.new(1, -12, 0.5, 0)
-	pill.Size = UDim2.fromOffset(60, 28)
-	pill.BackgroundColor3 = if state then Color3.fromHex("#10B981") else Color3.fromHex("#1E293B")
-	pill.ZIndex = z + 1
-	pill.Parent = row
-	AnimeTheme.AddCorner(pill, UDim.new(1, 0))
-	local stroke = AnimeTheme.AddStroke(
-		pill,
-		1.6,
-		if state then Color3.fromHex("#6EE7B7") else AnimeTheme.Colors.MutedBorder,
-		0
-	)
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Name = "ToggleSwitchBtn"
+	toggleBtn.Text = ""
+	toggleBtn.AutoButtonColor = false
+	toggleBtn.BackgroundTransparency = 1
+	toggleBtn.AnchorPoint = Vector2.new(1, 0.5)
+	toggleBtn.Position = UDim2.new(1, -12, 0.5, 0)
+	toggleBtn.Size = UDim2.fromOffset(64, 30)
+	toggleBtn.ZIndex = z + 2
+	toggleBtn.Parent = row
+
+	local trackImg = AnimeIcons.CreateImage(toggleBtn, "Chrome_ToggleTrack", {
+		Name = "ToggleTrackAI",
+		Size = UDim2.fromScale(1, 1),
+		Tint = if state then Color3.fromHex("#10B981") else Color3.fromHex("#334155"),
+		UseSlice = true,
+		ZIndex = z + 2,
+		ShowPlaceholderTag = false,
+	})
 
 	local stateLbl = Instance.new("TextLabel")
 	stateLbl.Size = UDim2.fromScale(1, 1)
@@ -1085,32 +1227,33 @@ function AnimeTheme.CreateToggleSwitch(
 	stateLbl.Font = Enum.Font.GothamBold
 	stateLbl.TextSize = 10
 	stateLbl.TextColor3 = Color3.new(1, 1, 1)
-	stateLbl.Text = if state then "ON    " else "    OFF"
-	stateLbl.ZIndex = z + 2
-	stateLbl.Parent = pill
+	stateLbl.Text = if state then "ON     " else "     OFF"
+	stateLbl.ZIndex = z + 3
+	stateLbl.Parent = toggleBtn
+	AnimeTheme.ApplyTextStroke(stateLbl, 1.3)
 
-	local knob = Instance.new("Frame")
-	knob.AnchorPoint = Vector2.new(0, 0.5)
-	knob.Position = if state then UDim2.new(1, -24, 0.5, 0) else UDim2.new(0, 4, 0.5, 0)
-	knob.Size = UDim2.fromOffset(20, 20)
-	knob.BackgroundColor3 = Color3.new(1, 1, 1)
-	knob.ZIndex = z + 3
-	knob.Parent = pill
-	AnimeTheme.AddCorner(knob, UDim.new(1, 0))
+	local knobImg = AnimeIcons.CreateImage(toggleBtn, "Chrome_ToggleKnob", {
+		Name = "ToggleKnobAI",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = if state then UDim2.new(1, -26, 0.5, 0) else UDim2.new(0, 4, 0.5, 0),
+		Size = UDim2.fromOffset(22, 22),
+		DropShadow = false,
+		ZIndex = z + 4,
+		ShowPlaceholderTag = false,
+	})
 
 	local function applyVisual(newState: boolean)
 		state = newState
-		stateLbl.Text = if state then "ON    " else "    OFF"
-		stroke.Color = if state then Color3.fromHex("#6EE7B7") else AnimeTheme.Colors.MutedBorder
-		TweenService:Create(pill, TweenInfo.new(0.18), {
-			BackgroundColor3 = if state then Color3.fromHex("#10B981") else Color3.fromHex("#1E293B"),
+		stateLbl.Text = if state then "ON     " else "     OFF"
+		TweenService:Create(trackImg, TweenInfo.new(0.18), {
+			ImageColor3 = if state then Color3.fromHex("#10B981") else Color3.fromHex("#334155"),
 		}):Play()
-		TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Back), {
-			Position = if state then UDim2.new(1, -24, 0.5, 0) else UDim2.new(0, 4, 0.5, 0),
+		TweenService:Create(knobImg, TweenInfo.new(0.18, Enum.EasingStyle.Back), {
+			Position = if state then UDim2.new(1, -26, 0.5, 0) else UDim2.new(0, 4, 0.5, 0),
 		}):Play()
 	end
 
-	pill.MouseButton1Click:Connect(function()
+	toggleBtn.MouseButton1Click:Connect(function()
 		applyVisual(not state)
 		onToggle(state)
 	end)
