@@ -20,13 +20,15 @@ local ClientRoot = script.Parent
 local _uiReady = ClientRoot:WaitForChild("UI")
 local _visualsReady = ClientRoot:WaitForChild("Visuals")
 
--- Bootstrap Shared Simulator Theme, Root ScreenGui & Profile State Bus
+-- Bootstrap Obsidian Dark-Neon Theme, Root ScreenGui & Profile State Bus
+local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
+local AnimeIcons = require(ClientRoot.UI.AnimeIcons)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
 UIComponents.GetRootGui()
 UIComponents.EnsureProfileSyncStarted()
 
--- Require All Vibrant Simulator UI & 3D World Controllers
+-- Require All Obsidian Dark-Neon Simulator UI & 3D World Controllers
 local PortraitAndIconRenderer = require(ClientRoot.UI.PortraitAndIconRenderer)
 local WorldAndVFXController = require(ClientRoot.Visuals.WorldAndVFXController)
 local UnitsModalUI = require(ClientRoot.UI.UnitsModalUI)
@@ -38,6 +40,8 @@ local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
 local HUDAndSidebarUI = require(ClientRoot.UI.HUDAndSidebarUI)
 
 local controllers = {
+	AnimeTheme = AnimeTheme,
+	AnimeIcons = AnimeIcons,
 	UITheme = UITheme,
 	UIComponents = UIComponents,
 	PortraitAndIconRenderer = PortraitAndIconRenderer,
@@ -88,4 +92,4 @@ for _, entry in ipairs(bootOrder) do
 	end
 end
 
-print("[AnimeMultiverseAutoBattler] Simulator UI Overhaul 100% booted — 9 UI/VFX modules active.")
+print("[AnimeMultiverseAutoBattler] Obsidian Dark-Neon UI 100% booted - all UI/VFX modules active.")

@@ -14,6 +14,15 @@ export type CatalogUnitPreset = {
 	UnitId: string?,
 	SkinRGB: { number },
 	AssetIds: { number },
+	HairId: number?,
+	FaceId: number?,
+	ShirtId: number?,
+	PantsId: number?,
+	HeightScale: number?,
+	WidthScale: number?,
+	DepthScale: number?,
+	HeadScale: number?,
+	HideBaseFace: boolean?,
 }
 
 type R15UnitPalette = {
@@ -936,13 +945,29 @@ local function fetchBundleAssetIds(bundleId: number): { number }?
 	return nil
 end
 
-local function loadAndAttachAccessoriesAsync(model: Model, assetIds: { number })
+type CatalogAssetSlot = {
+	Slot: string,
+	AssetId: number,
+}
+
+local function hideDefaultFaceDecal(model: Model)
+	local head = model:FindFirstChild("Head")
+	if head then
+		local face = head:FindFirstChild("face")
+		if face and face:IsA("Decal") then
+			face.Transparency = 1
+		end
+	end
+end
+
+local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { CatalogAssetSlot }, hideBaseFace: boolean?)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
 		return
 	end
 
-	for _, assetId in ipairs(assetIds) do
+	for _, entry in ipairs(slotAssets) do
+		local assetId = entry.AssetId
 		local container: Instance? = nil
 		for attempt = 1, 3 do
 			local ok, res = pcall(function()
@@ -953,7 +978,7 @@ local function loadAndAttachAccessoriesAsync(model: Model, assetIds: { number })
 				break
 			end
 			if attempt < 3 then
-				task.wait(0.35 * attempt)
+				task.wait(0.25 * attempt)
 			end
 		end
 
@@ -961,18 +986,53 @@ local function loadAndAttachAccessoriesAsync(model: Model, assetIds: { number })
 			for _, item in ipairs(container:GetChildren()) do
 				if item:IsA("Accessory") then
 					local clonedAcc = item:Clone()
-					local handle = clonedAcc:FindFirstChild("Handle")
-					if handle and handle:IsA("BasePart") then
-						handle.Anchored = false
-						handle.CanCollide = false
-						handle.CanTouch = false
-						handle.CanQuery = false
-						handle.Massless = true
+					for _, desc in ipairs(clonedAcc:GetDescendants()) do
+						if desc:IsA("BasePart") then
+							desc.Anchored = false
+							desc.CanCollide = false
+							desc.CanTouch = false
+							desc.CanQuery = false
+							desc.Massless = true
+						end
 					end
 					humanoid:AddAccessory(clonedAcc)
-				elseif item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("Decal") then
+					if entry.Slot == "Face" or hideBaseFace == true then
+						hideDefaultFaceDecal(model)
+					end
+				elseif item:IsA("Shirt") then
+					local oldShirt = model:FindFirstChildOfClass("Shirt")
+					if oldShirt then
+						oldShirt:Destroy()
+					end
 					local cloned = item:Clone()
 					cloned.Parent = model
+				elseif item:IsA("Pants") then
+					local oldPants = model:FindFirstChildOfClass("Pants")
+					if oldPants then
+						oldPants:Destroy()
+					end
+					local cloned = item:Clone()
+					cloned.Parent = model
+				elseif item:IsA("ShirtGraphic") then
+					local oldGraphic = model:FindFirstChildOfClass("ShirtGraphic")
+					if oldGraphic then
+						oldGraphic:Destroy()
+					end
+					local cloned = item:Clone()
+					cloned.Parent = model
+				elseif item:IsA("Decal") then
+					local head = model:FindFirstChild("Head")
+					if head and head:IsA("BasePart") then
+						local face = head:FindFirstChild("face")
+						if face and face:IsA("Decal") then
+							face.Texture = item.Texture
+							face.Transparency = 0
+						else
+							local cloned = item:Clone()
+							cloned.Name = "face"
+							cloned.Parent = head
+						end
+					end
 				elseif item:IsA("Script") or item:IsA("LocalScript") or item:IsA("Sound") then
 					item:Destroy()
 				end
@@ -980,12 +1040,16 @@ local function loadAndAttachAccessoriesAsync(model: Model, assetIds: { number })
 			container:Destroy()
 		end
 	end
+
+	if hideBaseFace == true then
+		hideDefaultFaceDecal(model)
+	end
 end
 
 local function buildDescriptionForCatalogPreset(
 	preset: CatalogUnitPreset,
-	modelKey: string?
-): (HumanoidDescription, { number })
+	_modelKey: string?
+): (HumanoidDescription, { CatalogAssetSlot })
 	local desc = Instance.new("HumanoidDescription")
 
 	-- Bước A: Tạo khung thân R15 chuẩn (Blocky R15, giữ các bộ phận thân = 0)
@@ -997,7 +1061,16 @@ local function buildDescriptionForCatalogPreset(
 	desc.RightLeg = 0
 	desc.BodyTypeScale = 0
 	desc.ProportionScale = 0
-	desc.HeadScale = 1.0
+	desc.HeadScale = preset.HeadScale or 1.0
+	if preset.HeightScale then
+		desc.HeightScale = preset.HeightScale
+	end
+	if preset.WidthScale then
+		desc.WidthScale = preset.WidthScale
+	end
+	if preset.DepthScale then
+		desc.DepthScale = preset.DepthScale
+	end
 
 	local r = preset.SkinRGB[1] or 255
 	local g = preset.SkinRGB[2] or 204
@@ -1012,26 +1085,24 @@ local function buildDescriptionForCatalogPreset(
 	desc.LeftLegColor = skinColor
 	desc.RightLegColor = skinColor
 
-	local remainingAssetIds: { number } = {}
-
+	local slotAssets: { CatalogAssetSlot } = {}
+	if preset.HairId then
+		table.insert(slotAssets, { Slot = "Hair", AssetId = preset.HairId })
+	end
+	if preset.FaceId then
+		table.insert(slotAssets, { Slot = "Face", AssetId = preset.FaceId })
+	end
+	if preset.ShirtId then
+		table.insert(slotAssets, { Slot = "Shirt", AssetId = preset.ShirtId })
+	end
+	if preset.PantsId then
+		table.insert(slotAssets, { Slot = "Pants", AssetId = preset.PantsId })
+	end
 	for _, assetId in ipairs(preset.AssetIds) do
-		local assetTypeId = fetchAssetTypeId(assetId)
-		if assetTypeId == 11 then
-			desc.Shirt = assetId
-		elseif assetTypeId == 12 then
-			desc.Pants = assetId
-		elseif assetTypeId == 18 then
-			desc.Face = assetId
-		elseif assetTypeId == 2 then
-			desc.GraphicTShirt = assetId
-		elseif assetTypeId == 17 then
-			desc.Head = assetId
-		else
-			table.insert(remainingAssetIds, assetId)
-		end
+		table.insert(slotAssets, { Slot = "Accessory", AssetId = assetId })
 	end
 
-	return desc, remainingAssetIds
+	return desc, slotAssets
 end
 
 local function extractNativeR15Animations(model: Model)
@@ -1099,7 +1170,7 @@ local function configureR15Model(model: Model, modelKey: string, displayName: st
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.Massless = true
-		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") or desc:IsA("WrapLayer") then
+		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") then
 			desc:Destroy()
 		end
 	end
@@ -1123,9 +1194,16 @@ local function configureR15Model(model: Model, modelKey: string, displayName: st
 	end
 
 	local unitDef = GameConfig.Units[modelKey]
+	local hasShirt = model:FindFirstChildOfClass("Shirt") ~= nil
+	local hasPants = model:FindFirstChildOfClass("Pants") ~= nil
 	model:SetAttribute("IsCatalogR15", true)
 	model:SetAttribute("R15Version", R15_VERSION)
 	model:SetAttribute("IsArtistModel", isCatalog)
+	if isCatalog then
+		model:SetAttribute("UseStudioPortraitModel", true)
+	end
+	model:SetAttribute("HasClassicShirt", hasShirt)
+	model:SetAttribute("HasClassicPants", hasPants)
 	model:SetAttribute("CatalogName", displayName)
 	model:SetAttribute("UnitId", modelKey)
 	model:SetAttribute("AccessoryCount", accessoryCount)
@@ -1824,19 +1902,43 @@ local function resolveModelKey(preset: CatalogUnitPreset): string
 	return preset.Name
 end
 
-local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFolder: Folder): (Model?, number)
+local function isPrebuiltDressedR15Model(inst: Instance?): boolean
+	if not inst or not inst:IsA("Model") then
+		return false
+	end
+	if inst:GetAttribute("IsArtistModel") == true then
+		return true
+	end
+	if inst:FindFirstChild("UpperTorso") == nil then
+		return false
+	end
+	return inst:FindFirstChildOfClass("Accessory") ~= nil
+		or inst:FindFirstChildOfClass("Shirt") ~= nil
+		or inst:FindFirstChildOfClass("Pants") ~= nil
+end
+
+local function buildCatalogPresetIntoFolder(
+	preset: CatalogUnitPreset,
+	targetFolder: Folder,
+	presetKeySet: { [string]: boolean }
+): (Model?, number)
 	local modelKey = resolveModelKey(preset)
 	local displayName = preset.Name
-	local existing = targetFolder:FindFirstChild(displayName) or targetFolder:FindFirstChild(modelKey)
+	local existing = targetFolder:FindFirstChild(modelKey)
+		or (if displayName ~= modelKey then targetFolder:FindFirstChild(displayName) else nil)
 	local baseModel: Model? = nil
 
-	if existing and existing:IsA("Model") and existing:GetAttribute("IsArtistModel") == true then
-		baseModel = existing
+	if isPrebuiltDressedR15Model(existing) then
+		local existingModel = existing :: Model
+		configureR15Model(existingModel, modelKey, displayName, true)
+		baseModel = existingModel
+		catalogUpgradedKeys[modelKey] = true
+		if displayName ~= modelKey then
+			catalogUpgradedKeys[displayName] = true
+		end
 	else
 		-- Bước A: Tạo khung thân R15 chuẩn
-		local desc, remainingAssetIds = buildDescriptionForCatalogPreset(preset, modelKey)
-		local hasShirt = (desc.Shirt ~= 0)
-		local hasPants = (desc.Pants ~= 0)
+		local desc, slotAssets = buildDescriptionForCatalogPreset(preset, modelKey)
 		local ok, result = pcall(function()
 			return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
 		end)
@@ -1863,10 +1965,13 @@ local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFol
 			model = buildArticulatedR15Fallback(def, palette)
 		end
 
-		-- Bước B: Gắn 100% tóc, phụ kiện 3D và Bodysuit / Layered Clothing qua InsertService
-		loadAndAttachAccessoriesAsync(model, remainingAssetIds)
+		-- Bước B: Gắn 100% tóc, mặt, áo, quần, phụ kiện 3D và Layered Clothing qua InsertService
+		loadAndAttachAccessoriesAsync(model, slotAssets, preset.HideBaseFace)
 
-		if (not hasShirt) or (not hasPants) then
+		local hasShirt = model:FindFirstChildOfClass("Shirt") ~= nil
+		local hasPants = model:FindFirstChildOfClass("Pants") ~= nil
+		local hasWrap = model:FindFirstChildWhichIsA("WrapLayer", true) ~= nil
+		if (not hasShirt or not hasPants) and not hasWrap then
 			local palette = resolvePaletteByKey(modelKey) or resolvePaletteByKey(displayName)
 			if palette then
 				applySculptedR15Appearance(model, palette, {
@@ -1877,40 +1982,32 @@ local function buildCatalogPresetIntoFolder(preset: CatalogUnitPreset, targetFol
 			end
 		end
 
-		-- Bước C: Tối ưu vật lý & Lưu trữ
+		-- Bước C: Tối ưu vật lý & Lưu trữ theo đúng UnitId (modelKey)
 		configureR15Model(model, modelKey, displayName, true)
-		model:SetAttribute("HasClassicShirt", hasShirt)
-		model:SetAttribute("HasClassicPants", hasPants)
-		model:SetAttribute("UseStudioPortraitModel", true)
-		model.Name = displayName
-
-		local prevByName = targetFolder:FindFirstChild(displayName)
-		if prevByName then
-			prevByName:Destroy()
+		local prevByKey = targetFolder:FindFirstChild(modelKey)
+		if prevByKey and prevByKey ~= model then
+			prevByKey:Destroy()
 		end
 		model.Parent = targetFolder
 		baseModel = model
 
-		-- Đồng thời lưu thêm alias theo modelKey (UnitId) nếu khác displayName
-		if modelKey ~= displayName then
-			local prevByKey = targetFolder:FindFirstChild(modelKey)
-			if prevByKey then
-				prevByKey:Destroy()
-			end
-			local cloneByKey = model:Clone()
-			cloneByKey.Name = modelKey
-			cloneByKey.Parent = targetFolder
-		end
-
-		catalogUpgradedKeys[displayName] = true
 		catalogUpgradedKeys[modelKey] = true
+		if displayName ~= modelKey then
+			catalogUpgradedKeys[displayName] = true
+		end
 	end
 
-	-- Inherit this Catalog R15 base into all evolved variants sharing CharacterKey == modelKey (e.g. DB_Goku_Evo -> DB_Goku)
+	-- Only synthesize _Evo clones if the evolved variant has no preset entry and no prebuilt model
 	local evoCount = 0
 	if baseModel then
 		for unitId, unitDef in pairs(GameConfig.Units) do
-			if unitId ~= modelKey and unitDef.CharacterKey == modelKey and unitDef.IsEvolvedForm then
+			if
+				unitId ~= modelKey
+				and unitDef.CharacterKey == modelKey
+				and unitDef.IsEvolvedForm
+				and not presetKeySet[unitId]
+				and not isPrebuiltDressedR15Model(targetFolder:FindFirstChild(unitId))
+			then
 				buildEvolvedCatalogClone(baseModel, unitDef, targetFolder)
 				evoCount += 1
 			end
@@ -1936,8 +2033,12 @@ function UnitModelFactory.BuildAll()
 
 	local unitsFolder = ensureUnitsAssetFolder()
 	local presets = UnitModelFactory.GetCatalogData()
+	local presetKeySet: { [string]: boolean } = {}
+	for _, preset in ipairs(presets) do
+		presetKeySet[resolveModelKey(preset)] = true
+	end
 
-	-- Phase 1: Build sculpted, articulated R15 models immediately for 100% of all 45 units in GameConfig.Units
+	-- Phase 1: Build sculpted, articulated R15 models immediately for any unit without an existing model
 	local allUnitDefs: { Types.UnitDefinition } = {}
 	for _, unitDef in pairs(GameConfig.Units) do
 		table.insert(allUnitDefs, unitDef)
@@ -1972,7 +2073,7 @@ function UnitModelFactory.BuildAll()
 		end)
 	end
 
-	-- Phase 2: Stream Catalog R15 models and automatically clone/graft their _Evo variants
+	-- Phase 2: Stream/upgrade Catalog R15 models without overwriting prebuilt dressed Studio models
 	local nextIndex = 1
 	local builtCount = 0
 	local evoBuiltCount = 0
@@ -1988,7 +2089,7 @@ function UnitModelFactory.BuildAll()
 				nextIndex += 1
 
 				local preset = presets[idx]
-				local built, evoAdded = buildCatalogPresetIntoFolder(preset, unitsFolder)
+				local built, evoAdded = buildCatalogPresetIntoFolder(preset, unitsFolder, presetKeySet)
 				if built then
 					builtCount += 1
 					evoBuiltCount += evoAdded

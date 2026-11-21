@@ -1,43 +1,18 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-local UITheme = require(script.Parent.UITheme)
+local AnimeTheme = require(script.Parent.AnimeTheme)
 local UIComponents = require(script.Parent.UIComponents)
+local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
 type WorldTabInfo = {
 	WorldId: Types.WorldId,
 	DisplayLabel: string,
-}
-
-type TabButtonBundle = {
-	WorldId: Types.WorldId,
-	Button: TextButton,
-	Label: TextLabel,
-	Gradient: UIGradient,
-	Stroke: UIStroke,
-	IsSelected: boolean?,
-}
-
-type IndexCardHandle = {
-	UnitId: string,
-	Def: Types.UnitDefinition,
-	Wrapper: Frame,
-	Inner: Frame,
-	BgGradient: UIGradient,
-	BorderFrame: Frame,
-	Stroke: UIStroke,
-	PortraitHolder: Frame,
-	RarityLabel: TextLabel?,
-	NameLabel: TextLabel?,
-	UnknownLabel: TextLabel?,
-	IsDiscovered: boolean,
-	LayoutOrder: number,
 }
 
 local WORLD_TABS: { WorldTabInfo } = {
@@ -47,14 +22,14 @@ local WORLD_TABS: { WorldTabInfo } = {
 }
 
 local RARITY_PRIORITY: { [string]: number } = {
-	Craft = 8,
-	Secret = 7,
-	Mythical = 6,
-	Legendary = 5,
-	Epic = 4,
-	Rare = 3,
-	Uncommon = 2,
 	Common = 1,
+	Uncommon = 2,
+	Rare = 3,
+	Epic = 4,
+	Legendary = 5,
+	Mythical = 6,
+	Secret = 7,
+	Craft = 8,
 }
 
 local IndexModalUI = {}
@@ -62,44 +37,40 @@ local IndexModalUI = {}
 local initialized = false
 local started = false
 local selectedWorldId: Types.WorldId = "DragonBall"
-local isClaimingReward = false
+local isClaiming = false
 
 local modalShell: UIComponents.ModalShellHandle? = nil
-local tabBundles: { [Types.WorldId]: TabButtonBundle } = {}
-local activeCardHandles: { [string]: IndexCardHandle } = {}
-local renderedWorldId: Types.WorldId? = nil
+local tabHandles: { [Types.WorldId]: AnimeTheme.PillTabHandle } = {}
 local gridScroll: ScrollingFrame? = nil
-local bonusButton: TextButton? = nil
+local segBarHandle: { Container: Frame, SetProgress: (number) -> (), SetFillColor: (Color3) -> () }? = nil
 local bonusLabel: TextLabel? = nil
-local bonusStatusLabel: TextLabel? = nil
-local bonusStroke: UIStroke? = nil
+local claimBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
 
-local cachedPortraitRenderer: any = nil
-
-local function attachBustPortrait(frame: Frame, unitId: string, isSilhouette: boolean)
-	if not cachedPortraitRenderer then
-		local parentInst = script.Parent
-		local moduleInst = if parentInst then parentInst:FindFirstChild("PortraitAndIconRenderer") else nil
-		if moduleInst and moduleInst:IsA("ModuleScript") then
-			local ok, loaded = pcall(require, moduleInst)
-			if ok then
-				cachedPortraitRenderer = loaded
-			end
+local function clearChildren(container: Instance)
+	for _, c in ipairs(container:GetChildren()) do
+		if not c:IsA("UIGridLayout") and not c:IsA("UIListLayout") and not c:IsA("UIPadding") then
+			c:Destroy()
 		end
-	end
-
-	if cachedPortraitRenderer and type(cachedPortraitRenderer.AttachUnitBustPortrait) == "function" then
-		cachedPortraitRenderer.AttachUnitBustPortrait(frame, unitId, isSilhouette)
 	end
 end
 
 local function getBaseUnitsForWorld(worldId: Types.WorldId): { Types.UnitDefinition }
 	local list: { Types.UnitDefinition } = {}
+	local seenIds: { [string]: boolean } = {}
 	for _, def in pairs(GameConfig.Units) do
-		if def.WorldId == worldId and def.IsBaseIndexUnit == true then
+		if def.WorldId == worldId and def.IsBaseIndexUnit == true and not seenIds[def.Id] then
+			seenIds[def.Id] = true
 			table.insert(list, def)
 		end
 	end
+	table.sort(list, function(a, b)
+		local ra = RARITY_PRIORITY[a.Rarity] or 1
+		local rb = RARITY_PRIORITY[b.Rarity] or 1
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.Name < b.Name
+	end)
 	return list
 end
 
@@ -108,647 +79,151 @@ local function countDiscoveredInWorld(worldId: Types.WorldId, profile: Types.Pla
 	local total = #units
 	local discovered = 0
 	local discoveredMap = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
-
 	for _, def in ipairs(units) do
 		if discoveredMap[def.Id] == true then
 			discovered += 1
 		end
 	end
-
 	return discovered, total
 end
 
-local function clearGridCards()
-	for unitId, handle in pairs(activeCardHandles) do
-		if handle.Wrapper.Parent then
-			handle.Wrapper:Destroy()
+local function refreshUI(profile: Types.PlayerProfileData?)
+	for _, info in ipairs(WORLD_TABS) do
+		local handle = tabHandles[info.WorldId]
+		if handle then
+			local disc, tot = countDiscoveredInWorld(info.WorldId, profile)
+			handle.SetText(string.format("%s (%d/%d)", info.DisplayLabel, disc, math.max(9, tot)))
+			handle.SetActive(info.WorldId == selectedWorldId)
 		end
-		activeCardHandles[unitId] = nil
 	end
-	table.clear(activeCardHandles)
 
-	local scroll = gridScroll
-	if not scroll then
+	local grid = gridScroll
+	if not grid then
 		return
 	end
-	for _, child in ipairs(scroll:GetChildren()) do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
-end
-
-local function applyCardDiscoveryVisuals(handle: IndexCardHandle, isDiscovered: boolean)
-	local existingStrokeGrad = handle.Stroke:FindFirstChildOfClass("UIGradient")
-	if existingStrokeGrad then
-		existingStrokeGrad:Destroy()
-	end
-
-	if isDiscovered then
-		if handle.UnknownLabel then
-			handle.UnknownLabel:Destroy()
-			handle.UnknownLabel = nil
-		end
-
-		local rarityVisual = UITheme.GetRarityVisual(handle.Def.Rarity)
-		handle.Stroke.Color = if rarityVisual.IsRainbow then Color3.fromRGB(255, 255, 255) else rarityVisual.Stroke
-		handle.Stroke.Thickness = 3.0
-
-		if rarityVisual.IsRainbow then
-			UIComponents.AttachRainbowGradient(handle.Stroke)
-		end
-
-		handle.Inner.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		handle.BgGradient.Enabled = true
-		handle.BgGradient.Rotation = 90
-		handle.BgGradient.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, rarityVisual.BgTop),
-			ColorSequenceKeypoint.new(1, rarityVisual.BgBottom),
-		})
-
-		attachBustPortrait(handle.PortraitHolder, handle.Def.Id, false)
-
-		local rarityLabel = handle.RarityLabel
-		if not rarityLabel then
-			rarityLabel = Instance.new("TextLabel")
-			rarityLabel.Name = "RarityTag"
-			rarityLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-			rarityLabel.Position = UDim2.new(0.5, 0, 0, 1)
-			rarityLabel.Size = UDim2.new(1, -12, 0, 20)
-			rarityLabel.BackgroundTransparency = 1
-			rarityLabel.Font = UITheme.Fonts.Primary
-			rarityLabel.TextSize = 15
-			rarityLabel.ZIndex = 62
-			rarityLabel.Parent = handle.Wrapper
-			UIComponents.ApplyTextStroke(rarityLabel, 2.4)
-			handle.RarityLabel = rarityLabel
-		end
-		rarityLabel.Text = string.upper(handle.Def.Rarity)
-		rarityLabel.TextColor3 = rarityVisual.TextColor
-
-		local nameLabel = handle.NameLabel
-		if not nameLabel then
-			nameLabel = Instance.new("TextLabel")
-			nameLabel.Name = "UnitName"
-			nameLabel.AnchorPoint = Vector2.new(0.5, 1)
-			nameLabel.Position = UDim2.new(0.5, 0, 1, -5)
-			nameLabel.Size = UDim2.new(1, -14, 0, 24)
-			nameLabel.BackgroundTransparency = 1
-			nameLabel.Font = UITheme.Fonts.Primary
-			nameLabel.TextColor3 = UITheme.Colors.TextWhite
-			nameLabel.TextSize = 18
-			nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-			nameLabel.ZIndex = 62
-			nameLabel.Parent = handle.Wrapper
-			UIComponents.ApplyTextStroke(nameLabel, 2.5)
-			handle.NameLabel = nameLabel
-		end
-		nameLabel.Text = string.upper(handle.Def.Name)
-	else
-		if handle.RarityLabel then
-			handle.RarityLabel:Destroy()
-			handle.RarityLabel = nil
-		end
-		if handle.NameLabel then
-			handle.NameLabel:Destroy()
-			handle.NameLabel = nil
-		end
-
-		handle.Stroke.Color = UITheme.Colors.LockedBorder -- #374151
-		handle.Stroke.Thickness = 2.5
-
-		handle.Inner.BackgroundColor3 = Color3.fromRGB(24, 30, 44) -- #181E2C
-		handle.BgGradient.Enabled = false
-
-		attachBustPortrait(handle.PortraitHolder, handle.Def.Id, true)
-
-		local unknownLabel = handle.UnknownLabel
-		if not unknownLabel then
-			unknownLabel = Instance.new("TextLabel")
-			unknownLabel.Name = "UnknownName"
-			unknownLabel.AnchorPoint = Vector2.new(0.5, 1)
-			unknownLabel.Position = UDim2.new(0.5, 0, 1, -5)
-			unknownLabel.Size = UDim2.new(1, -14, 0, 24)
-			unknownLabel.BackgroundTransparency = 1
-			unknownLabel.Font = UITheme.Fonts.Primary
-			unknownLabel.Text = "?"
-			unknownLabel.TextColor3 = Color3.fromRGB(203, 213, 225)
-			unknownLabel.TextSize = 20
-			unknownLabel.ZIndex = 62
-			unknownLabel.Parent = handle.Wrapper
-			UIComponents.ApplyTextStroke(unknownLabel, 2.2)
-			handle.UnknownLabel = unknownLabel
-		end
-	end
-
-	handle.IsDiscovered = isDiscovered
-end
-
-local function createUnitIndexCard(
-	parent: ScrollingFrame,
-	def: Types.UnitDefinition,
-	isDiscovered: boolean,
-	layoutOrder: number
-): IndexCardHandle
-	local wrapper = Instance.new("Frame")
-	wrapper.Name = "IndexCard_" .. def.Id
-	wrapper.LayoutOrder = layoutOrder
-	wrapper.BackgroundTransparency = 1
-	wrapper.ZIndex = 56
-	wrapper.Parent = parent
-
-	local inner = Instance.new("Frame")
-	inner.Name = "InnerCard"
-	inner.Size = UDim2.fromScale(1, 1)
-	inner.BorderSizePixel = 0
-	inner.ZIndex = 56
-	inner.Parent = wrapper
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UITheme.Corners.UnitCard
-	corner.Parent = inner
-
-	local bgGrad = Instance.new("UIGradient")
-	bgGrad.Rotation = 90
-	bgGrad.Enabled = false
-	bgGrad.Parent = inner
-
-	-- Clipped portrait container inset 2px without UICorner so ViewportFrame renders sharply
-	local portraitHolder = Instance.new("Frame")
-	portraitHolder.Name = "PortraitHolder"
-	portraitHolder.Position = UDim2.fromOffset(2, 2)
-	portraitHolder.Size = UDim2.new(1, -4, 1, -4)
-	portraitHolder.BackgroundTransparency = 1
-	portraitHolder.ClipsDescendants = true
-	portraitHolder.ZIndex = 57
-	portraitHolder.Parent = inner
-
-	-- Border overlay rendered above PortraitHolder so rounded stroke cleanly frames the card
-	local borderFrame = Instance.new("Frame")
-	borderFrame.Name = "CardBorderFrame"
-	borderFrame.Size = UDim2.fromScale(1, 1)
-	borderFrame.BackgroundTransparency = 1
-	borderFrame.ZIndex = 59
-	borderFrame.Parent = inner
-
-	local borderCorner = Instance.new("UICorner")
-	borderCorner.CornerRadius = UITheme.Corners.UnitCard
-	borderCorner.Parent = borderFrame
-
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = borderFrame
-
-	local handle: IndexCardHandle = {
-		UnitId = def.Id,
-		Def = def,
-		Wrapper = wrapper,
-		Inner = inner,
-		BgGradient = bgGrad,
-		BorderFrame = borderFrame,
-		Stroke = stroke,
-		PortraitHolder = portraitHolder,
-		RarityLabel = nil,
-		NameLabel = nil,
-		UnknownLabel = nil,
-		IsDiscovered = isDiscovered,
-		LayoutOrder = layoutOrder,
-	}
-
-	applyCardDiscoveryVisuals(handle, isDiscovered)
-	return handle
-end
-
-local function refreshTabs(profile: Types.PlayerProfileData?)
-	for _, tabInfo in ipairs(WORLD_TABS) do
-		local bundle = tabBundles[tabInfo.WorldId]
-		if bundle then
-			local discovered, total = countDiscoveredInWorld(tabInfo.WorldId, profile)
-			local nextText = string.format("%s (%d/%d)", tabInfo.DisplayLabel, discovered, total)
-			if bundle.Label.Text ~= nextText then
-				bundle.Label.Text = nextText
-			end
-
-			local isSelected = (tabInfo.WorldId == selectedWorldId)
-			if bundle.IsSelected ~= isSelected then
-				bundle.IsSelected = isSelected
-				if isSelected then
-					bundle.Button.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-					bundle.Gradient.Enabled = true
-					bundle.Gradient.Rotation = 90
-					bundle.Gradient.Color = ColorSequence.new({
-						ColorSequenceKeypoint.new(0, Color3.fromRGB(245, 158, 11)), -- #F59E0B
-						ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 83, 9)),   -- #B45309
-					})
-					bundle.Stroke.Color = Color3.fromRGB(253, 224, 71) -- #FDE047
-					bundle.Stroke.Thickness = 2.2
-					bundle.Label.TextColor3 = UITheme.Colors.TextWhite
-				else
-					bundle.Gradient.Enabled = false
-					bundle.Button.BackgroundColor3 = Color3.fromRGB(30, 38, 56) -- #1E2638
-					bundle.Stroke.Color = Color3.fromRGB(51, 65, 85) -- #334155
-					bundle.Stroke.Thickness = 1.8
-					bundle.Label.TextColor3 = Color3.fromRGB(226, 232, 240)
-				end
-			end
-		end
-	end
-end
-
-local function updateGridCanvasSize(scroll: ScrollingFrame, unitCount: number)
-	local totalRows = math.ceil(unitCount / 3)
-	local contentHeight = totalRows * 152 + math.max(0, totalRows - 1) * 16 + 28
-	scroll.CanvasSize = UDim2.fromOffset(0, contentHeight)
-end
-
-local function refreshGrid(profile: Types.PlayerProfileData?, resetScroll: boolean?)
-	local scroll = gridScroll
-	if not scroll then
+	if not modalShell or not modalShell.IsOpen() then
 		return
 	end
+	clearChildren(grid)
 
 	local units = getBaseUnitsForWorld(selectedWorldId)
-	local discoveredMap: { [string]: boolean } = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
-
-	table.sort(units, function(a: Types.UnitDefinition, b: Types.UnitDefinition): boolean
-		local aDisc = discoveredMap[a.Id] == true
-		local bDisc = discoveredMap[b.Id] == true
-		if aDisc ~= bDisc then
-			return aDisc
-		end
-		local aPrio = RARITY_PRIORITY[a.Rarity] or 0
-		local bPrio = RARITY_PRIORITY[b.Rarity] or 0
-		if aPrio ~= bPrio then
-			return aPrio > bPrio
-		end
-		if a.BaseDamage ~= b.BaseDamage then
-			return a.BaseDamage > b.BaseDamage
-		end
-		if a.Name ~= b.Name then
-			return a.Name < b.Name
-		end
-		return a.Id < b.Id
-	end)
-
-	if renderedWorldId ~= selectedWorldId then
-		clearGridCards()
-		for idx, def in ipairs(units) do
-			local isDiscovered = discoveredMap[def.Id] == true
-			local handle = createUnitIndexCard(scroll, def, isDiscovered, idx)
-			activeCardHandles[def.Id] = handle
-		end
-		renderedWorldId = selectedWorldId
-		updateGridCanvasSize(scroll, #units)
-
-		if resetScroll == true then
-			scroll.CanvasPosition = Vector2.zero
-		end
-		return
-	end
-
-	-- Same world active: preserve scroll position and existing ViewportFrames; only update changed cards
-	local discoveryChanged = false
-	local cardsAddedOrRemoved = false
-	local seenUnitIds: { [string]: boolean } = {}
+	local discoveredMap = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
+	local discCount = 0
 
 	for idx, def in ipairs(units) do
-		seenUnitIds[def.Id] = true
-		local isDiscovered = discoveredMap[def.Id] == true
-		local handle = activeCardHandles[def.Id]
-
-		if not handle or handle.Wrapper.Parent ~= scroll then
-			if handle and handle.Wrapper.Parent then
-				handle.Wrapper:Destroy()
-			end
-			activeCardHandles[def.Id] = createUnitIndexCard(scroll, def, isDiscovered, idx)
-			discoveryChanged = true
-			cardsAddedOrRemoved = true
-		elseif handle.IsDiscovered ~= isDiscovered then
-			applyCardDiscoveryVisuals(handle, isDiscovered)
-			discoveryChanged = true
+		local isUnlocked = discoveredMap[def.Id] == true
+		if isUnlocked then
+			discCount += 1
 		end
-	end
+		local rSpec = AnimeTheme.Colors.Rarity[def.Rarity] or AnimeTheme.Colors.Rarity.Common
 
-	for unitId, handle in pairs(activeCardHandles) do
-		if not seenUnitIds[unitId] then
-			if handle.Wrapper.Parent then
-				handle.Wrapper:Destroy()
-			end
-			activeCardHandles[unitId] = nil
-			discoveryChanged = true
-			cardsAddedOrRemoved = true
+		local card = Instance.new("Frame")
+		card.Name = "IndexCard_" .. def.Id
+		card.LayoutOrder = idx
+		card.BackgroundColor3 = if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
+		card.ZIndex = 47
+		card.Parent = grid
+		AnimeTheme.AddCorner(card, UDim.new(0, 12))
+		AnimeTheme.AddStroke(card, if isUnlocked then 2.2 else 1.5, if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider, 0)
+
+		-- Left 82x92 3D Portrait (or Silhouette + "?")
+		local pBox = Instance.new("Frame")
+		pBox.AnchorPoint = Vector2.new(0, 0.5)
+		pBox.Position = UDim2.new(0, 8, 0.5, 0)
+		pBox.Size = UDim2.fromOffset(82, 92)
+		pBox.BackgroundColor3 = AnimeTheme.Colors.ShellBg
+		pBox.ClipsDescendants = true
+		pBox.ZIndex = 48
+		pBox.Parent = card
+		AnimeTheme.AddCorner(pBox, UDim.new(0, 9))
+		AnimeTheme.AddStroke(pBox, 1.4, if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder, 0.25)
+
+		PortraitAndIconRenderer.AttachUnitBustPortrait(pBox, def.Id, not isUnlocked)
+
+		if not isUnlocked then
+			local qLbl = Instance.new("TextLabel")
+			qLbl.Size = UDim2.fromScale(1, 1)
+			qLbl.BackgroundTransparency = 1
+			qLbl.Font = Enum.Font.FredokaOne
+			qLbl.TextSize = 32
+			qLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+			qLbl.Text = "?"
+			qLbl.ZIndex = 51
+			qLbl.Parent = pBox
+			AnimeTheme.ApplyTextStroke(qLbl, 2.2)
 		end
+
+		-- Right Metadata
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Position = UDim2.fromOffset(98, 12)
+		nameLbl.Size = UDim2.new(1, -106, 0, 34)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = Enum.Font.FredokaOne
+		nameLbl.TextSize = 15
+		nameLbl.TextWrapped = true
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextYAlignment = Enum.TextYAlignment.Top
+		nameLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextPrimary else AnimeTheme.Colors.TextMuted
+		nameLbl.Text = if isUnlocked then def.Name else "???"
+		nameLbl.ZIndex = 49
+		nameLbl.Parent = card
+		AnimeTheme.ApplyTextStroke(nameLbl, 1.6)
+
+		local rarLbl = Instance.new("TextLabel")
+		rarLbl.Position = UDim2.fromOffset(98, 50)
+		rarLbl.Size = UDim2.new(1, -106, 0, 18)
+		rarLbl.BackgroundTransparency = 1
+		rarLbl.Font = Enum.Font.GothamBold
+		rarLbl.TextSize = 11
+		rarLbl.TextXAlignment = Enum.TextXAlignment.Left
+		rarLbl.TextColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.TextMuted
+		rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "UNDISCOVERED"
+		rarLbl.ZIndex = 49
+		rarLbl.Parent = card
+
+		local statusPill = Instance.new("TextLabel")
+		statusPill.Position = UDim2.fromOffset(98, 74)
+		statusPill.Size = UDim2.fromOffset(82, 22)
+		statusPill.BackgroundColor3 = if isUnlocked then Color3.fromHex("#0B2A1A") else AnimeTheme.Colors.PanelBg
+		statusPill.Font = Enum.Font.GothamBold
+		statusPill.TextSize = 10
+		statusPill.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
+		statusPill.Text = if isUnlocked then "UNLOCKED" else "Locked"
+		statusPill.ZIndex = 49
+		statusPill.Parent = card
+		AnimeTheme.AddCorner(statusPill, UDim.new(1, 0))
+		AnimeTheme.AddStroke(statusPill, 1.2, if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder, 0.2)
 	end
 
-	if cardsAddedOrRemoved then
-		updateGridCanvasSize(scroll, #units)
-	end
-
-	if discoveryChanged then
-		for idx, def in ipairs(units) do
-			local handle = activeCardHandles[def.Id]
-			if handle and handle.LayoutOrder ~= idx then
-				handle.LayoutOrder = idx
-				handle.Wrapper.LayoutOrder = idx
-			end
-		end
-	end
-end
-
-local function refreshBottomBonusBar(profile: Types.PlayerProfileData?)
-	local lbl = bonusLabel
-	local statusLbl = bonusStatusLabel
-	local stroke = bonusStroke
-	local btn = bonusButton
-	if not lbl or not statusLbl or not stroke or not btn then
-		return
+	-- Bottom 9-Segment Progress Bar + World Bonus
+	local totalCount = math.max(1, #units)
+	if segBarHandle then
+		segBarHandle.SetProgress(discCount / totalCount)
+		segBarHandle.SetFillColor(if discCount >= totalCount then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.Index.Neon)
 	end
 
 	local worldCfg = (GameConfig.Worlds :: { [string]: any })[selectedWorldId]
-	local bonusPct = 0
-	if worldCfg and worldCfg.IndexCompletionBonus and type(worldCfg.IndexCompletionBonus.DamagePct) == "number" then
-		bonusPct = math.round(worldCfg.IndexCompletionBonus.DamagePct * 100)
+	local bonus = if worldCfg then worldCfg.IndexCompletionBonus else nil
+	local dmgPct = if bonus then math.floor((bonus.DamagePct or 0.15) * 100 + 0.5) else 15
+	local hpPct = if bonus then math.floor((bonus.HPPct or 0.10) * 100 + 0.5) else 10
+	if bonusLabel then
+		bonusLabel.Text = string.format("+%d%% Squad DMG & +%d%% HP World Bonus (%d/%d)", dmgPct, hpPct, discCount, totalCount)
 	end
 
-	lbl.Text = string.format("+%d%% Total Squad Damage World Bonus", bonusPct)
-
-	local discovered, total = countDiscoveredInWorld(selectedWorldId, profile)
 	local claimedMap = if profile and profile.ClaimedWorldIndexRewards then profile.ClaimedWorldIndexRewards else {}
-	local isClaimed = claimedMap[selectedWorldId] == true
-	local isComplete = total > 0 and discovered >= total
-
-	if isComplete and not isClaimed then
-		btn.Active = true
-		stroke.Color = UITheme.Colors.TextGold -- #FDE047
-		stroke.Thickness = 2.6
-		statusLbl.Visible = true
-		statusLbl.Text = "CLICK TO CLAIM!"
-		statusLbl.TextColor3 = UITheme.Colors.TextGold
-	elseif isClaimed then
-		btn.Active = false
-		stroke.Color = Color3.fromRGB(216, 180, 254) -- #D8B4FE
-		stroke.Thickness = 2.2
-		statusLbl.Visible = true
-		statusLbl.Text = "CLAIMED"
-		statusLbl.TextColor3 = Color3.fromRGB(74, 222, 128)
-	else
-		btn.Active = false
-		stroke.Color = Color3.fromRGB(216, 180, 254) -- #D8B4FE
-		stroke.Thickness = 2.2
-		statusLbl.Visible = false
-		statusLbl.Text = ""
-	end
-end
-
-local function refreshAll(resetScroll: boolean?, explicitProfile: Types.PlayerProfileData?)
-	local profile = explicitProfile or UIComponents.GetProfile()
-	refreshTabs(profile)
-	refreshGrid(profile, resetScroll)
-	refreshBottomBonusBar(profile)
-end
-
-local function onClaimBonusClicked()
-	if isClaimingReward then
-		return
-	end
-	local profile = UIComponents.GetProfile()
-	local discovered, total = countDiscoveredInWorld(selectedWorldId, profile)
-	local claimedMap = if profile and profile.ClaimedWorldIndexRewards then profile.ClaimedWorldIndexRewards else {}
-	if total <= 0 or discovered < total or claimedMap[selectedWorldId] == true then
-		return
-	end
-
-	isClaimingReward = true
-	task.spawn(function()
-		local claimFn = Remotes.GetFunction(Remotes.FunctionNames.ClaimWorldIndexReward)
-		local ok, result = pcall(function()
-			return claimFn:InvokeServer(selectedWorldId)
-		end)
-		isClaimingReward = false
-
-		if ok and type(result) == "table" then
-			local msg = if type(result.Message) == "string" then result.Message else "Index reward updated!"
-			UIComponents.ShowToast(msg, if result.Success then "success" else "error")
+	local alreadyClaimed = claimedMap[selectedWorldId] == true
+	if claimBtnHandle then
+		if alreadyClaimed then
+			claimBtnHandle.SetText("BONUS ACTIVE")
+			claimBtnHandle.SetEnabled(false)
+		elseif discCount >= totalCount then
+			claimBtnHandle.SetText("CLAIM BONUS")
+			claimBtnHandle.SetEnabled(true)
 		else
-			UIComponents.ShowToast("Failed to claim world index reward.", "error")
+			claimBtnHandle.SetText(string.format("%d/%d Unlocked", discCount, totalCount))
+			claimBtnHandle.SetEnabled(false)
 		end
-		refreshAll(false)
-	end)
-end
-
-local function buildUI()
-	local shell = UIComponents.CreateModalShell({
-		ModalId = "Index",
-		Title = "INDEX",
-		GlowTheme = "Index",
-		HeaderStyle = "CrimsonGoldBanner",
-		Size = UDim2.fromOffset(780, 540),
-		OnOpened = function()
-			refreshAll(false)
-		end,
-	})
-	modalShell = shell
-
-	local content = shell.ContentArea
-
-	-- 1. Top 3 World Filter Tabs
-	local tabBar = Instance.new("Frame")
-	tabBar.Name = "WorldTabBar"
-	tabBar.Size = UDim2.new(1, 0, 0, 40)
-	tabBar.Position = UDim2.fromOffset(0, 0)
-	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 53
-	tabBar.Parent = content
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tabLayout.Padding = UDim.new(0, 14)
-	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabLayout.Parent = tabBar
-
-	for idx, tabInfo in ipairs(WORLD_TABS) do
-		local tabBtn = Instance.new("TextButton")
-		tabBtn.Name = "Tab_" .. tabInfo.WorldId
-		tabBtn.LayoutOrder = idx
-		tabBtn.Size = UDim2.fromOffset(224, 38)
-		tabBtn.BackgroundColor3 = Color3.fromRGB(30, 38, 56)
-		tabBtn.BorderSizePixel = 0
-		tabBtn.AutoButtonColor = false
-		tabBtn.Text = ""
-		tabBtn.ZIndex = 54
-		tabBtn.Parent = tabBar
-
-		local tabCorner = Instance.new("UICorner")
-		tabCorner.CornerRadius = UITheme.Corners.Button
-		tabCorner.Parent = tabBtn
-
-		local tabGrad = Instance.new("UIGradient")
-		tabGrad.Enabled = false
-		tabGrad.Parent = tabBtn
-
-		local tabStroke = Instance.new("UIStroke")
-		tabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		tabStroke.Color = Color3.fromRGB(51, 65, 85)
-		tabStroke.Thickness = 1.8
-		tabStroke.Parent = tabBtn
-
-		local tabScale = Instance.new("UIScale")
-		tabScale.Scale = 1
-		tabScale.Parent = tabBtn
-
-		local tabLabel = Instance.new("TextLabel")
-		tabLabel.Name = "Label"
-		tabLabel.Size = UDim2.new(1, -12, 1, 0)
-		tabLabel.Position = UDim2.fromOffset(6, 0)
-		tabLabel.BackgroundTransparency = 1
-		tabLabel.Font = UITheme.Fonts.Primary
-		tabLabel.Text = tabInfo.DisplayLabel .. " (0/9)"
-		tabLabel.TextColor3 = UITheme.Colors.TextWhite
-		tabLabel.TextSize = 18
-		tabLabel.ZIndex = 55
-		tabLabel.Parent = tabBtn
-		UIComponents.ApplyTextStroke(tabLabel, 2.0)
-
-		tabBtn.MouseEnter:Connect(function()
-			TweenService:Create(tabScale, TweenInfo.new(0.1), { Scale = 1.03 }):Play()
-		end)
-		tabBtn.MouseLeave:Connect(function()
-			TweenService:Create(tabScale, TweenInfo.new(0.1), { Scale = 1.0 }):Play()
-		end)
-		tabBtn.Activated:Connect(function()
-			if selectedWorldId ~= tabInfo.WorldId then
-				selectedWorldId = tabInfo.WorldId
-				refreshAll(true)
-			end
-		end)
-
-		tabBundles[tabInfo.WorldId] = {
-			WorldId = tabInfo.WorldId,
-			Button = tabBtn,
-			Label = tabLabel,
-			Gradient = tabGrad,
-			Stroke = tabStroke,
-			IsSelected = nil,
-		}
 	end
-
-	-- 2. Recessed 3x3 Collection Grid
-	local recessed = UIComponents.CreateRecessedPanel(
-		content,
-		UDim2.new(1, 0, 1, -104),
-		UDim2.fromOffset(0, 48)
-	)
-	recessed.ZIndex = 53
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "IndexGridScroll"
-	scroll.Size = UDim2.fromScale(1, 1)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 5
-	scroll.ScrollBarImageColor3 = UITheme.WindowGlows.Index
-	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
-	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-	scroll.ZIndex = 54
-	scroll.Parent = recessed
-	gridScroll = scroll
-
-	local gridPadding = Instance.new("UIPadding")
-	gridPadding.PaddingTop = UDim.new(0, 14)
-	gridPadding.PaddingBottom = UDim.new(0, 14)
-	gridPadding.PaddingLeft = UDim.new(0, 16)
-	gridPadding.PaddingRight = UDim.new(0, 16)
-	gridPadding.Parent = scroll
-
-	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(216, 152)
-	gridLayout.CellPadding = UDim2.fromOffset(18, 16)
-	gridLayout.FillDirection = Enum.FillDirection.Horizontal
-	gridLayout.FillDirectionMaxCells = 3
-	gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	gridLayout.Parent = scroll
-
-	-- 3. Bottom Neon Purple World Damage Bonus Bar
-	local bonusBar = Instance.new("TextButton")
-	bonusBar.Name = "WorldBonusBar"
-	bonusBar.AnchorPoint = Vector2.new(0, 1)
-	bonusBar.Position = UDim2.new(0, 0, 1, 0)
-	bonusBar.Size = UDim2.new(1, 0, 0, 44)
-	bonusBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	bonusBar.BorderSizePixel = 0
-	bonusBar.AutoButtonColor = false
-	bonusBar.Text = ""
-	bonusBar.ZIndex = 54
-	bonusBar.Parent = content
-	bonusButton = bonusBar
-
-	local bonusCorner = Instance.new("UICorner")
-	bonusCorner.CornerRadius = UITheme.Corners.Pill
-	bonusCorner.Parent = bonusBar
-
-	local bonusGrad = Instance.new("UIGradient")
-	bonusGrad.Rotation = 0
-	bonusGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(168, 85, 247)), -- #A855F7
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(76, 29, 149)),  -- #4C1D95
-	})
-	bonusGrad.Parent = bonusBar
-
-	local bStroke = Instance.new("UIStroke")
-	bStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bStroke.Color = Color3.fromRGB(216, 180, 254) -- #D8B4FE
-	bStroke.Thickness = 2.2
-	bStroke.Parent = bonusBar
-	bonusStroke = bStroke
-
-	local bonusScale = Instance.new("UIScale")
-	bonusScale.Scale = 1
-	bonusScale.Parent = bonusBar
-
-	local bLabel = Instance.new("TextLabel")
-	bLabel.Name = "BonusText"
-	bLabel.Size = UDim2.new(1, -24, 1, 0)
-	bLabel.Position = UDim2.fromOffset(12, 0)
-	bLabel.BackgroundTransparency = 1
-	bLabel.Font = UITheme.Fonts.Primary
-	bLabel.Text = "+12% Total Squad Damage World Bonus"
-	bLabel.TextColor3 = UITheme.Colors.TextWhite
-	bLabel.TextSize = 20
-	bLabel.ZIndex = 56
-	bLabel.Parent = bonusBar
-	UIComponents.ApplyTextStroke(bLabel, 2.4)
-	bonusLabel = bLabel
-
-	local bStatus = Instance.new("TextLabel")
-	bStatus.Name = "ClaimStatusText"
-	bStatus.AnchorPoint = Vector2.new(1, 0.5)
-	bStatus.Position = UDim2.new(1, -18, 0.5, 0)
-	bStatus.Size = UDim2.fromOffset(150, 28)
-	bStatus.BackgroundTransparency = 1
-	bStatus.Font = UITheme.Fonts.Primary
-	bStatus.TextXAlignment = Enum.TextXAlignment.Right
-	bStatus.Text = ""
-	bStatus.TextColor3 = UITheme.Colors.TextGold
-	bStatus.TextSize = 16
-	bStatus.Visible = false
-	bStatus.ZIndex = 57
-	bStatus.Parent = bonusBar
-	UIComponents.ApplyTextStroke(bStatus, 2.0)
-	bonusStatusLabel = bStatus
-
-	bonusBar.MouseEnter:Connect(function()
-		if bonusBar.Active then
-			TweenService:Create(bonusScale, TweenInfo.new(0.1), { Scale = 1.015 }):Play()
-		end
-	end)
-	bonusBar.MouseLeave:Connect(function()
-		TweenService:Create(bonusScale, TweenInfo.new(0.1), { Scale = 1.0 }):Play()
-	end)
-	bonusBar.Activated:Connect(onClaimBonusClicked)
 end
 
 function IndexModalUI.Init(_controllers: any)
@@ -756,8 +231,137 @@ function IndexModalUI.Init(_controllers: any)
 		return
 	end
 	initialized = true
-	UIComponents.GetRootGui()
-	buildUI()
+
+	local shell = UIComponents.CreateModalShell({
+		ModalId = "Index",
+		Title = "INDEX",
+		GlowTheme = "Index",
+		HeaderStyle = "TrapezoidGold",
+		Size = UDim2.fromOffset(820, 485),
+		OnOpened = function()
+			refreshUI(UIComponents.GetProfile())
+		end,
+		OnClosed = function()
+			if gridScroll then
+				clearChildren(gridScroll)
+			end
+		end,
+	})
+	modalShell = shell
+
+	-- TopBarSlot: 3 World Pill Tabs
+	local topLayout = Instance.new("UIListLayout")
+	topLayout.FillDirection = Enum.FillDirection.Horizontal
+	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	topLayout.Padding = UDim.new(0, 8)
+	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	topLayout.Parent = shell.TopBarSlot
+
+	for idx, info in ipairs(WORLD_TABS) do
+		tabHandles[info.WorldId] = AnimeTheme.CreatePillTab(
+			shell.TopBarSlot,
+			info.DisplayLabel .. " (0/9)",
+			UDim2.fromOffset(154, 28),
+			AnimeTheme.Colors.Index.Dark,
+			function()
+				selectedWorldId = info.WorldId
+				refreshUI(UIComponents.GetProfile())
+			end,
+			idx,
+			56
+		)
+	end
+
+	-- 3-Column x 3-Row Portrait Card Grid (Y: 0..356)
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Position = UDim2.fromOffset(0, 0)
+	scroll.Size = UDim2.new(1, 0, 1, -60)
+	scroll.BackgroundColor3 = Color3.fromHex("#0B0F19")
+	scroll.BorderSizePixel = 0
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.ScrollBarThickness = 5
+	scroll.ZIndex = 46
+	scroll.Parent = shell.ContentArea
+	AnimeTheme.AddCorner(scroll, UDim.new(0, 12))
+	AnimeTheme.AddStroke(scroll, 1.5, AnimeTheme.Colors.Divider, 0)
+	gridScroll = scroll
+
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.new(0.32, 0, 0, 108)
+	grid.CellPadding = UDim2.new(0.018, 0, 0, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = scroll
+
+	local gPad = Instance.new("UIPadding")
+	gPad.PaddingTop = UDim.new(0, 10)
+	gPad.PaddingLeft = UDim.new(0, 10)
+	gPad.PaddingRight = UDim.new(0, 10)
+	gPad.PaddingBottom = UDim.new(0, 10)
+	gPad.Parent = scroll
+
+	-- Bottom World Completion Bar (Y: 100%-52)
+	local footer = Instance.new("Frame")
+	footer.Position = UDim2.new(0, 0, 1, -52)
+	footer.Size = UDim2.new(1, 0, 0, 50)
+	footer.BackgroundColor3 = AnimeTheme.Colors.PanelBg
+	footer.ZIndex = 47
+	footer.Parent = shell.ContentArea
+	AnimeTheme.AddCorner(footer, UDim.new(0, 12))
+	AnimeTheme.AddStroke(footer, 1.6, AnimeTheme.Colors.Index.Neon, 0.35)
+
+	local bLbl = Instance.new("TextLabel")
+	bLbl.Position = UDim2.fromOffset(14, 5)
+	bLbl.Size = UDim2.new(1, -196, 0, 18)
+	bLbl.BackgroundTransparency = 1
+	bLbl.Font = Enum.Font.FredokaOne
+	bLbl.TextSize = 14
+	bLbl.TextXAlignment = Enum.TextXAlignment.Left
+	bLbl.TextColor3 = AnimeTheme.Colors.TextGold
+	bLbl.Text = "+15% Squad Damage World Bonus"
+	bLbl.ZIndex = 48
+	bLbl.Parent = footer
+	AnimeTheme.ApplyTextStroke(bLbl, 1.6)
+	bonusLabel = bLbl
+
+	segBarHandle = AnimeTheme.CreateSegmentedProgressBar(
+		footer,
+		UDim2.fromOffset(14, 28),
+		UDim2.new(1, -196, 0, 13),
+		9,
+		AnimeTheme.Colors.Index.Neon,
+		48
+	)
+
+	claimBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
+		Parent = footer,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(162, 36),
+		Text = "0/9 Unlocked",
+		TextSize = 14,
+		LightColor = AnimeTheme.Colors.ActionGreen.Light,
+		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
+		ZIndex = 49,
+		OnClick = function()
+			if isClaiming then
+				return
+			end
+			isClaiming = true
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return Remotes.GetFunction(Remotes.FunctionNames.ClaimWorldIndexReward):InvokeServer(selectedWorldId)
+				end)
+				isClaiming = false
+				if ok and type(res) == "table" then
+					local success = res.Success == true
+					UIComponents.ShowToast(tostring(res.Message or (if success then "Bonus Unlocked!" else "Cannot claim")), if success then "Success" else "Warning")
+				else
+					UIComponents.ShowToast("Failed to claim Index bonus.", "Error")
+				end
+			end)
+		end,
+	})
 end
 
 function IndexModalUI.Start()
@@ -765,14 +369,9 @@ function IndexModalUI.Start()
 		return
 	end
 	started = true
+
 	UIComponents.EnsureProfileSyncStarted()
-	UIComponents.OnProfileChanged(function(profile: Types.PlayerProfileData)
-		local shell = modalShell
-		if shell and shell.IsOpen() then
-			refreshAll(false, profile)
-		end
-	end)
-	refreshAll(true)
+	UIComponents.OnProfileChanged(refreshUI)
 end
 
 return IndexModalUI

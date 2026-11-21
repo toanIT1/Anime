@@ -1603,7 +1603,7 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 	if not entry.IsKnockedOut then
 		local remaining = math.max(0, reqClicks - clickCharge)
 		entry.StatusLabel.TextColor3 = Color3.fromRGB(150, 225, 255)
-		entry.StatusLabel.Text = if remaining <= 0 then "⚡READY" else string.format("⚡%d", remaining)
+		entry.StatusLabel.Text = if remaining <= 0 then "SKILL READY" else string.format("CHG %d", remaining)
 	end
 end
 
@@ -2905,7 +2905,7 @@ function WorldAndVFXController.Start()
 				rotCF = rotCF * CFrame.Angles(math.rad(85), 0, 0)
 				local remain = math.max(0, entry.ReviveAtClock - serverNow)
 				entry.StatusLabel.TextColor3 = Color3.fromRGB(255, 138, 138)
-				entry.StatusLabel.Text = string.format("↻ %.1fs", remain)
+				entry.StatusLabel.Text = string.format("Revive %.1fs", remain)
 			end
 
 			local floorY = resolveCachedFloorY(entry, entry.CurrentPos, nowClock)

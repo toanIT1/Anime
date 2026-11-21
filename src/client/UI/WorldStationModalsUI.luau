@@ -190,30 +190,30 @@ local function makeCardFrame(parent: Instance, name: string, size: UDim2, pos: U
 end
 
 local function styleRpgSubPanel(panel: Frame, accentColor: Color3?, cornerRadiusPx: number?)
-	panel.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+	panel.BackgroundColor3 = Color3.fromHex("#0B0F19")
 	panel.BorderSizePixel = 0
 
 	local pCorner = Instance.new("UICorner")
-	pCorner.CornerRadius = UDim.new(0, cornerRadiusPx or 12)
+	pCorner.CornerRadius = UDim.new(0, cornerRadiusPx or 10)
 	pCorner.Parent = panel
 
 	local pGrad = Instance.new("UIGradient")
 	pGrad.Rotation = 90
-	pGrad.Color = ColorSequence.new(Color3.fromRGB(22, 30, 46), Color3.fromRGB(13, 18, 29))
+	pGrad.Color = ColorSequence.new(Color3.fromHex("#0E1320"), Color3.fromHex("#07090F"))
 	pGrad.Parent = panel
 
 	local pStroke = Instance.new("UIStroke")
 	pStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pStroke.Color = accentColor or Color3.fromRGB(186, 138, 62)
-	pStroke.Thickness = 1.8
-	pStroke.Transparency = 0.16
+	pStroke.Color = accentColor or Color3.fromHex("#38BDF8")
+	pStroke.Thickness = 1.6
+	pStroke.Transparency = 0.25
 	pStroke.Parent = panel
 
 	local topHighlight = Instance.new("Frame")
 	topHighlight.Name = "TopInnerHighlight"
 	topHighlight.Position = UDim2.fromOffset(10, 1)
 	topHighlight.Size = UDim2.new(1, -20, 0, 1)
-	topHighlight.BackgroundColor3 = Color3.fromRGB(253, 224, 71)
+	topHighlight.BackgroundColor3 = accentColor or Color3.fromHex("#38BDF8")
 	topHighlight.BackgroundTransparency = 0.72
 	topHighlight.BorderSizePixel = 0
 	topHighlight.ZIndex = panel.ZIndex + 1
@@ -946,19 +946,20 @@ local function refreshProximityEggPopup()
 
 	-- 1. Compact Header (Egg Name + Price + Top-right Auto-Delete indicator pill)
 	local titleText = if eggCfg
-		then string.format("%s • %s Gold", eggCfg.DisplayName, UIComponents.FormatCompact(eggCfg.GoldCost))
+		then string.format("%s | %s Gold", eggCfg.DisplayName, UIComponents.FormatCompact(eggCfg.GoldCost))
 		else "Summon Egg"
-	makePopupLabel(
+	local titleLbl = makePopupLabel(
 		popup,
 		titleText,
 		UDim2.new(1, -124, 0, 24),
 		UDim2.fromOffset(12, 8),
 		15,
-		Color3.fromRGB(15, 23, 42),
+		Color3.fromHex("#FBBF24"),
 		Enum.TextXAlignment.Left,
 		UITheme.Fonts.Primary,
 		33
 	)
+	UIComponents.ApplyTextStroke(titleLbl, 1.8)
 
 	proximityDeleteBtn = UIComponents.CreateGlossyButton({
 		Parent = popup,
@@ -1449,28 +1450,27 @@ local function ensureProximityEggPopup()
 	popup.AnchorPoint = Vector2.new(0.5, 0.5)
 	popup.Position = UDim2.fromScale(0.68, 0.50)
 	popup.Size = UDim2.fromOffset(PROXIMITY_POPUP_W, PROXIMITY_POPUP_H)
-	popup.BackgroundColor3 = Color3.new(1, 1, 1)
+	popup.BackgroundColor3 = Color3.fromHex("#07090F")
 	popup.BorderSizePixel = 0
 	popup.Visible = false
 	popup.ZIndex = 30
 	popup.Parent = hudLayer
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 20)
+	corner.CornerRadius = UDim.new(0, 16)
 	corner.Parent = popup
 
 	local stroke = Instance.new("UIStroke")
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = Color3.fromRGB(251, 191, 36)
-	stroke.Thickness = 3.5
+	stroke.Color = Color3.fromHex("#FBBF24")
+	stroke.Thickness = 2.8
 	stroke.Parent = popup
 
 	local bgGrad = Instance.new("UIGradient")
 	bgGrad.Rotation = 90
 	bgGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 253, 246)),
-		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(248, 250, 252)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(219, 240, 254)),
+		ColorSequenceKeypoint.new(0, Color3.fromHex("#0D111C")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("#07090F")),
 	})
 	bgGrad.Parent = popup
 
@@ -3041,7 +3041,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 
 		makeLabel(
 			row,
-			string.format("+%d Squad %s  •  +%d%% Move Speed", slots, if slots == 1 then "Slot" else "Slots", movePct),
+			string.format("+%d Squad %s  |  +%d%% Move Speed", slots, if slots == 1 then "Slot" else "Slots", movePct),
 			UDim2.new(1, -198, 0, 18),
 			UDim2.fromOffset(74, 30),
 			12,
@@ -3054,7 +3054,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 
 		makeLabel(
 			row,
-			string.format("+%d%% Hatch Speed  •  +%s Gems", hatchPct, UIComponents.FormatCommas(gems)),
+			string.format("+%d%% Hatch Speed  |  +%s Gems", hatchPct, UIComponents.FormatCommas(gems)),
 			UDim2.new(1, -198, 0, 18),
 			UDim2.fromOffset(74, 50),
 			12,
@@ -3361,7 +3361,7 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 		makeLabel(card, item.Name, UDim2.new(1, -210, 0, 22), UDim2.fromOffset(68, 10), 16, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8, 56)
 		makeLabel(
 			card,
-			string.format("Cost: %s Trial Shards  •  Owned: %s", UIComponents.FormatCommas(item.CostTrialShards), UIComponents.FormatCommas(ownedCount)),
+			string.format("Cost: %s Trial Shards  |  Owned: %s", UIComponents.FormatCommas(item.CostTrialShards), UIComponents.FormatCommas(ownedCount)),
 			UDim2.new(1, -210, 0, 18),
 			UDim2.fromOffset(68, 36),
 			12,
@@ -3728,55 +3728,14 @@ function WorldStationModalsUI.Init(_controllers: any)
 	local shell = UIComponents.CreateModalShell({
 		ModalId = "WorldStation",
 		Title = "SUMMON EGG",
-		GlowTheme = "Units",
-		HeaderStyle = "CrimsonGoldBanner",
-		Size = UDim2.fromOffset(880, 530),
+		GlowTheme = "Station",
+		HeaderStyle = "CyanStation",
+		Size = UDim2.fromOffset(880, 520),
 		OnOpened = function(context: any?)
 			applyOpenContext(context)
 		end,
 	})
 	modalShell = shell
-
-	-- Match RPG bronze-gold double border + crimson-gold plaque aesthetic from UnitsModalUI:
-	for _, child in ipairs(shell.RootWrapper:GetChildren()) do
-		if child:IsA("GuiObject") and string.sub(child.Name, 1, 13) == "OuterGlowHalo" then
-			child.Visible = false
-		end
-	end
-
-	local outerGlowStroke = shell.ModalBody:FindFirstChild("OuterGlowStroke")
-	if outerGlowStroke and outerGlowStroke:IsA("UIStroke") then
-		outerGlowStroke.Color = Color3.fromRGB(217, 154, 58)
-		outerGlowStroke.Thickness = 3.5
-	end
-
-	local innerGoldBorder = Instance.new("Frame")
-	innerGoldBorder.Name = "DoubleInnerBorder"
-	innerGoldBorder.AnchorPoint = Vector2.new(0.5, 0.5)
-	innerGoldBorder.Position = UDim2.fromScale(0.5, 0.5)
-	innerGoldBorder.Size = UDim2.new(1, -8, 1, -8)
-	innerGoldBorder.BackgroundTransparency = 1
-	innerGoldBorder.ZIndex = 51
-	innerGoldBorder.Parent = shell.ModalBody
-
-	local innerCorner = Instance.new("UICorner")
-	innerCorner.CornerRadius = UDim.new(0, 14)
-	innerCorner.Parent = innerGoldBorder
-
-	local innerStroke = Instance.new("UIStroke")
-	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	innerStroke.Color = Color3.fromRGB(112, 76, 26)
-	innerStroke.Thickness = 2.4
-	innerStroke.Transparency = 0.15
-	innerStroke.Parent = innerGoldBorder
-
-	local topBanner = shell.RootWrapper:FindFirstChild("CrimsonGoldBanner")
-	if topBanner and topBanner:IsA("GuiObject") then
-		topBanner.ZIndex = 61
-	end
-	if shell.CloseButton.ZIndex < 65 then
-		shell.CloseButton.ZIndex = 65
-	end
 
 	local bodyHost = Instance.new("Frame")
 	bodyHost.Name = "StationBodyHost"

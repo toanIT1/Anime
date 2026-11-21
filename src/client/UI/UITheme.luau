@@ -1,6 +1,8 @@
 --!strict
 
-export type GlowThemeName = "Units" | "Store" | "Index" | "Achievements" | "Settings" | "Station"
+local AnimeTheme = require(script.Parent.AnimeTheme)
+
+export type GlowThemeName = "Units" | "Store" | "Index" | "Achievements" | "Settings" | "Station" | "Teleport" | "Daily"
 export type ButtonPresetName =
 	"Green"
 	| "Gold"
@@ -32,256 +34,261 @@ export type ButtonPresetVisual = {
 
 local UITheme = {}
 
--- 2.1 Simulator Fonts & Mandatory Dark Stroke Constants
 UITheme.Fonts = {
 	Primary = Enum.Font.FredokaOne,
 	Secondary = Enum.Font.GothamBold,
 }
 
 UITheme.Stroke = {
-	TextDark = Color3.fromRGB(12, 15, 24),       -- #0C0F18
-	BodyThickness = 2.2,
-	SmallThickness = 1.7,
-	HeaderThickness = 3.5,
-	TitleBannerBrown = Color3.fromRGB(48, 22, 6),
+	TextDark = AnimeTheme.Colors.StrokeBlack,
+	BodyThickness = 2.0,
+	SmallThickness = 1.6,
+	HeaderThickness = 2.4,
+	TitleBannerBrown = AnimeTheme.Colors.StrokeBlack,
 }
 
--- 2.2 Exact Palette From the 4 Reference Mockups
+-- Obsidian Dark-Neon Surface Palette (mapped cleanly for backwards compatibility with WorldAndVFXController & WorldStationModalsUI)
 UITheme.Colors = {
-	ModalBody = Color3.fromRGB(28, 34, 48),       -- #1C2230
-	ModalInnerDark = Color3.fromRGB(17, 24, 39),  -- #111827
-	RecessedPanel = Color3.fromRGB(20, 25, 36),   -- #141924
-	RecessedBorder = Color3.fromRGB(45, 55, 76),
-	CardSurface = Color3.fromRGB(35, 42, 59),     -- #232A3B
-	EmptySlot = Color3.fromRGB(30, 36, 51),       -- #1E2433
-	CapsuleBg = Color3.fromRGB(27, 34, 50),       -- #1B2232
-	CapsuleBgDark = Color3.fromRGB(18, 23, 35),
-	TextWhite = Color3.fromRGB(255, 255, 255),
-	TextMuted = Color3.fromRGB(148, 163, 184),    -- #94A3B8
-	TextGold = Color3.fromRGB(253, 224, 71),      -- #FDE047
-	TextGoldWarm = Color3.fromRGB(251, 191, 36),  -- #FBBF24
-	ActiveCyanUnderline = Color3.fromRGB(0, 229, 255), -- #00E5FF
-	SilhouetteBlack = Color3.fromRGB(10, 12, 18),
-	LockedBorder = Color3.fromRGB(55, 65, 81),    -- #374151
+	ModalBody = AnimeTheme.Colors.ShellBg,
+	ModalInnerDark = AnimeTheme.Colors.ShellBgBottom,
+	RecessedPanel = AnimeTheme.Colors.PanelBg,
+	RecessedBorder = AnimeTheme.Colors.Divider,
+	CardSurface = AnimeTheme.Colors.CardBg,
+	EmptySlot = AnimeTheme.Colors.SlotBg,
+	CapsuleBg = AnimeTheme.Colors.ShellBg,
+	CapsuleBgDark = AnimeTheme.Colors.InputBg,
+	TextWhite = AnimeTheme.Colors.TextPrimary,
+	TextMuted = AnimeTheme.Colors.TextSecondary,
+	TextGold = AnimeTheme.Colors.TextGold,
+	TextGoldWarm = AnimeTheme.Colors.TextGold,
+	ActiveCyanUnderline = AnimeTheme.Colors.TextCyan,
+	SilhouetteBlack = Color3.fromHex("#05070C"),
+	LockedBorder = AnimeTheme.Colors.MutedBorder,
 
-	StatHPStart = Color3.fromRGB(34, 197, 94),    -- #22C55E
-	StatHPEnd = Color3.fromRGB(74, 222, 128),     -- #4ADE80
-	StatDMGStart = Color3.fromRGB(239, 68, 68),   -- #EF4444
-	StatDMGEnd = Color3.fromRGB(251, 146, 60),    -- #FB923C
-	StatSPDStart = Color3.fromRGB(6, 182, 212),   -- #06B6D4
-	StatSPDEnd = Color3.fromRGB(56, 189, 248),    -- #38BDF8
+	StatHPStart = Color3.fromHex("#16A34A"),
+	StatHPEnd = AnimeTheme.Colors.StatHP,
+	StatDMGStart = Color3.fromHex("#DC2626"),
+	StatDMGEnd = AnimeTheme.Colors.StatDMG,
+	StatSPDStart = Color3.fromHex("#0284C7"),
+	StatSPDEnd = AnimeTheme.Colors.StatSPD,
 
-	ProgressDoneStart = Color3.fromRGB(74, 222, 128),  -- #4ADE80
-	ProgressDoneEnd = Color3.fromRGB(34, 211, 238),    -- #22D3EE
-	ProgressPartStart = Color3.fromRGB(251, 113, 133), -- #FB7185
-	ProgressPartEnd = Color3.fromRGB(250, 204, 21),    -- #FACC15
+	ProgressDoneStart = Color3.fromHex("#4ADE80"),
+	ProgressDoneEnd = Color3.fromHex("#22D3EE"),
+	ProgressPartStart = Color3.fromHex("#FB923C"),
+	ProgressPartEnd = Color3.fromHex("#FACC15"),
 }
 
 UITheme.Corners = {
-	Modal = UDim.new(0, 18),
-	Recessed = UDim.new(0, 14),
-	RowCard = UDim.new(0, 12),
+	Modal = UDim.new(0, 14),
+	Recessed = UDim.new(0, 10),
+	RowCard = UDim.new(0, 10),
 	UnitCard = UDim.new(0, 10),
-	Button = UDim.new(0, 10),
+	Button = UDim.new(0, 9),
 	Pill = UDim.new(1, 0),
 }
 
 UITheme.WindowGlows = {
-	Units = Color3.fromRGB(217, 154, 58),         -- #D99A3A Warm Bronze Gold
-	Store = Color3.fromRGB(52, 211, 153),         -- #34D399 Emerald
-	Index = Color3.fromRGB(168, 85, 247),         -- #A855F7 Neon Purple
-	Achievements = Color3.fromRGB(234, 179, 8),   -- #EAB308 Royal Gold
-	Settings = Color3.fromRGB(203, 213, 225),     -- #CBD5E1 Steel Silver
-	Station = Color3.fromRGB(56, 189, 248),       -- #38BDF8 Sky Neon
+	Units = AnimeTheme.Colors.Units.Neon,
+	Store = AnimeTheme.Colors.Store.Neon,
+	Index = AnimeTheme.Colors.Index.Neon,
+	Achievements = AnimeTheme.Colors.Achievements.Neon,
+	Settings = AnimeTheme.Colors.Settings.Neon,
+	Station = AnimeTheme.Colors.Station.Neon,
+	Teleport = AnimeTheme.Colors.Teleport.Neon,
+	Daily = AnimeTheme.Colors.Daily.Neon,
+}
+
+UITheme.WindowAccents = {
+	Units = AnimeTheme.Colors.Units,
+	Store = AnimeTheme.Colors.Store,
+	Index = AnimeTheme.Colors.Index,
+	Achievements = AnimeTheme.Colors.Achievements,
+	Settings = AnimeTheme.Colors.Settings,
+	Station = AnimeTheme.Colors.Station,
+	Teleport = AnimeTheme.Colors.Teleport,
+	Daily = AnimeTheme.Colors.Daily,
 }
 
 UITheme.Medallions = {
 	Units = {
-		Outer = Color3.fromRGB(34, 211, 238),
-		Top = Color3.fromRGB(34, 211, 238),
-		Bottom = Color3.fromRGB(3, 105, 161),
+		Outer = AnimeTheme.Colors.Units.Neon,
+		Top = AnimeTheme.Colors.Units.Light,
+		Bottom = AnimeTheme.Colors.Units.Dark,
 	},
 	Store = {
-		Outer = Color3.fromRGB(52, 211, 153),
-		Top = Color3.fromRGB(52, 211, 153),
-		Bottom = Color3.fromRGB(4, 120, 87),
+		Outer = AnimeTheme.Colors.Store.Neon,
+		Top = AnimeTheme.Colors.Store.Light,
+		Bottom = AnimeTheme.Colors.Store.Dark,
 	},
 	Index = {
-		Outer = Color3.fromRGB(192, 132, 252),
-		Top = Color3.fromRGB(192, 132, 252),
-		Bottom = Color3.fromRGB(107, 33, 168),
+		Outer = AnimeTheme.Colors.Equipment.Neon,
+		Top = AnimeTheme.Colors.Equipment.Light,
+		Bottom = AnimeTheme.Colors.Equipment.Dark,
 	},
 	Achievements = {
-		Outer = Color3.fromRGB(251, 191, 36),
-		Top = Color3.fromRGB(251, 191, 36),
-		Bottom = Color3.fromRGB(146, 64, 14),
+		Outer = AnimeTheme.Colors.Achievements.Neon,
+		Top = AnimeTheme.Colors.Achievements.Light,
+		Bottom = AnimeTheme.Colors.Achievements.Dark,
 	},
 	Settings = {
-		Outer = Color3.fromRGB(203, 213, 225),
-		Top = Color3.fromRGB(203, 213, 225),
-		Bottom = Color3.fromRGB(71, 85, 105),
+		Outer = AnimeTheme.Colors.Settings.Neon,
+		Top = AnimeTheme.Colors.Settings.Light,
+		Bottom = AnimeTheme.Colors.Settings.Dark,
 	},
 }
 
 UITheme.RarityColors = {
 	Common = {
-		Stroke = Color3.fromRGB(156, 163, 175),
-		BgTop = Color3.fromRGB(39, 46, 63),
-		BgBottom = Color3.fromRGB(55, 65, 81),
+		Stroke = AnimeTheme.Colors.Rarity.Common.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Common.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Common.Dark,
 		TextColor = Color3.fromRGB(209, 213, 219),
 		Stars = 1,
 		IsRainbow = false,
 	},
 	Uncommon = {
-		Stroke = Color3.fromRGB(34, 197, 94),
-		BgTop = Color3.fromRGB(20, 83, 45),
-		BgBottom = Color3.fromRGB(22, 101, 52),
-		TextColor = Color3.fromRGB(74, 222, 128),
+		Stroke = AnimeTheme.Colors.Rarity.Uncommon.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Uncommon.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Uncommon.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Uncommon.Main,
 		Stars = 2,
 		IsRainbow = false,
 	},
 	Rare = {
-		Stroke = Color3.fromRGB(59, 130, 246),
-		BgTop = Color3.fromRGB(30, 58, 138),
-		BgBottom = Color3.fromRGB(29, 78, 216),
-		TextColor = Color3.fromRGB(96, 165, 250),
+		Stroke = AnimeTheme.Colors.Rarity.Rare.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Rare.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Rare.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Rare.Main,
 		Stars = 3,
 		IsRainbow = false,
 	},
 	Epic = {
-		Stroke = Color3.fromRGB(168, 85, 247),
-		BgTop = Color3.fromRGB(76, 29, 149),
-		BgBottom = Color3.fromRGB(109, 40, 217),
-		TextColor = Color3.fromRGB(216, 180, 254),
+		Stroke = AnimeTheme.Colors.Rarity.Epic.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Epic.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Epic.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Epic.Main,
 		Stars = 4,
 		IsRainbow = false,
 	},
 	Legendary = {
-		Stroke = Color3.fromRGB(250, 204, 21),
-		BgTop = Color3.fromRGB(113, 63, 18),
-		BgBottom = Color3.fromRGB(202, 138, 4),
-		TextColor = Color3.fromRGB(253, 224, 71),
+		Stroke = AnimeTheme.Colors.Rarity.Legendary.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Legendary.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Legendary.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Legendary.Main,
 		Stars = 5,
 		IsRainbow = false,
 	},
 	Mythical = {
-		Stroke = Color3.fromRGB(239, 68, 68),
-		BgTop = Color3.fromRGB(127, 29, 29),
-		BgBottom = Color3.fromRGB(220, 38, 38),
-		TextColor = Color3.fromRGB(252, 165, 165),
+		Stroke = AnimeTheme.Colors.Rarity.Mythical.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Mythical.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Mythical.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Mythical.Main,
 		Stars = 5,
 		IsRainbow = false,
 	},
 	Secret = {
-		Stroke = Color3.fromRGB(34, 211, 238),
-		BgTop = Color3.fromRGB(30, 27, 75),
-		BgBottom = Color3.fromRGB(126, 34, 206),
-		TextColor = Color3.fromRGB(103, 232, 249),
+		Stroke = AnimeTheme.Colors.Rarity.Secret.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Secret.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Secret.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Secret.Main,
 		Stars = 5,
 		IsRainbow = true,
 	},
 	Craft = {
-		Stroke = Color3.fromRGB(56, 189, 248),
-		BgTop = Color3.fromRGB(12, 74, 110),
-		BgBottom = Color3.fromRGB(180, 83, 9),
-		TextColor = Color3.fromRGB(125, 211, 252),
+		Stroke = AnimeTheme.Colors.Rarity.Craft.Main,
+		BgTop = AnimeTheme.Colors.Rarity.Craft.Bg,
+		BgBottom = AnimeTheme.Colors.Rarity.Craft.Dark,
+		TextColor = AnimeTheme.Colors.Rarity.Craft.Main,
 		Stars = 5,
 		IsRainbow = true,
 	},
 } :: { [string]: RarityVisual }
 
 UITheme.RainbowSequence = ColorSequence.new({
-	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(34, 211, 238)),
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(56, 189, 248)),
 	ColorSequenceKeypoint.new(0.33, Color3.fromRGB(168, 85, 247)),
-	ColorSequenceKeypoint.new(0.66, Color3.fromRGB(250, 204, 21)),
-	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(239, 68, 68)),
+	ColorSequenceKeypoint.new(0.66, Color3.fromRGB(244, 114, 182)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(251, 191, 36)),
 })
 
 UITheme.HoloSSequence = ColorSequence.new({
-	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(34, 211, 238)),
-	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(240, 249, 255)),
-	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(244, 114, 182)),
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(250, 204, 21)),
+	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(249, 115, 22)),
 })
 
 UITheme.HoloEvolveSequence = ColorSequence.new({
-	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(34, 211, 238)),
-	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(59, 130, 246)),
-	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(239, 68, 68)),
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(56, 189, 248)),
+	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(168, 85, 247)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(236, 72, 153)),
 })
 
-UITheme.PotentialColors = {
-	D = Color3.fromRGB(156, 163, 175),
-	C = Color3.fromRGB(74, 222, 128),
-	B = Color3.fromRGB(56, 189, 248),
-	A = Color3.fromRGB(192, 132, 252),
-	S = Color3.fromRGB(103, 232, 249),
-} :: { [string]: Color3 }
+UITheme.PotentialColors = AnimeTheme.Colors.Potential
 
 UITheme.ButtonPresets = {
 	Green = {
-		Top = Color3.fromRGB(74, 222, 128),
-		Bottom = Color3.fromRGB(21, 128, 61),
-		Stroke = Color3.fromRGB(10, 46, 22),
+		Top = AnimeTheme.Colors.ActionGreen.Light,
+		Bottom = AnimeTheme.Colors.ActionGreen.Dark,
+		Stroke = Color3.fromHex("#0A2E16"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Gold = {
-		Top = Color3.fromRGB(253, 224, 71),
-		Bottom = Color3.fromRGB(217, 119, 6),
-		Stroke = Color3.fromRGB(69, 26, 3),
+		Top = AnimeTheme.Colors.ActionGold.Light,
+		Bottom = AnimeTheme.Colors.ActionGold.Dark,
+		Stroke = Color3.fromHex("#451A03"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Purple = {
-		Top = Color3.fromRGB(192, 132, 252),
-		Bottom = Color3.fromRGB(109, 40, 217),
-		Stroke = Color3.fromRGB(46, 16, 101),
+		Top = AnimeTheme.Colors.ActionPurple.Light,
+		Bottom = AnimeTheme.Colors.ActionPurple.Dark,
+		Stroke = Color3.fromHex("#2E1065"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Blue = {
-		Top = Color3.fromRGB(56, 189, 248),
-		Bottom = Color3.fromRGB(3, 105, 161),
-		Stroke = Color3.fromRGB(12, 42, 76),
+		Top = AnimeTheme.Colors.ActionCyan.Light,
+		Bottom = AnimeTheme.Colors.ActionCyan.Dark,
+		Stroke = Color3.fromHex("#0C2A4C"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Orange = {
-		Top = Color3.fromRGB(251, 146, 60),
-		Bottom = Color3.fromRGB(194, 65, 12),
-		Stroke = Color3.fromRGB(67, 20, 7),
+		Top = AnimeTheme.Colors.ActionOrange.Light,
+		Bottom = AnimeTheme.Colors.ActionOrange.Dark,
+		Stroke = Color3.fromHex("#431407"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Red = {
-		Top = Color3.fromRGB(248, 113, 113),
-		Bottom = Color3.fromRGB(185, 28, 28),
-		Stroke = Color3.fromRGB(69, 10, 10),
+		Top = AnimeTheme.Colors.ActionRed.Light,
+		Bottom = AnimeTheme.Colors.ActionRed.Dark,
+		Stroke = Color3.fromHex("#450A0A"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Cyan = {
-		Top = Color3.fromRGB(34, 211, 238),
-		Bottom = Color3.fromRGB(14, 116, 144),
-		Stroke = Color3.fromRGB(8, 51, 68),
+		Top = AnimeTheme.Colors.ActionCyan.Light,
+		Bottom = AnimeTheme.Colors.ActionCyan.Dark,
+		Stroke = Color3.fromHex("#083344"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	DarkTab = {
-		Top = Color3.fromRGB(36, 46, 66),
-		Bottom = Color3.fromRGB(24, 31, 46),
-		Stroke = Color3.fromRGB(62, 76, 104),
+		Top = Color3.fromHex("#182036"),
+		Bottom = Color3.fromHex("#0D111C"),
+		Stroke = Color3.fromHex("#334155"),
 		TextColor = Color3.fromRGB(203, 213, 225),
 	},
 	HoloEvolve = {
-		Top = Color3.fromRGB(255, 255, 255),
-		Bottom = Color3.fromRGB(220, 238, 255),
-		Stroke = Color3.fromRGB(14, 116, 144),
+		Top = Color3.fromHex("#C084FC"),
+		Bottom = Color3.fromHex("#7E22CE"),
+		Stroke = Color3.fromHex("#581C87"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 		IsHolo = true,
 	},
 	DisabledGrey = {
-		Top = Color3.fromRGB(148, 163, 184),
-		Bottom = Color3.fromRGB(71, 85, 105),
-		Stroke = Color3.fromRGB(30, 41, 59),
-		TextColor = Color3.fromRGB(226, 232, 240),
+		Top = AnimeTheme.Colors.ActionSlate.Light,
+		Bottom = AnimeTheme.Colors.ActionSlate.Dark,
+		Stroke = Color3.fromHex("#0F172A"),
+		TextColor = Color3.fromRGB(203, 213, 225),
 	},
 } :: { [ButtonPresetName]: ButtonPresetVisual }
 
--- Principle #3: Zero fake rbxassetid://! Optional overrides table for future real PNG swaps.
 UITheme.AssetOverrides = {
 	Icons = {} :: { [string]: string },
 	Portraits = {} :: { [string]: string },
