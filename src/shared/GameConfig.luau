@@ -32,7 +32,7 @@ GameConfig.Worlds = {
 		DisplayName = "Multiverse Lobby",
 		UnlockGold = 0,
 		Order = 0,
-		SpawnPosition = Vector3.new(0, 5, 0),
+		SpawnPosition = Vector3.new(0, 5, 126),
 		Color = Color3.fromRGB(48, 56, 78),
 	},
 	DragonBall = {

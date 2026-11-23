@@ -1,6 +1,7 @@
 --!strict
 
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 
 local Types = require(game:GetService("ReplicatedStorage").Shared.Types)
 local GameConfig = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
@@ -85,6 +86,10 @@ local function handleMineOreNode(player: Player, rawNodeId: any): { [string]: an
 
 	if not Remotes.Validators.IsNonEmptyString(rawNodeId, 64) then
 		return { Success = false, Message = "Invalid ore node ID." }
+	end
+
+	if not Workspace:FindFirstChild("MiningZone") then
+		return { Success = false, Message = "Mining Zone is not active in this Village Hub." }
 	end
 
 	local services = registry

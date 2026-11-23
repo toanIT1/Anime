@@ -1,0 +1,53 @@
+# DANH SACH 45 UNIT DE DIEN CATALOG ITEM ID
+# Dien tat ca ID (ao, quan, toc, mat, phu kien...) chung vao sau dau ':' cach nhau bang dau phay ','
+
+=== WORLD 1: DRAGON BALL ===
+ 1. Krillin (DB_Krillin): 
+ 2. Master Roshi (DB_Yamcha): 
+ 3. Tien Shinhan (DB_Tien): 
+ 4. Piccolo (DB_Piccolo): 
+ 5. Son Gohan (DB_Gohan): 
+ 6. Gohan (Beast) (DB_Gohan_Evo): 
+ 7. Trunks (DB_Trunks): 
+ 8. Trunks (SSJ Rage) (DB_Trunks_Evo): 
+ 9. Vegeta (DB_Vegeta): 
+10. Vegeta (Ultra Ego) (DB_Vegeta_Evo): 
+11. Son Goku (DB_Goku): 
+12. Goku (True Ultra Instinct) (DB_Goku_Evo): 
+13. Broly (DB_Broly): 
+14. Broly (Full Power LSSJ) (DB_Broly_Evo): 
+15. Vegito Blue (Craft) (DB_Vegito_Craft): 
+
+=== WORLD 2: ONE PIECE ===
+16. Usopp (OP_Usopp): 
+17. Tony Tony Chopper (OP_Chopper): 
+18. Nami (OP_Nami): 
+19. Vinsmoke Sanji (OP_Sanji): 
+20. Nico Robin (OP_Law): 
+21. Law (K-Room Awakened) (OP_Law_Evo): 
+22. Roronoa Zoro (OP_Zoro): 
+23. Zoro (King of Hell) (OP_Zoro_Evo): 
+24. Shanks (OP_Shanks): 
+25. Shanks (Emperor Peak) (OP_Shanks_Evo): 
+26. Monkey D. Luffy (OP_Luffy): 
+27. Luffy (Gear 5 Nika) (OP_Luffy_Evo): 
+28. Portgas D. Ace (OP_Kaido): 
+29. Kaido (Flame Dragon) (OP_Kaido_Evo): 
+30. Gol D. Roger (Craft) (OP_Roger_Craft): 
+
+=== WORLD 3: JUJUTSU KAISEN ===
+31. Maki Zenin (JJK_Miwa): 
+32. Panda (JJK_Panda): 
+33. Nobara Kugisaki (JJK_Nobara): 
+34. Kento Nanami (JJK_Nanami): 
+35. Megumi Fushiguro (JJK_Megumi): 
+36. Megumi (Domain Ten Shadows) (JJK_Megumi_Evo): 
+37. Yuji Itadori (JJK_Yuji): 
+38. Yuji (Awakened Shrine) (JJK_Yuji_Evo): 
+39. Toge Inumaki (JJK_Yuta): 
+40. Yuta (Rika Manifested) (JJK_Yuta_Evo): 
+41. Satoru Gojo (JJK_Gojo): 
+42. Gojo (Unlimited Void) (JJK_Gojo_Evo): 
+43. Ryomen Sukuna (JJK_Sukuna): 
+44. Sukuna (Heian True Form) (JJK_Sukuna_Evo): 
+45. Toji Fushiguro (Craft) (JJK_Toji_Craft): 

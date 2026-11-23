@@ -1,5 +1,6 @@
 --!strict
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2284,7 +2285,7 @@ local function openStationByType(stationType: string, worldAttr: any, stationPos
 	elseif stationType == "Forge" then
 		UIComponents.OpenModal("WorldStation", { Station = "Forge" })
 	elseif stationType == "Mine" then
-		if currentZoneId == "MiningZone" then
+		if currentZoneId == "MiningZone" or not Workspace:FindFirstChild("MiningZone") then
 			UIComponents.OpenModal("WorldStation", { Station = "Mine" })
 		else
 			task.spawn(function()
@@ -2307,6 +2308,10 @@ local function openStationByType(stationType: string, worldAttr: any, stationPos
 		UIComponents.OpenModal("WorldStation", { Station = "Raid" })
 	elseif stationType == "Teleport" then
 		UIComponents.OpenModal("Teleport")
+	elseif stationType == "Index" then
+		UIComponents.OpenModal("Index")
+	elseif stationType == "Store" then
+		UIComponents.OpenModal("Store")
 	end
 end
 
@@ -2678,8 +2683,14 @@ local function evaluateTutorialProgress()
 		local char = LocalPlayer.Character
 		local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local targetPos = GameConfig.Gacha.Eggs.DragonBall.Position
-		if root and root.Position.X < 200 then
-			targetPos = Vector3.new(0, 5, -46)
+		if root and root.Position.X < 250 then
+			local lobby = Workspace:FindFirstChild("Lobby")
+			local summon = if lobby then lobby:FindFirstChild("SummonAltarPortal") else nil
+			if summon and summon:IsA("Model") and summon.PrimaryPart then
+				targetPos = summon.PrimaryPart.Position + Vector3.new(0, 2, 0)
+			else
+				targetPos = Vector3.new(-82, 3, 68)
+			end
 		end
 		updateTutorialBeam(targetPos)
 	elseif not hasEquippedSquad then
@@ -2693,12 +2704,21 @@ local function evaluateTutorialProgress()
 		tutorialStep = 3
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Step 3/3: Click or tap to command your Squad to attack!"
+			tutorialBannerLabel.Text = "Step 3/3: Click or tap anywhere (or enter Tower Trial) to attack!"
 		end
-		local targetPos = GameConfig.Worlds.DragonBall.MobZones[1]
+		local targetPos: Vector3? = nil
 		for _, enemy in pairs(enemyVisuals) do
 			targetPos = enemy.CurrentPos
 			break
+		end
+		if not targetPos then
+			local lobby = Workspace:FindFirstChild("Lobby")
+			local trial = if lobby then lobby:FindFirstChild("TrialPortal", true) else nil
+			if trial and trial:IsA("Model") and trial.PrimaryPart then
+				targetPos = trial.PrimaryPart.Position + Vector3.new(0, 2, 0)
+			elseif Workspace:FindFirstChild("DragonBall") then
+				targetPos = GameConfig.Worlds.DragonBall.MobZones[1]
+			end
 		end
 		updateTutorialBeam(targetPos)
 	else
@@ -3170,8 +3190,29 @@ function WorldAndVFXController.Start()
 	local auraElapsed = 0
 	local ringCheckAccum = 0
 
+	local towerHaloRings: { [Model]: { BasePivot: CFrame, Speed: number } } = {}
+	local function registerHaloRing(inst: Instance)
+		if inst:IsA("Model") and not towerHaloRings[inst] then
+			towerHaloRings[inst] = {
+				BasePivot = inst:GetPivot(),
+				Speed = tonumber(inst:GetAttribute("SpinSpeed")) or 0.16,
+			}
+		end
+	end
+	for _, tagged in ipairs(CollectionService:GetTagged("TowerHaloRing")) do
+		registerHaloRing(tagged)
+	end
+	CollectionService:GetInstanceAddedSignal("TowerHaloRing"):Connect(registerHaloRing)
+
 	RunService.RenderStepped:Connect(function(dtRender: number)
 		auraElapsed += dtRender
+		for ringModel, info in pairs(towerHaloRings) do
+			if not ringModel.Parent then
+				towerHaloRings[ringModel] = nil
+			else
+				ringModel:PivotTo(info.BasePivot * CFrame.Angles(0, auraElapsed * info.Speed, 0))
+			end
+		end
 		if currentSettings.HideAuras then
 			return
 		end

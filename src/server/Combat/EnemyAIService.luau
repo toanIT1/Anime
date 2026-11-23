@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
@@ -158,8 +159,15 @@ local function spawnOpenWorldBoss(worldId: Types.WorldId)
 	}
 end
 
+local function isOpenWorldBuilt(worldId: Types.WorldId): boolean
+	return Workspace:FindFirstChild(worldId) ~= nil
+end
+
 local function spawnInitialOpenWorldEnemies()
 	for _, worldId in ipairs(OPEN_WORLD_IDS) do
+		if not isOpenWorldBuilt(worldId) then
+			continue
+		end
 		local worldCfg = GameConfig.Worlds[worldId]
 		if worldCfg then
 			if worldCfg.MobZones and worldCfg.RegularEnemy then
@@ -275,11 +283,17 @@ local function scheduleOpenWorldRespawn(enemy: InternalEnemyData)
 	end
 
 	local worldId = enemy.State.WorldId
+	if not isOpenWorldBuilt(worldId) then
+		return
+	end
 	local isBoss = enemy.State.IsBoss
 	local spawnPos = enemy.SpawnPosition
 	local delaySec = if isBoss then GameConfig.ServerLimits.BossRespawnSeconds else enemy.RespawnSeconds
 
 	task.delay(delaySec, function()
+		if not isOpenWorldBuilt(worldId) then
+			return
+		end
 		if isBoss then
 			spawnOpenWorldBoss(worldId)
 		else

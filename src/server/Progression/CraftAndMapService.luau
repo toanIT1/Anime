@@ -58,9 +58,8 @@ local function isNearValidLobbyPortal(hrp: BasePart, targetWorldId: Types.WorldI
 		end
 	end
 
-	-- Fallback when physical portal parts are not tagged: player must be inside Lobby bounds
-	local lobbySpawn = GameConfig.Worlds.Lobby.SpawnPosition
-	return (playerPos - lobbySpawn).Magnitude <= 150
+	-- Fallback when physical portal parts are not tagged: player must be inside Lobby hub bounds
+	return Vector3.new(playerPos.X, 0, playerPos.Z).Magnitude <= 210
 end
 
 local function handleCraftMythicalUnit(player: Player, payload: any): { Success: boolean, Message: string, Unit: Types.UnitInstance? }
@@ -345,6 +344,9 @@ function CraftAndMapService.TeleportWorld(player: Player, worldId: any): { Succe
 	end
 
 	local typedWorldId = worldId :: Types.WorldId
+	if typedWorldId ~= "Lobby" and not Workspace:FindFirstChild(typedWorldId) then
+		return { Success = false, Message = string.format("%s map is not active in this hub.", worldCfg.DisplayName) }
+	end
 	if typedWorldId ~= "Lobby" and not profile.UnlockedWorlds[typedWorldId] then
 		return { Success = false, Message = "World is not unlocked yet." }
 	end
