@@ -39,12 +39,11 @@ export type CalculatedUnitStats = {
 }
 
 export type EnhanceOdds = {
-	PlusTwo: number,
-	PlusOne: number,
-	Maintain: number,
-	MinusOne: number,
 	Destroyed: number,
-	SuccessCap: number,
+	MinusOne: number,
+	Maintain: number,
+	Success: number,
+	RankUp: number,
 }
 
 local RANK_MULTIPLIERS: { [Types.RankTier]: number } = {
@@ -331,59 +330,87 @@ function StatCalculator.CalculateSquadTotalPower(profile: Types.PlayerProfileDat
 	return totalPower
 end
 
--- 5. Enhance Probability Matrix with Hammer Bonus & Cap (Section 3.5)
-function StatCalculator.GetEnhanceOddsWithCap(enhanceLevel: number, hammerBonus: number): EnhanceOdds
+local function roundOdds1Decimal(v: number): number
+	return math.floor(v * 10 + 0.5) / 10
+end
+
+-- 5. Blacksmith 5-Outcome Probability Matrix (+0 -> +10) with Hammer & Protection Support
+function StatCalculator.GetEnhanceOddsWithCap(
+	enhanceLevel: number,
+	hammerBonus: number,
+	rankUpBonus: number?,
+	useProtection: boolean?
+): EnhanceOdds
 	local k = math.clamp(math.floor(enhanceLevel), 0, GameConfig.ServerLimits.MaxEnhanceLevel - 1)
 	local baseRow = GameConfig.Forge.EnhanceMatrix[k]
 	if not baseRow then
-		return {
-			PlusTwo = 0,
-			PlusOne = 10,
-			Maintain = 30,
-			MinusOne = 35,
-			Destroyed = 25,
-			SuccessCap = 28,
+		baseRow = {
+			Destroyed = 20,
+			MinusOne = 32,
+			Maintain = 26,
+			Success = 19,
+			RankUp = 3,
 		}
 	end
 
-	local baseSuccess = baseRow.PlusTwo + baseRow.PlusOne
-	local cap = baseRow.SuccessCap
-	local effectiveSuccess = math.min(cap, baseSuccess + math.max(0, hammerBonus))
-	local addedSuccess = math.max(0, effectiveSuccess - baseSuccess)
+	local destroyed = math.max(0, baseRow.Destroyed or 0)
+	local minusOne = math.max(0, baseRow.MinusOne or 0)
+	local maintain = math.max(0, baseRow.Maintain or 0)
+	local success = math.max(0, baseRow.Success or 0)
+	local rankUp = math.max(0, baseRow.RankUp or 0)
 
-	local plusTwo = baseRow.PlusTwo
-	local plusOne = baseRow.PlusOne + addedSuccess
-	if baseRow.PlusTwo > 0 and addedSuccess > 0 then
-		local bonusToTwo = math.floor(addedSuccess * 0.20 * 100) / 100
-		plusTwo = baseRow.PlusTwo + bonusToTwo
-		plusOne = effectiveSuccess - plusTwo
+	local rawSuccessShift = math.max(0, hammerBonus or 0)
+	local rawRankShift = if rankUpBonus ~= nil
+		then math.max(0, rankUpBonus)
+		elseif rawSuccessShift >= 20 then 2
+		elseif rawSuccessShift >= 8 then 1
+		else 0
+
+	-- Shift odds cleanly from Maintain + MinusOne pool into Success & RankUp
+	local pool = maintain + minusOne
+	if pool > 0 and (rawSuccessShift > 0 or rawRankShift > 0) then
+		local rankGain = math.min(pool, rawRankShift)
+		local successGain = math.min(pool - rankGain, rawSuccessShift)
+		local remainPool = math.max(0, pool - rankGain - successGain)
+		local scale = remainPool / pool
+		maintain = maintain * scale
+		minusOne = minusOne * scale
+		success += successGain
+		rankUp += rankGain
 	end
 
-	local baseFail = baseRow.Maintain + baseRow.MinusOne + baseRow.Destroyed
-	local remainingFail = math.max(0, 100 - effectiveSuccess)
-
-	local maintain = baseRow.Maintain
-	local minusOne = baseRow.MinusOne
-	local destroyed = baseRow.Destroyed
-
-	if baseFail > 0 then
-		local scale = remainingFail / baseFail
-		maintain = baseRow.Maintain * scale
-		minusOne = baseRow.MinusOne * scale
-		destroyed = math.max(0, remainingFail - maintain - minusOne)
-	else
-		maintain = remainingFail
-		minusOne = 0
+	-- ProtectionHammer sets Destroyed = 0 and adds those odds cleanly into Maintain
+	if useProtection then
+		maintain += destroyed
 		destroyed = 0
 	end
 
+	destroyed = roundOdds1Decimal(destroyed)
+	minusOne = roundOdds1Decimal(minusOne)
+	maintain = roundOdds1Decimal(maintain)
+	success = roundOdds1Decimal(success)
+	rankUp = roundOdds1Decimal(rankUp)
+
+	local total = roundOdds1Decimal(destroyed + minusOne + maintain + success + rankUp)
+	local diff = roundOdds1Decimal(100 - total)
+	if diff ~= 0 then
+		if maintain + diff >= 0 then
+			maintain = roundOdds1Decimal(maintain + diff)
+		elseif success + diff >= 0 then
+			success = roundOdds1Decimal(success + diff)
+		elseif minusOne + diff >= 0 then
+			minusOne = roundOdds1Decimal(minusOne + diff)
+		else
+			rankUp = math.max(0, roundOdds1Decimal(rankUp + diff))
+		end
+	end
+
 	return {
-		PlusTwo = plusTwo,
-		PlusOne = plusOne,
-		Maintain = maintain,
-		MinusOne = minusOne,
 		Destroyed = destroyed,
-		SuccessCap = cap,
+		MinusOne = minusOne,
+		Maintain = maintain,
+		Success = success,
+		RankUp = rankUp,
 	}
 end
 

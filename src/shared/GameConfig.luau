@@ -970,9 +970,9 @@ GameConfig.Forge = {
 		Mythical = { Gold = 45000, MaterialId = "MythrilOre", MaterialCount = 6 },
 	},
 	Hammers = {
-		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10 },
-		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 22 },
-		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (1-Use)", SuccessBonus = 0 },
+		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10, RankUpBonus = 1 },
+		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 22, RankUpBonus = 2 },
+		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (0% Break)", SuccessBonus = 0, RankUpBonus = 0 },
 	},
 	EnhanceCosts = {
 		[0] = { Gold = 2500, OreId = "CopperOre", OreCount = 2 },
@@ -986,18 +986,18 @@ GameConfig.Forge = {
 		[8] = { Gold = 320000, OreId = "CelestialOre", OreCount = 5 },
 		[9] = { Gold = 600000, OreId = "CelestialOre", OreCount = 8 },
 	},
-	-- Exact SWARM_MISSION.md Section 3.5 Probability Matrix (+0 -> +10)
+	-- 5-Outcome Blacksmith Probability Matrix (+0 -> +10)
 	EnhanceMatrix = {
-		[0] = { PlusTwo = 15, PlusOne = 70, Maintain = 15, MinusOne = 0, Destroyed = 0, SuccessCap = 95 },
-		[1] = { PlusTwo = 15, PlusOne = 70, Maintain = 15, MinusOne = 0, Destroyed = 0, SuccessCap = 95 },
-		[2] = { PlusTwo = 15, PlusOne = 70, Maintain = 15, MinusOne = 0, Destroyed = 0, SuccessCap = 95 },
-		[3] = { PlusTwo = 10, PlusOne = 50, Maintain = 25, MinusOne = 15, Destroyed = 0, SuccessCap = 78 },
-		[4] = { PlusTwo = 10, PlusOne = 50, Maintain = 25, MinusOne = 15, Destroyed = 0, SuccessCap = 78 },
-		[5] = { PlusTwo = 5, PlusOne = 35, Maintain = 30, MinusOne = 22, Destroyed = 8, SuccessCap = 58 },
-		[6] = { PlusTwo = 5, PlusOne = 35, Maintain = 30, MinusOne = 22, Destroyed = 8, SuccessCap = 58 },
-		[7] = { PlusTwo = 3, PlusOne = 20, Maintain = 32, MinusOne = 30, Destroyed = 15, SuccessCap = 40 },
-		[8] = { PlusTwo = 3, PlusOne = 20, Maintain = 32, MinusOne = 30, Destroyed = 15, SuccessCap = 40 },
-		[9] = { PlusTwo = 0, PlusOne = 10, Maintain = 30, MinusOne = 35, Destroyed = 25, SuccessCap = 28 },
+		[0] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
+		[1] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
+		[2] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
+		[3] = { Destroyed = 0,  MinusOne = 12, Maintain = 25, Success = 57, RankUp = 6 },
+		[4] = { Destroyed = 0,  MinusOne = 12, Maintain = 25, Success = 57, RankUp = 6 },
+		[5] = { Destroyed = 6,  MinusOne = 20, Maintain = 28, Success = 41, RankUp = 5 },
+		[6] = { Destroyed = 6,  MinusOne = 20, Maintain = 28, Success = 41, RankUp = 5 },
+		[7] = { Destroyed = 12, MinusOne = 28, Maintain = 28, Success = 28, RankUp = 4 },
+		[8] = { Destroyed = 12, MinusOne = 28, Maintain = 28, Success = 28, RankUp = 4 },
+		[9] = { Destroyed = 20, MinusOne = 32, Maintain = 26, Success = 19, RankUp = 3 },
 	},
 }
 

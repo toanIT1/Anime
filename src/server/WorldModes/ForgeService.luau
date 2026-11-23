@@ -20,6 +20,10 @@ export type EnhanceResult = {
 	Message: string,
 	Outcome: Types.EnhanceOutcome?,
 	NewLevel: number?,
+	Equipment: Types.EquipmentInstance?,
+	UpgradedRarity: boolean?,
+	UpgradedFrom: Types.EquipmentRarity?,
+	UpgradedTo: Types.EquipmentRarity?,
 }
 
 type EquipmentTemplateEntry = {
@@ -38,6 +42,7 @@ type HammerEntry = {
 	Id: string,
 	Name: string,
 	SuccessBonus: number,
+	RankUpBonus: number?,
 }
 
 local VALID_SLOTS: { [string]: Types.EquipmentSlot } = {
@@ -95,8 +100,8 @@ end
 
 local function rollEnhanceOutcome(odds: StatCalculator.EnhanceOdds): Types.EnhanceOutcome
 	local entries: { { Outcome: Types.EnhanceOutcome, Weight: number } } = {
-		{ Outcome = "PlusTwo" :: Types.EnhanceOutcome, Weight = odds.PlusTwo },
-		{ Outcome = "PlusOne" :: Types.EnhanceOutcome, Weight = odds.PlusOne },
+		{ Outcome = "RankUp" :: Types.EnhanceOutcome, Weight = odds.RankUp },
+		{ Outcome = "Success" :: Types.EnhanceOutcome, Weight = odds.Success },
 		{ Outcome = "Maintain" :: Types.EnhanceOutcome, Weight = odds.Maintain },
 		{ Outcome = "MinusOne" :: Types.EnhanceOutcome, Weight = odds.MinusOne },
 		{ Outcome = "Destroyed" :: Types.EnhanceOutcome, Weight = odds.Destroyed },
@@ -267,6 +272,7 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 	local rawHammerId = payload.HammerId
 	local hammerId: string? = nil
 	local hammerBonus = 0
+	local rankUpBonus = 0
 	if rawHammerId ~= nil then
 		if type(rawHammerId) ~= "string" or not VALID_ENHANCE_HAMMERS[rawHammerId] then
 			return { Success = false, Message = "Invalid hammer ID.", Outcome = nil, NewLevel = nil }
@@ -278,6 +284,7 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 		end
 		hammerId = rawHammerId
 		hammerBonus = hammerCfg.SuccessBonus
+		rankUpBonus = hammerCfg.RankUpBonus or (if rawHammerId == "MasterHammer" then 2 elseif rawHammerId == "IronHammer" then 1 else 0)
 	end
 
 	local rawUseProtection = payload.UseProtectionHammer
@@ -290,8 +297,12 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 	local failMessage = "Player profile is not loaded."
 	local finalOutcome: Types.EnhanceOutcome = "Maintain"
 	local finalNewLevel = 0
-	local protectedFromLoss = false
 	local shouldDestroy = false
+	local upgradedRarity = false
+	local upgradedFrom: Types.EquipmentRarity? = nil
+	local upgradedTo: Types.EquipmentRarity? = nil
+	local itemDisplayName = "Equipment"
+	local updatedEquipSnapshot: Types.EquipmentInstance? = nil
 
 	local mutated = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
 		local equip = data.Equipments[equipGUID]
@@ -355,24 +366,57 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 			data.Materials["ProtectionHammer"] = ownedProt - 1
 		end
 
-		local odds = StatCalculator.GetEnhanceOddsWithCap(currentLevel, hammerBonus)
+		local odds = StatCalculator.GetEnhanceOddsWithCap(currentLevel, hammerBonus, rankUpBonus, useProtection)
 		local outcome = rollEnhanceOutcome(odds)
-
-		if useProtection and (outcome == "MinusOne" or outcome == "Destroyed") then
+		if useProtection and outcome == "Destroyed" then
 			outcome = "Maintain"
-			protectedFromLoss = true
 		end
 
 		finalOutcome = outcome
+		local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
+			[Types.EquipmentSlot]: { [Types.EquipmentRarity]: EquipmentTemplateEntry },
+		}
+		local slotTemplates = templatesBySlot[equip.Slot]
+		local curTemplate = if slotTemplates then slotTemplates[equip.Rarity] else nil
+		itemDisplayName = if curTemplate then curTemplate.Name else equip.Slot
 
 		if outcome == "Destroyed" then
 			shouldDestroy = true
 			finalNewLevel = 0
+			updatedEquipSnapshot = nil
+		elseif outcome == "RankUp" then
+			if equip.Rarity == "Rare" and slotTemplates and slotTemplates.Epic then
+				upgradedRarity = true
+				upgradedFrom = "Rare"
+				upgradedTo = "Epic"
+				equip.Rarity = "Epic"
+				equip.EquipId = slotTemplates.Epic.EquipId
+				equip.BonusStatValue = slotTemplates.Epic.BaseStat
+				local newLevel = math.clamp(currentLevel + 1, 0, maxEnhanceLevel)
+				equip.EnhanceLevel = newLevel
+				finalNewLevel = newLevel
+				itemDisplayName = slotTemplates.Epic.Name
+			elseif equip.Rarity == "Epic" and slotTemplates and slotTemplates.Mythical then
+				upgradedRarity = true
+				upgradedFrom = "Epic"
+				upgradedTo = "Mythical"
+				equip.Rarity = "Mythical"
+				equip.EquipId = slotTemplates.Mythical.EquipId
+				equip.BonusStatValue = slotTemplates.Mythical.BaseStat
+				local newLevel = math.clamp(currentLevel + 1, 0, maxEnhanceLevel)
+				equip.EnhanceLevel = newLevel
+				finalNewLevel = newLevel
+				itemDisplayName = slotTemplates.Mythical.Name
+			else
+				-- Mythical receives Great Success (+2 EnhanceLevel, capped at +10)
+				local newLevel = math.clamp(currentLevel + 2, 0, maxEnhanceLevel)
+				equip.EnhanceLevel = newLevel
+				finalNewLevel = newLevel
+			end
+			updatedEquipSnapshot = table.clone(equip)
 		else
 			local delta = 0
-			if outcome == "PlusTwo" then
-				delta = 2
-			elseif outcome == "PlusOne" then
+			if outcome == "Success" then
 				delta = 1
 			elseif outcome == "Maintain" then
 				delta = 0
@@ -382,6 +426,7 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 			local newLevel = math.clamp(currentLevel + delta, 0, maxEnhanceLevel)
 			equip.EnhanceLevel = newLevel
 			finalNewLevel = newLevel
+			updatedEquipSnapshot = table.clone(equip)
 		end
 
 		return true
@@ -401,18 +446,24 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 	reg.InventoryService.RefreshActiveSquadStats(player)
 
 	local message: string
-	if finalOutcome == "PlusTwo" or finalOutcome == "PlusOne" then
-		message = string.format("Enhancement succeeded! Equipment is now +%d.", finalNewLevel)
-	elseif finalOutcome == "Maintain" then
-		if protectedFromLoss then
-			message = string.format("Protection Hammer saved your equipment! Level maintained at +%d.", finalNewLevel)
+	if finalOutcome == "RankUp" then
+		if upgradedRarity and upgradedFrom and upgradedTo then
+			message = string.format("RANK UP! %s evolved to %s %s (+%d)!", upgradedFrom, upgradedTo, itemDisplayName, finalNewLevel)
 		else
-			message = string.format("Enhancement failed. Level maintained at +%d.", finalNewLevel)
+			message = string.format("GREAT SUCCESS! %s surged to +%d!", itemDisplayName, finalNewLevel)
+		end
+	elseif finalOutcome == "Success" then
+		message = string.format("SUCCESS! %s is now +%d!", itemDisplayName, finalNewLevel)
+	elseif finalOutcome == "Maintain" then
+		if useProtection then
+			message = string.format("PROTECTED! %s maintained at +%d.", itemDisplayName, finalNewLevel)
+		else
+			message = string.format("MAINTAINED! %s held at +%d.", itemDisplayName, finalNewLevel)
 		end
 	elseif finalOutcome == "MinusOne" then
-		message = string.format("Enhancement failed! Level dropped to +%d.", finalNewLevel)
+		message = string.format("FAILED! %s dropped to +%d.", itemDisplayName, finalNewLevel)
 	else
-		message = "Enhancement failed catastrophically! Equipment was destroyed."
+		message = string.format("SHATTERED! %s was destroyed!", itemDisplayName)
 	end
 
 	return {
@@ -420,6 +471,10 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 		Message = message,
 		Outcome = finalOutcome,
 		NewLevel = finalNewLevel,
+		Equipment = updatedEquipSnapshot,
+		UpgradedRarity = upgradedRarity,
+		UpgradedFrom = upgradedFrom,
+		UpgradedTo = upgradedTo,
 	}
 end
 

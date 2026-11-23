@@ -14,6 +14,7 @@ local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local UITheme = require(script.Parent.UITheme)
 local AnimeTheme = require(script.Parent.AnimeTheme)
+local AnimeIcons = require(script.Parent.AnimeIcons)
 local UIComponents = require(script.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
@@ -34,7 +35,7 @@ local STATION_TABS: { { Id: StationType, Title: string } } = {
 	{ Id = "Evolution", Title = "EVOLUTION ALTAR" },
 	{ Id = "PotentialTransfer", Title = "POTENTIAL TRANSFER" },
 	{ Id = "Craft", Title = "CRAFT TABLE" },
-	{ Id = "Forge", Title = "BLACKSMITH FORGE +10" },
+	{ Id = "Forge", Title = "BLACKSMITH" },
 	{ Id = "Mine", Title = "MINING STATION" },
 	{ Id = "Trial", Title = "TRIAL TOWER" },
 	{ Id = "TrialShop", Title = "TRIAL SHARD SHOP" },
@@ -81,10 +82,35 @@ local selectedTransferTargetGUID: string? = nil
 local selectedCraftWorld: Types.WorldId = "DragonBall"
 local selectedCraftFodders: { [string]: boolean } = {}
 
+type ForgeTabId = "Forge" | "Enhance" | "Salvage"
+
+type ForgeCraftPreviewInfo = {
+	Equipment: Types.EquipmentInstance,
+	TemplateName: string,
+	Time: number,
+}
+
+type EnhanceAnimBannerInfo = {
+	Outcome: Types.EnhanceOutcome,
+	Message: string,
+	Slot: Types.EquipmentSlot,
+	BeforeRarity: Types.EquipmentRarity,
+	AfterRarity: Types.EquipmentRarity,
+	BeforeLevel: number,
+	AfterLevel: number,
+	Time: number,
+}
+
+local selectedForgeTab: ForgeTabId = "Forge"
 local selectedForgeSlot: Types.EquipmentSlot? = nil
+local selectedEnhanceSlotFilter: "All" | Types.EquipmentSlot = "All"
 local selectedEnhanceEquipGUID: string? = nil
 local selectedHammerId: ("IronHammer" | "MasterHammer")? = nil
 local useProtectionHammer = false
+local selectedSalvageEquips: { [string]: boolean } = {}
+local lastForgedResult: ForgeCraftPreviewInfo? = nil
+local lastEnhanceAnimBanner: EnhanceAnimBannerInfo? = nil
+local forgeEnhanceAnimating = false
 
 local selectedRaidWorld: Types.WorldId = "DragonBall"
 local cachedRaidRooms: { any } = {}
@@ -309,6 +335,12 @@ end
 local function resolveStationAccent(station: StationType): { Light: Color3, Dark: Color3, Neon: Color3 }
 	if station == "Egg" then
 		return AnimeTheme.Colors.Index
+	elseif station == "Forge" then
+		return {
+			Light = Color3.fromHex("#F97316"),
+			Dark = Color3.fromHex("#EA580C"),
+			Neon = Color3.fromHex("#FACC15"),
+		}
 	elseif station == "Mine" then
 		return AnimeTheme.Colors.Inventory
 	elseif station == "Trial" or station == "Leaderboards" then
@@ -2349,101 +2381,568 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 end
 
 -- ============================================================================
--- STATION 5: FORGE (+0 -> +10 ENHANCE)
+-- STATION 5: BLACKSMITH (3-TAB FORGE / ENHANCE +10 / SALVAGE)
 -- ============================================================================
+type ForgeMaterialVisual = {
+	Name: string,
+	ShortName: string,
+	ArtKey: string,
+	Color: Color3,
+}
+
+local FORGE_MAT_VISUALS: { [string]: ForgeMaterialVisual } = {
+	Gold = {
+		Name = "Gold",
+		ShortName = "Gold",
+		ArtKey = "Coin",
+		Color = Color3.fromHex("#FACC15"),
+	},
+	CopperOre = {
+		Name = "Copper Ore",
+		ShortName = "Copper",
+		ArtKey = "Store_MineOre",
+		Color = GameConfig.Mining.Ores.CopperOre.Color,
+	},
+	IronOre = {
+		Name = "Iron Ore",
+		ShortName = "Iron",
+		ArtKey = "Store_MineOre",
+		Color = GameConfig.Mining.Ores.IronOre.Color,
+	},
+	MythrilOre = {
+		Name = "Mythril Ore",
+		ShortName = "Mythril",
+		ArtKey = "Store_MineOre",
+		Color = GameConfig.Mining.Ores.MythrilOre.Color,
+	},
+	CelestialOre = {
+		Name = "Celestial Ore",
+		ShortName = "Celestial",
+		ArtKey = "Store_MineOre",
+		Color = GameConfig.Mining.Ores.CelestialOre.Color,
+	},
+	SaiyanCore = {
+		Name = "Saiyan Core",
+		ShortName = "S.Core",
+		ArtKey = "Skill",
+		Color = Color3.fromHex("#FBBF24"),
+	},
+	IronHammer = {
+		Name = "Iron Hammer",
+		ShortName = "Iron Hmr",
+		ArtKey = "Equip_Armor",
+		Color = Color3.fromHex("#38BDF8"),
+	},
+	MasterHammer = {
+		Name = "Master Hammer",
+		ShortName = "Master Hmr",
+		ArtKey = "Equip_Weapon",
+		Color = Color3.fromHex("#C084FC"),
+	},
+	ProtectionHammer = {
+		Name = "Protection Hammer",
+		ShortName = "Protect",
+		ArtKey = "Equip_Necklace",
+		Color = Color3.fromHex("#FACC15"),
+	},
+}
+
+local SLOT_ART_KEYS: { [string]: string } = {
+	Weapon = "Equip_Weapon",
+	Armor = "Equip_Armor",
+	Boots = "Equip_Boots",
+	Necklace = "Equip_Necklace",
+}
+
+local SLOT_STAT_TAGS: { [string]: string } = {
+	Weapon = "ATK",
+	Armor = "HP",
+	Boots = "SPD",
+	Necklace = "PWR",
+}
+
+local function getEquipTemplateInfo(slot: Types.EquipmentSlot, rarity: Types.EquipmentRarity): { EquipId: string, Name: string, BaseStat: number }?
+	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
+		[Types.EquipmentSlot]: { [Types.EquipmentRarity]: { EquipId: string, Name: string, BaseStat: number } },
+	}
+	local bySlot = templatesBySlot[slot]
+	return if bySlot then bySlot[rarity] else nil
+end
+
+local function createEquipSlotArt(parent: Instance, slot: Types.EquipmentSlot?, sizeScale: number?, zIndex: number?)
+	local baseZ = zIndex or 56
+	local s = sizeScale or 0.86
+	if slot == nil then
+		-- 2x2 miniature emblem showcase for Random Slot + central golden "?" badge
+		local grid = Instance.new("Frame")
+		grid.Name = "RandomSlotArt"
+		grid.AnchorPoint = Vector2.new(0.5, 0.5)
+		grid.Position = UDim2.fromScale(0.5, 0.5)
+		grid.Size = UDim2.fromScale(s, s)
+		grid.BackgroundTransparency = 1
+		grid.ZIndex = baseZ
+		grid.Parent = parent
+		local ar = Instance.new("UIAspectRatioConstraint")
+		ar.AspectRatio = 1
+		ar.Parent = grid
+
+		local slotsOrder: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots", "Necklace" }
+		local quadPos = {
+			UDim2.fromScale(0.03, 0.03),
+			UDim2.fromScale(0.52, 0.03),
+			UDim2.fromScale(0.03, 0.52),
+			UDim2.fromScale(0.52, 0.52),
+		}
+		for i, sl in ipairs(slotsOrder) do
+			local mini = AnimeIcons.CreateImage(grid, SLOT_ART_KEYS[sl], {
+				Size = UDim2.fromScale(0.45, 0.45),
+				Position = quadPos[i],
+				ScaleType = Enum.ScaleType.Fit,
+				KeepAspectRatio = true,
+				ZIndex = baseZ + 1,
+			})
+			mini.ImageTransparency = 0.08
+		end
+
+		local badge = Instance.new("Frame")
+		badge.Name = "QBadge"
+		badge.AnchorPoint = Vector2.new(0.5, 0.5)
+		badge.Position = UDim2.fromScale(0.5, 0.5)
+		badge.Size = UDim2.fromOffset(22, 22)
+		badge.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+		badge.BorderSizePixel = 0
+		badge.ZIndex = baseZ + 3
+		badge.Parent = grid
+		AnimeTheme.AddCorner(badge, UDim.new(0.5, 0))
+		AnimeTheme.AddGlassStroke(badge, Color3.fromHex("#FACC15"), 1.6, 0.05)
+		local qLbl = makeLabel(badge, "?", UDim2.fromScale(1, 1), UDim2.new(), 14, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.5, baseZ + 4)
+		qLbl.TextYAlignment = Enum.TextYAlignment.Center
+	else
+		local artKey = SLOT_ART_KEYS[slot] or "Equip_Weapon"
+		AnimeIcons.CreateImage(parent, artKey, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(s, s),
+			ScaleType = Enum.ScaleType.Fit,
+			KeepAspectRatio = true,
+			ZIndex = baseZ + 1,
+		})
+	end
+end
+
+local function createMaterialIcon(parent: Instance, matId: string, pxSize: number, zIndex: number?)
+	local vis = FORGE_MAT_VISUALS[matId] or FORGE_MAT_VISUALS.CopperOre
+	local img = AnimeIcons.CreateImage(parent, vis.ArtKey, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(pxSize, pxSize),
+		ScaleType = Enum.ScaleType.Fit,
+		KeepAspectRatio = true,
+		Color = if matId == "Gold" then Color3.new(1, 1, 1) else vis.Color,
+		ZIndex = zIndex or 57,
+	})
+	return img
+end
+
+local function createForgeCostPill(
+	parent: Instance,
+	matId: string,
+	owned: number,
+	required: number,
+	size: UDim2,
+	pos: UDim2,
+	zIndex: number?
+)
+	local baseZ = zIndex or 56
+	local vis = FORGE_MAT_VISUALS[matId] or { Name = matId, ShortName = matId, ArtKey = "Store_MineOre", Color = Color3.fromHex("#94A3B8") }
+	local ok = owned >= required
+	local accentColor = if ok then Color3.fromHex("#4ADE80") else Color3.fromHex("#EF4444")
+
+	local pill = Instance.new("Frame")
+	pill.Name = "CostPill_" .. matId
+	pill.Size = size
+	pill.Position = pos
+	pill.BackgroundColor3 = Color3.fromHex("#0B111E")
+	pill.BorderSizePixel = 0
+	pill.ZIndex = baseZ
+	pill.Parent = parent
+	AnimeTheme.AddCorner(pill, UDim.new(0, 8))
+	AnimeTheme.AddGlassStroke(pill, if ok then vis.Color:Lerp(Color3.fromHex("#334155"), 0.45) else Color3.fromHex("#EF4444"), 1.3, 0.25)
+
+	local iconWrap = Instance.new("Frame")
+	iconWrap.Size = UDim2.fromOffset(22, 22)
+	iconWrap.AnchorPoint = Vector2.new(0, 0.5)
+	iconWrap.Position = UDim2.new(0, 6, 0.5, 0)
+	iconWrap.BackgroundTransparency = 1
+	iconWrap.ZIndex = baseZ + 1
+	iconWrap.Parent = pill
+	createMaterialIcon(iconWrap, matId, 20, baseZ + 2)
+
+	makeLabel(
+		pill,
+		vis.ShortName,
+		UDim2.new(1, -34, 0, 14),
+		UDim2.fromOffset(31, 4),
+		10,
+		AnimeTheme.Colors.TextSecondary,
+		Enum.TextXAlignment.Left,
+		UITheme.Fonts.Secondary,
+		1.2,
+		baseZ + 2
+	)
+	local countStr = string.format("%s/%s", UIComponents.FormatCompact(owned), UIComponents.FormatCompact(required))
+	makeLabel(
+		pill,
+		countStr,
+		UDim2.new(1, -34, 0, 18),
+		UDim2.fromOffset(31, 20),
+		12,
+		accentColor,
+		Enum.TextXAlignment.Left,
+		UITheme.Fonts.Primary,
+		1.4,
+		baseZ + 2
+	)
+end
+
+local function createStageAnvilVisual(stage: Frame, zBase: number): (Frame, Frame, Frame, TextLabel, Frame, UIStroke, Frame)
+	-- Pulsing shockwave ring under anvil on hammer strike
+	local shockRing = Instance.new("Frame")
+	shockRing.Name = "ShockRing"
+	shockRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	shockRing.Position = UDim2.new(0.5, 0, 0.56, 0)
+	shockRing.Size = UDim2.fromOffset(56, 28)
+	shockRing.BackgroundTransparency = 1
+	shockRing.BorderSizePixel = 0
+	shockRing.Visible = false
+	shockRing.ZIndex = zBase + 1
+	shockRing.Parent = stage
+	AnimeTheme.AddCorner(shockRing, UDim.new(0.5, 0))
+	local shockStroke = Instance.new("UIStroke")
+	shockStroke.Thickness = 3.0
+	shockStroke.Color = Color3.fromHex("#FACC15")
+	shockStroke.Transparency = 0.2
+	shockStroke.Parent = shockRing
+
+	-- Container that shakes on impact
+	local anvilGroup = Instance.new("Frame")
+	anvilGroup.Name = "AnvilGroup"
+	anvilGroup.Size = UDim2.fromOffset(220, 128)
+	anvilGroup.AnchorPoint = Vector2.new(0.5, 1)
+	anvilGroup.Position = UDim2.new(0.5, 0, 1, -6)
+	anvilGroup.BackgroundTransparency = 1
+	anvilGroup.ZIndex = zBase + 2
+	anvilGroup.Parent = stage
+
+	-- Hearth ember pool under anvil
+	local emberGlow = Instance.new("Frame")
+	emberGlow.AnchorPoint = Vector2.new(0.5, 1)
+	emberGlow.Position = UDim2.new(0.5, 0, 1, -2)
+	emberGlow.Size = UDim2.fromOffset(192, 16)
+	emberGlow.BackgroundColor3 = Color3.fromHex("#EA580C")
+	emberGlow.BackgroundTransparency = 0.58
+	emberGlow.BorderSizePixel = 0
+	emberGlow.ZIndex = zBase + 1
+	emberGlow.Parent = anvilGroup
+	AnimeTheme.AddCorner(emberGlow, UDim.new(0.5, 0))
+
+	-- Stylized Dark-Iron Blacksmith Anvil silhouette
+	local baseFoot = Instance.new("Frame")
+	baseFoot.AnchorPoint = Vector2.new(0.5, 1)
+	baseFoot.Position = UDim2.new(0.5, 0, 1, -6)
+	baseFoot.Size = UDim2.fromOffset(132, 18)
+	baseFoot.BackgroundColor3 = Color3.new(1, 1, 1)
+	baseFoot.BorderSizePixel = 0
+	baseFoot.ZIndex = zBase + 2
+	baseFoot.Parent = anvilGroup
+	AnimeTheme.AddCorner(baseFoot, UDim.new(0, 6))
+	AnimeTheme.AddGradient(baseFoot, Color3.fromHex("#334155"), Color3.fromHex("#0F172A"), 90)
+	AnimeTheme.AddGlassStroke(baseFoot, Color3.fromHex("#64748B"), 1.4, 0.35)
+
+	local waist = Instance.new("Frame")
+	waist.AnchorPoint = Vector2.new(0.5, 1)
+	waist.Position = UDim2.new(0.5, 0, 1, -22)
+	waist.Size = UDim2.fromOffset(80, 26)
+	waist.BackgroundColor3 = Color3.new(1, 1, 1)
+	waist.BorderSizePixel = 0
+	waist.ZIndex = zBase + 2
+	waist.Parent = anvilGroup
+	AnimeTheme.AddCorner(waist, UDim.new(0, 5))
+	AnimeTheme.AddGradient(waist, Color3.fromHex("#1E293B"), Color3.fromHex("#0B1120"), 90)
+	AnimeTheme.AddGlassStroke(waist, Color3.fromHex("#475569"), 1.2, 0.4)
+
+	-- Glowing ember rune strip on waist
+	local runeSlit = Instance.new("Frame")
+	runeSlit.AnchorPoint = Vector2.new(0.5, 0.5)
+	runeSlit.Position = UDim2.fromScale(0.5, 0.5)
+	runeSlit.Size = UDim2.fromOffset(48, 4)
+	runeSlit.BackgroundColor3 = Color3.fromHex("#F97316")
+	runeSlit.BorderSizePixel = 0
+	runeSlit.ZIndex = zBase + 3
+	runeSlit.Parent = waist
+	AnimeTheme.AddCorner(runeSlit, UDim.new(0.5, 0))
+
+	-- Tapered left horn
+	local horn = Instance.new("Frame")
+	horn.AnchorPoint = Vector2.new(1, 0.5)
+	horn.Position = UDim2.new(0.5, -52, 1, -55)
+	horn.Size = UDim2.fromOffset(46, 18)
+	horn.BackgroundColor3 = Color3.new(1, 1, 1)
+	horn.BorderSizePixel = 0
+	horn.ZIndex = zBase + 2
+	horn.Parent = anvilGroup
+	AnimeTheme.AddCorner(horn, UDim.new(0.5, 0))
+	AnimeTheme.AddGradient(horn, Color3.fromHex("#64748B"), Color3.fromHex("#1E293B"), 90)
+	AnimeTheme.AddGlassStroke(horn, Color3.fromHex("#94A3B8"), 1.2, 0.35)
+
+	-- Broad Anvil Striking Table
+	local tableTop = Instance.new("Frame")
+	tableTop.AnchorPoint = Vector2.new(0.5, 1)
+	tableTop.Position = UDim2.new(0.5, 8, 1, -44)
+	tableTop.Size = UDim2.fromOffset(136, 26)
+	tableTop.BackgroundColor3 = Color3.new(1, 1, 1)
+	tableTop.BorderSizePixel = 0
+	tableTop.ZIndex = zBase + 3
+	tableTop.Parent = anvilGroup
+	AnimeTheme.AddCorner(tableTop, UDim.new(0, 7))
+	AnimeTheme.AddGradient(tableTop, Color3.fromHex("#64748B"), Color3.fromHex("#1E293B"), 90)
+	AnimeTheme.AddGlassStroke(tableTop, Color3.fromHex("#F97316"), 1.4, 0.45)
+
+	-- Highlight specular edge on anvil face
+	local shineEdge = Instance.new("Frame")
+	shineEdge.Position = UDim2.fromOffset(10, 2)
+	shineEdge.Size = UDim2.new(1, -20, 0, 3)
+	shineEdge.BackgroundColor3 = Color3.fromHex("#E2E8F0")
+	shineEdge.BackgroundTransparency = 0.65
+	shineEdge.BorderSizePixel = 0
+	shineEdge.ZIndex = zBase + 4
+	shineEdge.Parent = tableTop
+	AnimeTheme.AddCorner(shineEdge, UDim.new(0.5, 0))
+
+	-- Gear Slot Resting Atop Anvil Face
+	local gearBox = Instance.new("Frame")
+	gearBox.Name = "GearStageBox"
+	gearBox.AnchorPoint = Vector2.new(0.5, 1)
+	gearBox.Position = UDim2.new(0.5, 0, 1, -56)
+	gearBox.Size = UDim2.fromOffset(66, 66)
+	gearBox.BackgroundColor3 = Color3.new(1, 1, 1)
+	gearBox.BorderSizePixel = 0
+	gearBox.ZIndex = zBase + 5
+	gearBox.Parent = anvilGroup
+	AnimeTheme.AddCorner(gearBox, UDim.new(0, 14))
+	AnimeTheme.AddGradient(gearBox, Color3.fromHex("#1E293B"), Color3.fromHex("#090D16"), 90)
+	local gearStroke = AnimeTheme.AddGlassStroke(gearBox, Color3.fromHex("#FACC15"), 2.4, 0.08)
+
+	local lvlBadge = Instance.new("Frame")
+	lvlBadge.Name = "LvlBadge"
+	lvlBadge.AnchorPoint = Vector2.new(1, 0)
+	lvlBadge.Position = UDim2.new(1, 6, 0, -6)
+	lvlBadge.Size = UDim2.fromOffset(36, 20)
+	lvlBadge.BackgroundColor3 = Color3.fromHex("#0F172A")
+	lvlBadge.BorderSizePixel = 0
+	lvlBadge.ZIndex = zBase + 8
+	lvlBadge.Parent = gearBox
+	AnimeTheme.AddCorner(lvlBadge, UDim.new(0, 6))
+	AnimeTheme.AddGlassStroke(lvlBadge, Color3.fromHex("#FACC15"), 1.5, 0.08)
+	local lvlLabel = makeLabel(lvlBadge, "+0", UDim2.fromScale(1, 1), UDim2.new(), 12, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.5, zBase + 9)
+	lvlLabel.TextYAlignment = Enum.TextYAlignment.Center
+
+	-- Stylized Forging Hammer Pivoting From Handle Grip (Upper-Right -> Strikes Down onto Gear)
+	local hammerPivot = Instance.new("Frame")
+	hammerPivot.Name = "HammerPivot"
+	hammerPivot.AnchorPoint = Vector2.new(0.88, 0.88)
+	hammerPivot.Position = UDim2.new(0.5, 118, 0.5, 34)
+	hammerPivot.Size = UDim2.fromOffset(82, 82)
+	hammerPivot.Rotation = -18
+	hammerPivot.BackgroundTransparency = 1
+	hammerPivot.ZIndex = zBase + 10
+	hammerPivot.Parent = stage
+
+	-- Oak grip handle extending diagonally from grip pivot toward head
+	local handleBar = Instance.new("Frame")
+	handleBar.AnchorPoint = Vector2.new(0.5, 0.5)
+	handleBar.Position = UDim2.fromOffset(50, 50)
+	handleBar.Size = UDim2.fromOffset(10, 66)
+	handleBar.Rotation = -45
+	handleBar.BackgroundColor3 = Color3.new(1, 1, 1)
+	handleBar.BorderSizePixel = 0
+	handleBar.ZIndex = zBase + 10
+	handleBar.Parent = hammerPivot
+	AnimeTheme.AddCorner(handleBar, UDim.new(0, 4))
+	AnimeTheme.AddGradient(handleBar, Color3.fromHex("#D97706"), Color3.fromHex("#78350F"), 90)
+	AnimeTheme.AddGlassStroke(handleBar, Color3.fromHex("#451A03"), 1.2, 0.25)
+
+	-- Weighted Steel & Molten-Gold Blacksmith Hammer Head
+	local hammerHead = Instance.new("Frame")
+	hammerHead.AnchorPoint = Vector2.new(0.5, 0.5)
+	hammerHead.Position = UDim2.fromOffset(22, 22)
+	hammerHead.Size = UDim2.fromOffset(44, 24)
+	hammerHead.Rotation = -45
+	hammerHead.BackgroundColor3 = Color3.new(1, 1, 1)
+	hammerHead.BorderSizePixel = 0
+	hammerHead.ZIndex = zBase + 11
+	hammerHead.Parent = hammerPivot
+	AnimeTheme.AddCorner(hammerHead, UDim.new(0, 5))
+	AnimeTheme.AddGradient(hammerHead, Color3.fromHex("#E2E8F0"), Color3.fromHex("#475569"), 90)
+	AnimeTheme.AddGlassStroke(hammerHead, Color3.fromHex("#FACC15"), 1.8, 0.12)
+
+	local runeCore = Instance.new("Frame")
+	runeCore.AnchorPoint = Vector2.new(0.5, 0.5)
+	runeCore.Position = UDim2.fromScale(0.5, 0.5)
+	runeCore.Size = UDim2.fromOffset(14, 8)
+	runeCore.BackgroundColor3 = Color3.fromHex("#F97316")
+	runeCore.BorderSizePixel = 0
+	runeCore.ZIndex = zBase + 12
+	runeCore.Parent = hammerHead
+	AnimeTheme.AddCorner(runeCore, UDim.new(0, 3))
+
+	return anvilGroup, gearBox, gearStroke :: any, lvlLabel, hammerPivot, shockStroke, shockRing
+end
+
+local function createCleanForgePanel(parent: Instance, name: string, size: UDim2, pos: UDim2, accentColor: Color3?, cornerRadiusPx: number?): Frame
+	local panel = Instance.new("Frame")
+	panel.Name = name
+	panel.Size = size
+	panel.Position = pos
+	panel.BackgroundColor3 = Color3.new(1, 1, 1)
+	panel.BorderSizePixel = 0
+	panel.ZIndex = 54
+	panel.Parent = parent
+
+	AnimeTheme.AddCorner(panel, UDim.new(0, cornerRadiusPx or 12))
+	AnimeTheme.AddGradient(panel, AnimeTheme.Colors.PanelBg, AnimeTheme.Colors.ShellBgBottom, 90)
+	local stroke = AnimeTheme.AddGlassStroke(panel, accentColor or AnimeTheme.Colors.Station.Light, 1.5, 0.22)
+	stroke.Name = "PanelStroke"
+	return panel
+end
+
 local function buildForgeStation(container: Frame, profile: Types.PlayerProfileData?)
 	clearChildren(container)
 
-	local leftPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.42, -6, 1, 0), UDim2.fromOffset(0, 0))
-	local rightPanel = UIComponents.CreateRecessedPanel(container, UDim2.new(0.58, -6, 1, 0), UDim2.new(0.42, 6, 0, 0))
+	local currencies = if profile then profile.Currencies else nil
+	local materials = if profile and profile.Materials then profile.Materials else ({} :: { [string]: number })
+	local goldOwned = if currencies then math.floor(currencies.Gold or 0) else 0
 
-	-- Left: Forge New Gear + Equipment List
-	makeLabel(leftPanel, "Forge New Equipment", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 15, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
+	-- ========================================================================
+	-- TOP 3-TAB BAR + COMPACT RESOURCE STRIP (y = 0..40)
+	-- ========================================================================
+	local topBar = Instance.new("Frame")
+	topBar.Name = "BlacksmithTopBar"
+	topBar.Size = UDim2.new(1, 0, 0, 40)
+	topBar.Position = UDim2.fromOffset(0, 0)
+	topBar.BackgroundTransparency = 1
+	topBar.ZIndex = 54
+	topBar.Parent = container
 
-	local slotRow = Instance.new("Frame")
-	slotRow.Size = UDim2.new(1, -16, 0, 32)
-	slotRow.Position = UDim2.fromOffset(8, 34)
-	slotRow.BackgroundTransparency = 1
-	slotRow.ZIndex = 55
-	slotRow.Parent = leftPanel
-	local sLayout = Instance.new("UIListLayout")
-	sLayout.FillDirection = Enum.FillDirection.Horizontal
-	sLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	sLayout.Padding = UDim.new(0, 4)
-	sLayout.Parent = slotRow
+	local tabRow = Instance.new("Frame")
+	tabRow.Size = UDim2.fromOffset(412, 36)
+	tabRow.Position = UDim2.fromOffset(2, 2)
+	tabRow.BackgroundTransparency = 1
+	tabRow.ZIndex = 55
+	tabRow.Parent = topBar
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Padding = UDim.new(0, 8)
+	tabLayout.Parent = tabRow
 
-	local function addSlotBtn(label: string, slotVal: Types.EquipmentSlot?, order: number)
-		UIComponents.CreateGlossyButton({
-			Parent = slotRow,
-			Text = label,
-			LayoutOrder = order,
-			Size = UDim2.new(0.2, -3, 1, 0),
-			TextSize = 11,
-			Preset = if selectedForgeSlot == slotVal then "Orange" else "DarkTab",
-			OnActivated = function()
-				selectedForgeSlot = slotVal
-				refreshStationContent("Forge")
-			end,
-		})
-	end
-	addSlotBtn("Rand", nil, 1)
-	local slotTabLabels: { [Types.EquipmentSlot]: string } = {
-		Weapon = "Weap",
-		Armor = "Armor",
-		Boots = "Boots",
-		Necklace = "Neck",
+	local tabDefs: { { Id: ForgeTabId, Label: string, Width: number } } = {
+		{ Id = "Forge", Label = "Forge", Width = 124 },
+		{ Id = "Enhance", Label = "Enhance +10", Width = 144 },
+		{ Id = "Salvage", Label = "Salvage", Width = 124 },
 	}
-	for idx, sl in ipairs(FORGE_SLOTS) do
-		addSlotBtn(slotTabLabels[sl] or string.sub(sl, 1, 4), sl, idx + 1)
+	local emberGold = Color3.fromHex("#F97316")
+	for idx, td in ipairs(tabDefs) do
+		local pill = AnimeTheme.CreatePillTab(
+			tabRow,
+			td.Label,
+			UDim2.fromOffset(td.Width, 34),
+			emberGold,
+			function()
+				if forgeEnhanceAnimating or selectedForgeTab == td.Id then
+					return
+				end
+				selectedForgeTab = td.Id
+				refreshStationContent("Forge", true)
+			end,
+			idx,
+			56
+		)
+		pill.SetActive(selectedForgeTab == td.Id)
 	end
 
-	makeLabel(leftPanel, "Cost: 15K Gold | 6 Copper, 4 Iron, 1 SaiyanCore", UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 70), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
+	-- Right compact currency & ore header badges
+	local resStrip = Instance.new("Frame")
+	resStrip.Name = "ResourceHeaderStrip"
+	resStrip.AnchorPoint = Vector2.new(1, 0.5)
+	resStrip.Position = UDim2.new(1, -2, 0.5, 0)
+	resStrip.Size = UDim2.fromOffset(416, 32)
+	resStrip.BackgroundTransparency = 1
+	resStrip.ZIndex = 55
+	resStrip.Parent = topBar
+	local resLayout = Instance.new("UIListLayout")
+	resLayout.FillDirection = Enum.FillDirection.Horizontal
+	resLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	resLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	resLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	resLayout.Padding = UDim.new(0, 6)
+	resLayout.Parent = resStrip
 
-	attachSparkCTA(UIComponents.CreateGlossyButton({
-		Parent = leftPanel,
-		Text = "FORGE GEAR",
-		Size = UDim2.new(1, -16, 0, 38),
-		Position = UDim2.fromOffset(8, 92),
-		TextSize = 15,
-		Preset = "Orange",
-		OnActivated = function()
-			-- Pass string slot or nil directly!
-			local ok, res = safeInvoke(Remotes.FunctionNames.ForgeEquipment, selectedForgeSlot)
-			if ok and res then
-				UIComponents.ShowToast(res.Message or (if res.Success then "Equipment forged!" else "Forging failed."), if res.Success then "Success" else "Error")
-				if res.Success and res.Equipment then
-					selectedEnhanceEquipGUID = res.Equipment.GUID
-				end
-			end
-		end,
-	}), AnimeTheme.Colors.Achievements.Neon, false)
+	local headerMats = {
+		{ Id = "Gold", Amount = goldOwned },
+		{ Id = "CopperOre", Amount = materials.CopperOre or 0 },
+		{ Id = "IronOre", Amount = materials.IronOre or 0 },
+		{ Id = "MythrilOre", Amount = materials.MythrilOre or 0 },
+		{ Id = "CelestialOre", Amount = materials.CelestialOre or 0 },
+	}
+	for idx, hm in ipairs(headerMats) do
+		local vis = FORGE_MAT_VISUALS[hm.Id]
+		local badge = Instance.new("Frame")
+		badge.Name = "HdrMat_" .. hm.Id
+		badge.LayoutOrder = idx
+		badge.Size = UDim2.fromOffset(78, 28)
+		badge.BackgroundColor3 = Color3.fromHex("#0B111E")
+		badge.BorderSizePixel = 0
+		badge.ZIndex = 56
+		badge.Parent = resStrip
+		AnimeTheme.AddCorner(badge, UDim.new(0, 7))
+		AnimeTheme.AddGlassStroke(badge, vis.Color:Lerp(Color3.fromHex("#334155"), 0.4), 1.1, 0.3)
 
-	makeLabel(leftPanel, "Select Gear to Enhance:", UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 138), 14, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
+		local ic = Instance.new("Frame")
+		ic.Size = UDim2.fromOffset(18, 18)
+		ic.AnchorPoint = Vector2.new(0, 0.5)
+		ic.Position = UDim2.new(0, 5, 0.5, 0)
+		ic.BackgroundTransparency = 1
+		ic.ZIndex = 57
+		ic.Parent = badge
+		createMaterialIcon(ic, hm.Id, 16, 58)
 
-	local eqScroll = Instance.new("ScrollingFrame")
-	eqScroll.Size = UDim2.new(1, -12, 1, -168)
-	eqScroll.Position = UDim2.fromOffset(6, 162)
-	eqScroll.BackgroundTransparency = 1
-	eqScroll.BorderSizePixel = 0
-	eqScroll.ScrollBarThickness = 5
-	eqScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	eqScroll.CanvasSize = UDim2.new()
-	eqScroll.ZIndex = 55
-	eqScroll.Parent = leftPanel
-	AnimeTheme.StyleScrollingFrame(eqScroll)
-	local eqPad = Instance.new("UIPadding")
-	eqPad.PaddingTop = UDim.new(0, 6)
-	eqPad.PaddingLeft = UDim.new(0, 10)
-	eqPad.PaddingRight = UDim.new(0, 10)
-	eqPad.PaddingBottom = UDim.new(0, 8)
-	eqPad.Parent = eqScroll
-	local eqLayout = Instance.new("UIListLayout")
-	eqLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	eqLayout.Padding = UDim.new(0, 6)
-	eqLayout.Parent = eqScroll
+		makeLabel(
+			badge,
+			UIComponents.FormatCompact(hm.Amount),
+			UDim2.new(1, -26, 1, 0),
+			UDim2.fromOffset(24, 0),
+			11,
+			Color3.new(1, 1, 1),
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Primary,
+			1.4,
+			58
+		).TextYAlignment = Enum.TextYAlignment.Center
+	end
 
+	-- Main body below tabs (844 x 408)
+	local body = Instance.new("Frame")
+	body.Name = "BlacksmithBody"
+	body.Position = UDim2.fromOffset(0, 46)
+	body.Size = UDim2.new(1, 0, 1, -46)
+	body.BackgroundTransparency = 1
+	body.ZIndex = 54
+	body.Parent = container
+
+	-- Gather owned equipment sorted consistently
 	local equips: { Types.EquipmentInstance } = {}
-	if profile then
+	if profile and profile.Equipments then
 		for _, eq in pairs(profile.Equipments) do
 			table.insert(equips, eq)
 		end
@@ -2452,169 +2951,1474 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 		if a.EnhanceLevel ~= b.EnhanceLevel then
 			return a.EnhanceLevel > b.EnhanceLevel
 		end
-		return (RARITY_ORDER[a.Rarity] or 0) > (RARITY_ORDER[b.Rarity] or 0)
+		local ra = RARITY_ORDER[a.Rarity] or 0
+		local rb = RARITY_ORDER[b.Rarity] or 0
+		if ra ~= rb then
+			return ra > rb
+		end
+		return a.GUID < b.GUID
 	end)
 
-	if not selectedEnhanceEquipGUID or not (profile and profile.Equipments[selectedEnhanceEquipGUID]) then
-		selectedEnhanceEquipGUID = if #equips > 0 then equips[1].GUID else nil
-	end
+	-- ========================================================================
+	-- TAB 1: FORGE (5 SLOT CARDS, DROP RATES, COMPACT COST PILLS, FORGE CTA)
+	-- ========================================================================
+	if selectedForgeTab == "Forge" then
+		local slotStrip = createCleanForgePanel(body, "SlotSelectorPanel", UDim2.new(1, 0, 0, 154), UDim2.fromOffset(0, 0), Color3.fromHex("#EA580C"), 12)
+		local slotInner = Instance.new("Frame")
+		slotInner.Name = "SlotListInner"
+		slotInner.Size = UDim2.fromScale(1, 1)
+		slotInner.BackgroundTransparency = 1
+		slotInner.ZIndex = 55
+		slotInner.Parent = slotStrip
 
-	for idx, eq in ipairs(equips) do
-		local rVis = UITheme.GetRarityVisual(eq.Rarity)
-		local isSel = (selectedEnhanceEquipGUID == eq.GUID)
-		local row = makeCardFrame(eqScroll, eq.GUID, UDim2.new(1, -6, 0, 46), UDim2.new(), if isSel then AnimeTheme.Colors.DeepSlate else AnimeTheme.Colors.CardBg, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
-		row.LayoutOrder = idx
-		AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
+		local stripPad = Instance.new("UIPadding")
+		stripPad.PaddingLeft = UDim.new(0, 8)
+		stripPad.PaddingRight = UDim.new(0, 8)
+		stripPad.PaddingTop = UDim.new(0, 8)
+		stripPad.PaddingBottom = UDim.new(0, 8)
+		stripPad.Parent = slotInner
 
-		local ic = Instance.new("Frame")
-		ic.Size = UDim2.fromOffset(36, 36)
-		ic.Position = UDim2.fromOffset(5, 5)
-		ic.BackgroundTransparency = 1
-		ic.ZIndex = 56
-		ic.Parent = row
-		PortraitAndIconRenderer.Attach3DIcon(ic, getGearIconType(eq.Slot))
+		local slotLayout = Instance.new("UIListLayout")
+		slotLayout.FillDirection = Enum.FillDirection.Horizontal
+		slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		slotLayout.Padding = UDim.new(0, 8)
+		slotLayout.Parent = slotInner
 
-		makeLabel(row, string.format("%s +%d", eq.Slot, eq.EnhanceLevel), UDim2.new(1, -110, 0, 18), UDim2.fromOffset(46, 4), 13, rVis.TextColor, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
-		makeLabel(row, string.format("%s | Stat: %d", eq.Rarity, math.floor(StatCalculator.GetEnhancedGearStat(eq.BonusStatValue, eq.EnhanceLevel))), UDim2.new(1, -110, 0, 16), UDim2.fromOffset(46, 24), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
+		local slotCardSpecs: { { Slot: Types.EquipmentSlot?, Title: string, StatTag: string } } = {
+			{ Slot = nil, Title = "RANDOM", StatTag = "ALL SLOTS" },
+			{ Slot = "Weapon", Title = "WEAPON", StatTag = "+ATK DMG" },
+			{ Slot = "Armor", Title = "ARMOR", StatTag = "+MAX HP" },
+			{ Slot = "Boots", Title = "BOOTS", StatTag = "+MOVE SPD" },
+			{ Slot = "Necklace", Title = "NECKLACE", StatTag = "+TRAIT & PWR" },
+		}
 
-		UIComponents.CreateGlossyButton({
-			Parent = row,
-			Text = if isSel then "Active" else "Pick",
-			Size = UDim2.fromOffset(58, 30),
-			Position = UDim2.new(1, -64, 0.5, -15),
-			TextSize = 12,
-			Preset = if isSel then "Cyan" else "DarkTab",
+		for idx, spec in ipairs(slotCardSpecs) do
+			local isSel = (selectedForgeSlot == spec.Slot)
+			local card = makeCardFrame(
+				slotInner,
+				"ForgeSlot_" .. spec.Title,
+				UDim2.new(0.2, -7, 1, 0),
+				UDim2.new(),
+				if isSel then Color3.fromHex("#2A1508") else AnimeTheme.Colors.CardBg,
+				if isSel then Color3.fromHex("#FACC15") else Color3.fromHex("#475569")
+			)
+			card.LayoutOrder = idx
+			local cardStroke = card:FindFirstChild("CardStroke") :: UIStroke?
+
+			local statTagLbl = makeLabel(
+				card,
+				spec.StatTag,
+				UDim2.new(1, -12, 0, 16),
+				UDim2.fromOffset(6, 5),
+				10,
+				if isSel then Color3.fromHex("#FDE047") else AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Secondary,
+				1.3,
+				56
+			)
+			statTagLbl.TextYAlignment = Enum.TextYAlignment.Center
+
+			local iconTray = Instance.new("Frame")
+			iconTray.AnchorPoint = Vector2.new(0.5, 0.5)
+			iconTray.Position = UDim2.new(0.5, 0, 0.5, 0)
+			iconTray.Size = UDim2.fromOffset(68, 68)
+			iconTray.BackgroundColor3 = Color3.fromHex("#090E1A")
+			iconTray.BorderSizePixel = 0
+			iconTray.ZIndex = 56
+			iconTray.Parent = card
+			AnimeTheme.AddCorner(iconTray, UDim.new(0, 12))
+			AnimeTheme.AddGlassStroke(iconTray, if isSel then Color3.fromHex("#F97316") else Color3.fromHex("#334155"), 1.6, 0.2)
+			createEquipSlotArt(iconTray, spec.Slot, 0.84, 57)
+
+			makeLabel(
+				card,
+				spec.Title,
+				UDim2.new(1, -10, 0, 22),
+				UDim2.new(0, 5, 1, -24),
+				13,
+				if isSel then Color3.fromHex("#FACC15") else Color3.new(1, 1, 1),
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Primary,
+				1.6,
+				57
+			).TextYAlignment = Enum.TextYAlignment.Center
+
+			local clickOverlay = Instance.new("TextButton")
+			clickOverlay.Name = "SelectSlotBtn"
+			clickOverlay.Size = UDim2.fromScale(1, 1)
+			clickOverlay.BackgroundTransparency = 1
+			clickOverlay.Text = ""
+			clickOverlay.ZIndex = 62
+			clickOverlay.Parent = card
+
+			AnimeTheme.AttachCardHover(card, cardStroke, iconTray, 1.02)
+			clickOverlay.MouseButton1Click:Connect(function()
+				AnimeTheme.PlayClickSFX()
+				selectedForgeSlot = spec.Slot
+				refreshStationContent("Forge", true)
+			end)
+		end
+
+		-- Middle Row: Left Drop Rates + Recipe Costs | Right Forged Result / Slot Preview
+		local midRow = Instance.new("Frame")
+		midRow.Position = UDim2.fromOffset(0, 162)
+		midRow.Size = UDim2.new(1, 0, 0, 166)
+		midRow.BackgroundTransparency = 1
+		midRow.ZIndex = 54
+		midRow.Parent = body
+
+		local costCard = createCleanForgePanel(midRow, "ForgeCostCard", UDim2.new(0.55, -5, 1, 0), UDim2.fromOffset(0, 0), Color3.fromHex("#F97316"), 12)
+
+		makeLabel(costCard, "DROP RATES", UDim2.fromOffset(180, 18), UDim2.fromOffset(12, 8), 13, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.5, 56)
+		makeLabel(
+			costCard,
+			if selectedForgeSlot then ("Target: " .. selectedForgeSlot) else "Random Equipment",
+			UDim2.new(1, -196, 0, 18),
+			UDim2.fromOffset(184, 8),
+			11,
+			AnimeTheme.Colors.TextSecondary,
+			Enum.TextXAlignment.Right,
+			UITheme.Fonts.Secondary,
+			1.3,
+			56
+		)
+
+		-- Segmented Drop Rate Bar (70% Rare | 25% Epic | 5% Mythical)
+		local dropBar = Instance.new("Frame")
+		dropBar.Position = UDim2.fromOffset(12, 30)
+		dropBar.Size = UDim2.new(1, -24, 0, 22)
+		dropBar.BackgroundColor3 = Color3.fromHex("#090E1A")
+		dropBar.ClipsDescendants = true
+		dropBar.BorderSizePixel = 0
+		dropBar.ZIndex = 56
+		dropBar.Parent = costCard
+		AnimeTheme.AddCorner(dropBar, UDim.new(0, 7))
+		AnimeTheme.AddGlassStroke(dropBar, Color3.fromHex("#334155"), 1.2, 0.25)
+
+		local dropSegLayout = Instance.new("UIListLayout")
+		dropSegLayout.FillDirection = Enum.FillDirection.Horizontal
+		dropSegLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		dropSegLayout.Parent = dropBar
+
+		local dropTiers = {
+			{ Rarity = "Rare", Pct = 70, Color = Color3.fromHex("#38BDF8") },
+			{ Rarity = "Epic", Pct = 25, Color = Color3.fromHex("#A855F7") },
+			{ Rarity = "Mythical", Pct = 5, Color = Color3.fromHex("#FACC15") },
+		}
+		for i, dt in ipairs(dropTiers) do
+			local seg = Instance.new("Frame")
+			seg.LayoutOrder = i
+			seg.Size = UDim2.fromScale(dt.Pct / 100, 1)
+			seg.BackgroundColor3 = dt.Color
+			seg.BorderSizePixel = 0
+			seg.ZIndex = 57
+			seg.Parent = dropBar
+			if dt.Pct >= 20 then
+				makeLabel(seg, string.format("%s %d%%", dt.Rarity, dt.Pct), UDim2.fromScale(1, 1), UDim2.new(), 11, Color3.new(1, 1, 1), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.5, 58).TextYAlignment = Enum.TextYAlignment.Center
+			end
+		end
+
+		local legRow = Instance.new("Frame")
+		legRow.Position = UDim2.fromOffset(12, 56)
+		legRow.Size = UDim2.new(1, -24, 0, 20)
+		legRow.BackgroundTransparency = 1
+		legRow.ZIndex = 56
+		legRow.Parent = costCard
+		local legLayout = Instance.new("UIListLayout")
+		legLayout.FillDirection = Enum.FillDirection.Horizontal
+		legLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		legLayout.Padding = UDim.new(0, 8)
+		legLayout.Parent = legRow
+		for i, dt in ipairs(dropTiers) do
+			local pill = Instance.new("Frame")
+			pill.LayoutOrder = i
+			pill.Size = UDim2.new(0.333, -6, 1, 0)
+			pill.BackgroundColor3 = dt.Color:Lerp(Color3.fromHex("#0B111E"), 0.80)
+			pill.BorderSizePixel = 0
+			pill.ZIndex = 56
+			pill.Parent = legRow
+			AnimeTheme.AddCorner(pill, UDim.new(0, 5))
+			AnimeTheme.AddGlassStroke(pill, dt.Color, 1.0, 0.35)
+			makeLabel(pill, string.format("%s: %d%%", dt.Rarity, dt.Pct), UDim2.fromScale(1, 1), UDim2.new(), 11, dt.Color, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.2, 57).TextYAlignment = Enum.TextYAlignment.Center
+		end
+
+		makeLabel(costCard, "CRAFT RECIPE COST", UDim2.fromOffset(220, 18), UDim2.fromOffset(12, 84), 12, AnimeTheme.Colors.TextPrimary, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.4, 56)
+
+		local forgeCost = GameConfig.Forge.ForgeCost
+		local matsReq = forgeCost.Materials :: { [string]: number }
+		local costItems = {
+			{ Id = "Gold", Req = forgeCost.Gold, Owned = goldOwned },
+			{ Id = "CopperOre", Req = matsReq.CopperOre or 6, Owned = materials.CopperOre or 0 },
+			{ Id = "IronOre", Req = matsReq.IronOre or 4, Owned = materials.IronOre or 0 },
+			{ Id = "SaiyanCore", Req = matsReq.SaiyanCore or 1, Owned = materials.SaiyanCore or 0 },
+		}
+		local canAffordForge = true
+		local missingHint = ""
+		for _, ci in ipairs(costItems) do
+			if ci.Owned < ci.Req then
+				canAffordForge = false
+				if missingHint == "" then
+					local vis = FORGE_MAT_VISUALS[ci.Id]
+					missingHint = "Need " .. (if vis then vis.Name else ci.Id)
+				end
+			end
+		end
+
+		local recipeRow = Instance.new("Frame")
+		recipeRow.Position = UDim2.fromOffset(12, 106)
+		recipeRow.Size = UDim2.new(1, -24, 0, 46)
+		recipeRow.BackgroundTransparency = 1
+		recipeRow.ZIndex = 56
+		recipeRow.Parent = costCard
+		local recipeW = 0.25
+		for i, ci in ipairs(costItems) do
+			createForgeCostPill(
+				recipeRow,
+				ci.Id,
+				ci.Owned,
+				ci.Req,
+				UDim2.new(recipeW, -5, 1, 0),
+				UDim2.new((i - 1) * recipeW, (i - 1) * 2, 0, 0),
+				56
+			)
+		end
+
+		-- Right Preview / Forge Result Panel
+		local previewCard = createCleanForgePanel(midRow, "ForgePreviewCard", UDim2.new(0.45, -5, 1, 0), UDim2.new(0.55, 5, 0, 0), if lastForgedResult then UITheme.GetRarityVisual(lastForgedResult.Equipment.Rarity).Stroke else Color3.fromHex("#F97316"), 12)
+
+		if lastForgedResult then
+			local eq = lastForgedResult.Equipment
+			local rVis = UITheme.GetRarityVisual(eq.Rarity)
+			makeLabel(previewCard, "LAST FORGED GEAR", UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 8), 12, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.5, 56)
+
+			local pIconWrap = Instance.new("Frame")
+			pIconWrap.Position = UDim2.fromOffset(14, 34)
+			pIconWrap.Size = UDim2.fromOffset(76, 76)
+			pIconWrap.BackgroundColor3 = Color3.fromHex("#090E1A")
+			pIconWrap.BorderSizePixel = 0
+			pIconWrap.ZIndex = 56
+			pIconWrap.Parent = previewCard
+			AnimeTheme.AddCorner(pIconWrap, UDim.new(0, 12))
+			AnimeTheme.AddGlassStroke(pIconWrap, rVis.Stroke, 2.2, 0.1)
+			createEquipSlotArt(pIconWrap, eq.Slot, 0.84, 57)
+
+			makeLabel(previewCard, lastForgedResult.TemplateName, UDim2.new(1, -108, 0, 24), UDim2.fromOffset(100, 34), 17, rVis.TextColor, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8, 57)
+			local statTag = SLOT_STAT_TAGS[eq.Slot] or "STAT"
+			makeLabel(
+				previewCard,
+				string.format("%s %s  |  +%d %s (+0)", string.upper(eq.Rarity), eq.Slot, math.floor(eq.BonusStatValue), statTag),
+				UDim2.new(1, -108, 0, 20),
+				UDim2.fromOffset(100, 60),
+				12,
+				Color3.fromHex("#4ADE80"),
+				Enum.TextXAlignment.Left,
+				UITheme.Fonts.Secondary,
+				1.3,
+				57
+			)
+			if eq.SpecialEffectId then
+				local effName = eq.SpecialEffectId
+				for _, ne in ipairs(GameConfig.Forge.NecklaceEffects) do
+					if ne.Id == eq.SpecialEffectId then
+						effName = ne.Name
+						break
+					end
+				end
+				makeLabel(previewCard, "Passive: " .. effName, UDim2.new(1, -108, 0, 18), UDim2.fromOffset(100, 82), 11, Color3.fromHex("#FDE047"), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.2, 57)
+			end
+
+			createRpgBevelButton({
+				Parent = previewCard,
+				Name = "GoEnhanceForgedBtn",
+				Text = "ENHANCE THIS ->",
+				Preset = "Cyan",
+				Size = UDim2.new(1, -24, 0, 34),
+				Position = UDim2.new(0, 12, 1, -44),
+				TextSize = 13,
+				ZIndex = 58,
+				OnActivated = function()
+					selectedEnhanceEquipGUID = eq.GUID
+					selectedForgeTab = "Enhance"
+					refreshStationContent("Forge", true)
+				end,
+			})
+		else
+			makeLabel(previewCard, "BLUEPRINT PREVIEW", UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 8), 12, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.5, 56)
+			local previewSlot: Types.EquipmentSlot = selectedForgeSlot or "Weapon"
+			local rareT = getEquipTemplateInfo(previewSlot, "Rare")
+			local epicT = getEquipTemplateInfo(previewSlot, "Epic")
+			local mythT = getEquipTemplateInfo(previewSlot, "Mythical")
+			local statTag = SLOT_STAT_TAGS[previewSlot] or "STAT"
+
+			local rows = {
+				{ Rarity = "Rare", Tpl = rareT },
+				{ Rarity = "Epic", Tpl = epicT },
+				{ Rarity = "Mythical", Tpl = mythT },
+			}
+			for rIdx, rt in ipairs(rows) do
+				local rVis = UITheme.GetRarityVisual(rt.Rarity)
+				local rLine = makeCardFrame(
+					previewCard,
+					"PrevTier_" .. rt.Rarity,
+					UDim2.new(1, -24, 0, 32),
+					UDim2.fromOffset(12, 32 + (rIdx - 1) * 38),
+					Color3.fromHex("#0B111E"),
+					rVis.Stroke
+				)
+				makeLabel(rLine, string.upper(rt.Rarity), UDim2.fromOffset(72, 32), UDim2.fromOffset(10, 0), 12, rVis.TextColor, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.4, 57).TextYAlignment = Enum.TextYAlignment.Center
+				local tName = if selectedForgeSlot == nil then (previewSlot .. " / Random") elseif rt.Tpl then rt.Tpl.Name else previewSlot
+				local statTxt = if selectedForgeSlot == nil then "Varies by Slot" elseif rt.Tpl then string.format("+%d %s Base", rt.Tpl.BaseStat, statTag) else ""
+				makeLabel(rLine, tName, UDim2.new(1, -210, 1, 0), UDim2.fromOffset(84, 0), 11, AnimeTheme.Colors.TextPrimary, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.2, 57).TextYAlignment = Enum.TextYAlignment.Center
+				makeLabel(rLine, statTxt, UDim2.fromOffset(114, 32), UDim2.new(1, -124, 0, 0), 11, Color3.fromHex("#4ADE80"), Enum.TextXAlignment.Right, UITheme.Fonts.Secondary, 1.2, 57).TextYAlignment = Enum.TextYAlignment.Center
+			end
+			makeLabel(
+				previewCard,
+				"Necklace rolls bonus passive (Lifesteal / Crit / HP / Berserk)",
+				UDim2.new(1, -24, 0, 16),
+				UDim2.fromOffset(12, 146),
+				10,
+				AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Secondary,
+				1.2,
+				56
+			)
+		end
+
+		-- Bottom Action Bar
+		local footer = createCleanForgePanel(body, "ForgeFooterBar", UDim2.new(1, 0, 0, 72), UDim2.fromOffset(0, 336), Color3.fromHex("#EA580C"), 12)
+
+		local bagCount = #equips
+		local maxCap = GameConfig.ServerLimits.DefaultEquipBagCapacity
+		makeLabel(
+			footer,
+			string.format("Equipment Bag: %d / %d", bagCount, maxCap),
+			UDim2.fromOffset(260, 22),
+			UDim2.fromOffset(16, 12),
+			14,
+			AnimeTheme.Colors.TextPrimary,
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Primary,
+			1.5,
+			56
+		)
+		local readyColor = if bagCount >= maxCap then Color3.fromHex("#EF4444") elseif canAffordForge then Color3.fromHex("#4ADE80") else Color3.fromHex("#FBBF24")
+		local readyText = if bagCount >= maxCap then "Equipment Bag Full! Salvage gear first." elseif canAffordForge then ("Forge Ready! Target: " .. (selectedForgeSlot or "Random Equipment")) else (missingHint .. " to forge!")
+		makeLabel(footer, readyText, UDim2.new(1, -340, 0, 20), UDim2.fromOffset(16, 38), 12, readyColor, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.3, 56)
+
+		local forgeBtn = createRpgBevelButton({
+			Parent = footer,
+			Name = "ForgeExecuteBtn",
+			Text = "FORGE EQUIPMENT",
+			Preset = if canAffordForge and bagCount < maxCap then "Orange" else "DisabledGrey",
+			Size = UDim2.fromOffset(296, 48),
+			Position = UDim2.new(1, -312, 0.5, -24),
+			TextSize = 16,
+			ZIndex = 58,
 			OnActivated = function()
-				selectedEnhanceEquipGUID = eq.GUID
-				refreshStationContent("Forge")
+				local ok, res = safeInvoke(Remotes.FunctionNames.ForgeEquipment, selectedForgeSlot)
+				if ok and res then
+					if res.Success and res.Equipment then
+						AnimeTheme.PlayClickSFX("SFX_Upgrade")
+						local eq = res.Equipment :: Types.EquipmentInstance
+						local tpl = getEquipTemplateInfo(eq.Slot, eq.Rarity)
+						lastForgedResult = {
+							Equipment = eq,
+							TemplateName = if tpl then tpl.Name else eq.Slot,
+							Time = os.clock(),
+						}
+						selectedEnhanceEquipGUID = eq.GUID
+						UIComponents.ShowToast(res.Message or "Equipment forged!", "Success")
+						refreshStationContent("Forge", true)
+					else
+						UIComponents.ShowToast(res.Message or "Forging failed.", "Error")
+					end
+				end
 			end,
 		})
-	end
+		attachSparkCTA(forgeBtn, Color3.fromHex("#FACC15"), canAffordForge and bagCount < maxCap)
 
-	-- Right: Enhance +0 -> +10 Anvil
-	local selEq = if profile and selectedEnhanceEquipGUID then profile.Equipments[selectedEnhanceEquipGUID] else nil
-	if not selEq then
-		local emptyLbl = makeLabel(rightPanel, "Select gear on the left or forge new gear to enhance +0 -> +10.", UDim2.new(1, -24, 0, 48), UDim2.fromOffset(12, 160), 14, UITheme.Colors.TextMuted, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
-		emptyLbl.TextWrapped = true
-		return
-	end
+	-- ========================================================================
+	-- TAB 2: ENHANCE +10 (FILTER LIST + ANIMATED ANVIL + 5-SEG PROB BAR)
+	-- ========================================================================
+	elseif selectedForgeTab == "Enhance" then
+		local leftPanel = createCleanForgePanel(body, "EnhanceLeftPanel", UDim2.new(0.39, -4, 1, 0), UDim2.fromOffset(0, 0), Color3.fromHex("#EA580C"), 12)
+		local rightPanel = createCleanForgePanel(body, "EnhanceRightPanel", UDim2.new(0.61, -6, 1, 0), UDim2.new(0.39, 6, 0, 0), Color3.fromHex("#F97316"), 12)
 
-	local rVis = UITheme.GetRarityVisual(selEq.Rarity)
-	makeLabel(rightPanel, string.format("%s (%s) +%d", string.upper(selEq.Slot), selEq.Rarity, selEq.EnhanceLevel), UDim2.new(1, -20, 0, 26), UDim2.fromOffset(10, 10), 18, rVis.TextColor, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 2.0)
+		-- Left Slot Filter Row
+		local filterRow = Instance.new("Frame")
+		filterRow.Position = UDim2.fromOffset(8, 8)
+		filterRow.Size = UDim2.new(1, -16, 0, 30)
+		filterRow.BackgroundTransparency = 1
+		filterRow.ZIndex = 56
+		filterRow.Parent = leftPanel
+		local filterLayout = Instance.new("UIListLayout")
+		filterLayout.FillDirection = Enum.FillDirection.Horizontal
+		filterLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		filterLayout.Padding = UDim.new(0, 4)
+		filterLayout.Parent = filterRow
 
-	local iconPreview = Instance.new("Frame")
-	iconPreview.Size = UDim2.fromOffset(82, 82)
-	iconPreview.Position = UDim2.fromOffset(20, 44)
-	iconPreview.BackgroundTransparency = 1
-	iconPreview.ZIndex = 56
-	iconPreview.Parent = rightPanel
-	PortraitAndIconRenderer.Attach3DIcon(iconPreview, getGearIconType(selEq.Slot))
-
-	local curStat = math.floor(StatCalculator.GetEnhancedGearStat(selEq.BonusStatValue, selEq.EnhanceLevel))
-	local nextLvl = math.min(GameConfig.ServerLimits.MaxEnhanceLevel, selEq.EnhanceLevel + 1)
-	local nextStat = math.floor(StatCalculator.GetEnhancedGearStat(selEq.BonusStatValue, nextLvl))
-	makeLabel(rightPanel, string.format("Stat: %d  >>>  %d (+%d)", curStat, nextStat, nextLvl), UDim2.new(1, -120, 0, 24), UDim2.fromOffset(112, 56), 15, Color3.fromRGB(74, 222, 128), Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
-
-	local enhCost = GameConfig.Forge.EnhanceCosts[selEq.EnhanceLevel]
-	local costStr = if enhCost then string.format("Cost: %s Gold + %d %s", UIComponents.FormatCompact(enhCost.Gold), enhCost.OreCount, enhCost.OreId) else "MAX LEVEL (+10)"
-	makeLabel(rightPanel, costStr, UDim2.new(1, -120, 0, 20), UDim2.fromOffset(112, 86), 13, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
-
-	-- Hammer Selector + Protection Hammer Toggle
-	local ironCount = if profile and profile.Materials then (profile.Materials.IronHammer or 0) else 0
-	local masterCount = if profile and profile.Materials then (profile.Materials.MasterHammer or 0) else 0
-	local protCount = if profile and profile.Materials then (profile.Materials.ProtectionHammer or 0) else 0
-
-	makeLabel(rightPanel, "Forge Hammer:", UDim2.fromOffset(110, 20), UDim2.fromOffset(12, 134), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
-	UIComponents.CreateGlossyButton({
-		Parent = rightPanel,
-		Text = "None",
-		Size = UDim2.fromOffset(72, 30),
-		Position = UDim2.fromOffset(12, 158),
-		TextSize = 12,
-		Preset = if selectedHammerId == nil then "Cyan" else "DarkTab",
-		OnActivated = function()
-			selectedHammerId = nil
-			refreshStationContent("Forge")
-		end,
-	})
-	UIComponents.CreateGlossyButton({
-		Parent = rightPanel,
-		Text = string.format("Iron +10%% (%d)", ironCount),
-		Size = UDim2.fromOffset(124, 30),
-		Position = UDim2.fromOffset(90, 158),
-		TextSize = 12,
-		Preset = if selectedHammerId == "IronHammer" then "Blue" else "DarkTab",
-		OnActivated = function()
-			selectedHammerId = "IronHammer"
-			refreshStationContent("Forge")
-		end,
-	})
-	UIComponents.CreateGlossyButton({
-		Parent = rightPanel,
-		Text = string.format("Master +22%% (%d)", masterCount),
-		Size = UDim2.fromOffset(138, 30),
-		Position = UDim2.fromOffset(220, 158),
-		TextSize = 12,
-		Preset = if selectedHammerId == "MasterHammer" then "Purple" else "DarkTab",
-		OnActivated = function()
-			selectedHammerId = "MasterHammer"
-			refreshStationContent("Forge")
-		end,
-	})
-
-	UIComponents.CreateGlossyButton({
-		Parent = rightPanel,
-		Text = string.format("Protection Hammer 1-Use (%d): %s", protCount, if useProtectionHammer then "ON" else "OFF"),
-		Size = UDim2.new(1, -24, 0, 32),
-		Position = UDim2.fromOffset(12, 196),
-		TextSize = 13,
-		Preset = if useProtectionHammer then "Gold" else "DarkTab",
-		OnActivated = function()
-			useProtectionHammer = not useProtectionHammer
-			refreshStationContent("Forge")
-		end,
-	})
-
-	-- 5 Odds Display from StatCalculator.GetEnhanceOddsWithCap
-	local hammerBonus = 0
-	if selectedHammerId == "IronHammer" then
-		hammerBonus = GameConfig.Forge.Hammers.IronHammer.SuccessBonus
-	elseif selectedHammerId == "MasterHammer" then
-		hammerBonus = GameConfig.Forge.Hammers.MasterHammer.SuccessBonus
-	end
-
-	local odds = StatCalculator.GetEnhanceOddsWithCap(selEq.EnhanceLevel, hammerBonus)
-	local oddsBox = makeCardFrame(rightPanel, "OddsBox", UDim2.new(1, -24, 0, 108), UDim2.fromOffset(12, 236), UITheme.Colors.ModalInnerDark, UITheme.Colors.RecessedBorder)
-	makeLabel(oddsBox, string.format("Enhance Odds (Cap: %d%%):", odds.SuccessCap), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 6), 13, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
-	makeLabel(oddsBox, string.format("+2 Tier: %.1f%%   |   +1 Tier: %.1f%%", odds.PlusTwo, odds.PlusOne), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 30), 13, Color3.fromRGB(74, 222, 128), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
-	makeLabel(oddsBox, string.format("Maintain: %.1f%%   |   -1 Tier: %.1f%%", odds.Maintain, odds.MinusOne), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 54), 13, Color3.fromRGB(250, 204, 21), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
-	makeLabel(oddsBox, string.format("Destroyed: %.1f%% %s", odds.Destroyed, if useProtectionHammer then "(PROTECTED!)" else ""), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 78), 13, if useProtectionHammer then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
-
-	local isMax = selEq.EnhanceLevel >= GameConfig.ServerLimits.MaxEnhanceLevel
-	attachSparkCTA(UIComponents.CreateGlossyButton({
-		Parent = rightPanel,
-		Text = if isMax then "MAX (+10)" else string.format("ENHANCE (+%d -> +%d)", selEq.EnhanceLevel, nextLvl),
-		Size = UDim2.new(1, -40, 0, 44),
-		Position = UDim2.fromOffset(20, 356),
-		TextSize = 17,
-		Preset = if isMax then "DisabledGrey" else "Cyan",
-		OnActivated = function()
-			if isMax then
-				return
-			end
-			local ok, res = safeInvoke(Remotes.FunctionNames.EnhanceEquipment, {
-				EquipGUID = selEq.GUID,
-				HammerId = selectedHammerId,
-				UseProtectionHammer = useProtectionHammer,
+		local filterDefs: { { Key: "All" | Types.EquipmentSlot, Label: string } } = {
+			{ Key = "All", Label = "All" },
+			{ Key = "Weapon", Label = "WPN" },
+			{ Key = "Armor", Label = "ARM" },
+			{ Key = "Boots", Label = "BTS" },
+			{ Key = "Necklace", Label = "NCK" },
+		}
+		for i, fd in ipairs(filterDefs) do
+			local active = (selectedEnhanceSlotFilter == fd.Key)
+			UIComponents.CreateGlossyButton({
+				Parent = filterRow,
+				Name = "EnhFilter_" .. fd.Key,
+				Text = fd.Label,
+				LayoutOrder = i,
+				Size = UDim2.new(0.2, -3, 1, 0),
+				TextSize = 11,
+				CornerRadius = UDim.new(0, 7),
+				Preset = if active then "Orange" else "DarkTab",
+				ZIndex = 57,
+				OnActivated = function()
+					if forgeEnhanceAnimating then
+						return
+					end
+					selectedEnhanceSlotFilter = fd.Key
+					refreshStationContent("Forge", true)
+				end,
 			})
-			if ok and res then
-				UIComponents.ShowToast(res.Message or (if res.Success then "Enhancement complete!" else "Enhancement failed."), if res.Success then "Success" else "Error")
+		end
+
+		local filteredEquips: { Types.EquipmentInstance } = {}
+		for _, eq in ipairs(equips) do
+			if selectedEnhanceSlotFilter == "All" or eq.Slot == selectedEnhanceSlotFilter then
+				table.insert(filteredEquips, eq)
+			end
+		end
+
+		-- Preserve selection across rebuilds, falling back to top visible gear
+		local selectedInProfile = if profile and profile.Equipments and selectedEnhanceEquipGUID then profile.Equipments[selectedEnhanceEquipGUID] else nil
+		if not selectedInProfile then
+			selectedEnhanceEquipGUID = if #filteredEquips > 0 then filteredEquips[1].GUID elseif #equips > 0 then equips[1].GUID else nil
+		end
+
+		makeLabel(
+			leftPanel,
+			string.format("OWNED GEAR (%d)", #filteredEquips),
+			UDim2.new(1, -16, 0, 18),
+			UDim2.fromOffset(10, 42),
+			11,
+			Color3.fromHex("#FACC15"),
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Primary,
+			1.4,
+			56
+		)
+
+		local eqScroll = Instance.new("ScrollingFrame")
+		eqScroll.Name = "EnhanceGearScroll"
+		eqScroll.Position = UDim2.fromOffset(4, 62)
+		eqScroll.Size = UDim2.new(1, -8, 1, -68)
+		eqScroll.BackgroundTransparency = 1
+		eqScroll.BorderSizePixel = 0
+		eqScroll.ScrollBarThickness = 4
+		eqScroll.ScrollBarImageTransparency = 1
+		eqScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		eqScroll.CanvasSize = UDim2.new()
+		eqScroll.ZIndex = 55
+		eqScroll.Parent = leftPanel
+		AnimeTheme.StyleScrollingFrame(eqScroll)
+		eqScroll.ScrollBarImageTransparency = 1
+
+		local eqPad = Instance.new("UIPadding")
+		eqPad.PaddingTop = UDim.new(0, 6)
+		eqPad.PaddingLeft = UDim.new(0, 8)
+		eqPad.PaddingRight = UDim.new(0, 8)
+		eqPad.PaddingBottom = UDim.new(0, 8)
+		eqPad.Parent = eqScroll
+
+		local eqLayout = Instance.new("UIListLayout")
+		eqLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		eqLayout.Padding = UDim.new(0, 6)
+		eqLayout.Parent = eqScroll
+
+		for idx, eq in ipairs(filteredEquips) do
+			local rVis = UITheme.GetRarityVisual(eq.Rarity)
+			local isSel = (selectedEnhanceEquipGUID == eq.GUID)
+			local tpl = getEquipTemplateInfo(eq.Slot, eq.Rarity)
+			local itemName = if tpl then tpl.Name else eq.Slot
+			local enhStat = math.floor(StatCalculator.GetEnhancedGearStat(eq.BonusStatValue, eq.EnhanceLevel))
+			local sTag = SLOT_STAT_TAGS[eq.Slot] or "STAT"
+
+			local row = makeCardFrame(
+				eqScroll,
+				eq.GUID,
+				UDim2.new(1, 0, 0, 56),
+				UDim2.new(),
+				if isSel then Color3.fromHex("#28170B") else AnimeTheme.Colors.CardBg,
+				if isSel then Color3.fromHex("#FACC15") else rVis.Stroke
+			)
+			row.LayoutOrder = idx
+			local rowStroke = row:FindFirstChild("CardStroke") :: UIStroke?
+
+			local icTray = Instance.new("Frame")
+			icTray.AnchorPoint = Vector2.new(0, 0.5)
+			icTray.Position = UDim2.new(0, 8, 0.5, 0)
+			icTray.Size = UDim2.fromOffset(40, 40)
+			icTray.BackgroundColor3 = Color3.fromHex("#090E1A")
+			icTray.BorderSizePixel = 0
+			icTray.ZIndex = 56
+			icTray.Parent = row
+			AnimeTheme.AddCorner(icTray, UDim.new(0, 8))
+			AnimeTheme.AddGlassStroke(icTray, rVis.Stroke, 1.5, 0.15)
+			createEquipSlotArt(icTray, eq.Slot, 0.84, 57)
+
+			makeLabel(
+				row,
+				string.format("%s  +%d", itemName, eq.EnhanceLevel),
+				UDim2.new(1, -118, 0, 20),
+				UDim2.fromOffset(56, 8),
+				13,
+				rVis.TextColor,
+				Enum.TextXAlignment.Left,
+				UITheme.Fonts.Primary,
+				1.5,
+				57
+			)
+			local statusInfo = string.format("%s • +%d %s", string.upper(eq.Rarity), enhStat, sTag)
+			if eq.EquippedByUnitGUID then
+				statusInfo ..= " • EQP"
+			end
+			makeLabel(
+				row,
+				statusInfo,
+				UDim2.new(1, -118, 0, 16),
+				UDim2.fromOffset(56, 30),
+				10,
+				AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Left,
+				UITheme.Fonts.Secondary,
+				1.2,
+				57
+			)
+
+			local pickBadge = Instance.new("Frame")
+			pickBadge.AnchorPoint = Vector2.new(1, 0.5)
+			pickBadge.Position = UDim2.new(1, -8, 0.5, 0)
+			pickBadge.Size = UDim2.fromOffset(52, 24)
+			pickBadge.BackgroundColor3 = if isSel then Color3.fromHex("#EA580C") else Color3.fromHex("#1E293B")
+			pickBadge.BorderSizePixel = 0
+			pickBadge.ZIndex = 57
+			pickBadge.Parent = row
+			AnimeTheme.AddCorner(pickBadge, UDim.new(0, 6))
+			AnimeTheme.AddGlassStroke(pickBadge, if isSel then Color3.fromHex("#FACC15") else Color3.fromHex("#475569"), 1.2, 0.25)
+			makeLabel(
+				pickBadge,
+				if isSel then "ACTIVE" else "PICK",
+				UDim2.fromScale(1, 1),
+				UDim2.new(),
+				10,
+				if isSel then Color3.new(1, 1, 1) else AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Primary,
+				1.2,
+				58
+			).TextYAlignment = Enum.TextYAlignment.Center
+
+			local rowClickBtn = Instance.new("TextButton")
+			rowClickBtn.Name = "SelectGearBtn"
+			rowClickBtn.Size = UDim2.fromScale(1, 1)
+			rowClickBtn.BackgroundTransparency = 1
+			rowClickBtn.Text = ""
+			rowClickBtn.ZIndex = 60
+			rowClickBtn.Parent = row
+
+			AnimeTheme.AttachCardHover(row, rowStroke, nil, 1.0)
+			rowClickBtn.MouseButton1Click:Connect(function()
+				if forgeEnhanceAnimating then
+					return
+				end
+				AnimeTheme.PlayClickSFX()
+				selectedEnhanceEquipGUID = eq.GUID
+				refreshStationContent("Forge", true)
+			end)
+		end
+
+		-- Right Anvil Stage
+		local selEq = if profile and profile.Equipments and selectedEnhanceEquipGUID then profile.Equipments[selectedEnhanceEquipGUID] else nil
+		if not selEq then
+			local emptyLbl = makeLabel(
+				rightPanel,
+				"Forge equipment on Tab 1 first, then select any piece to enhance up to +10.",
+				UDim2.new(1, -40, 0, 60),
+				UDim2.fromOffset(20, 170),
+				14,
+				AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Secondary,
+				1.5,
+				56
+			)
+			emptyLbl.TextWrapped = true
+			return
+		end
+
+		local rVis = UITheme.GetRarityVisual(selEq.Rarity)
+		local selTpl = getEquipTemplateInfo(selEq.Slot, selEq.Rarity)
+		local selName = if selTpl then selTpl.Name else selEq.Slot
+		local sTag = SLOT_STAT_TAGS[selEq.Slot] or "STAT"
+		local curStat = math.floor(StatCalculator.GetEnhancedGearStat(selEq.BonusStatValue, selEq.EnhanceLevel))
+		local maxEnhLv = GameConfig.ServerLimits.MaxEnhanceLevel
+		local isMax = selEq.EnhanceLevel >= maxEnhLv
+		local nextLv = math.min(maxEnhLv, selEq.EnhanceLevel + 1)
+		local nextStat = math.floor(StatCalculator.GetEnhancedGearStat(selEq.BonusStatValue, nextLv))
+
+		-- Header strip
+		local titleLbl = makeLabel(
+			rightPanel,
+			string.format("%s [%s]", selName, string.upper(selEq.Rarity)),
+			UDim2.new(0.55, -8, 0, 26),
+			UDim2.fromOffset(12, 8),
+			16,
+			rVis.TextColor,
+			Enum.TextXAlignment.Left,
+			UITheme.Fonts.Primary,
+			1.7,
+			56
+		)
+		local statPreviewLbl = makeLabel(
+			rightPanel,
+			if isMax then string.format("MAX +10  (%d %s)", curStat, sTag) else string.format("+%d -> +%d  (%d -> %d %s)", selEq.EnhanceLevel, nextLv, curStat, nextStat, sTag),
+			UDim2.new(0.45, -14, 0, 24),
+			UDim2.new(0.55, 2, 0, 9),
+			13,
+			if isMax then Color3.fromHex("#FACC15") else Color3.fromHex("#4ADE80"),
+			Enum.TextXAlignment.Right,
+			UITheme.Fonts.Primary,
+			1.5,
+			56
+		)
+
+		-- Central Molten Anvil Forge Chamber (y = 38..184)
+		local stageFrame = Instance.new("Frame")
+		stageFrame.Name = "BlacksmithAnvilStage"
+		stageFrame.Position = UDim2.fromOffset(10, 38)
+		stageFrame.Size = UDim2.new(1, -20, 0, 148)
+		stageFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+		stageFrame.ClipsDescendants = true
+		stageFrame.BorderSizePixel = 0
+		stageFrame.ZIndex = 55
+		stageFrame.Parent = rightPanel
+		AnimeTheme.AddCorner(stageFrame, UDim.new(0, 12))
+		AnimeTheme.AddGradient(stageFrame, Color3.fromHex("#090E1B"), Color3.fromHex("#251109"), 90)
+		AnimeTheme.AddGlassStroke(stageFrame, Color3.fromHex("#EA580C"), 1.6, 0.25)
+
+		local anvilGroup, gearBox, gearStroke, gearLvlLbl, hammerPivot, shockStroke, shockRing = createStageAnvilVisual(stageFrame, 56)
+		gearStroke.Color = rVis.Stroke
+		gearLvlLbl.Text = if isMax then "MAX" else ("+" .. tostring(selEq.EnhanceLevel))
+		createEquipSlotArt(gearBox, selEq.Slot, 0.80, 62)
+
+		-- Floating Result Outcome Banner (inside upper area of anvil stage)
+		local outcomeBanner = Instance.new("Frame")
+		outcomeBanner.Name = "OutcomeBanner"
+		outcomeBanner.AnchorPoint = Vector2.new(0.5, 0)
+		outcomeBanner.Position = UDim2.new(0.5, 0, 0, 6)
+		outcomeBanner.Size = UDim2.new(0.92, 0, 0, 28)
+		outcomeBanner.BackgroundColor3 = Color3.fromHex("#0F172A")
+		outcomeBanner.Visible = false
+		outcomeBanner.BorderSizePixel = 0
+		outcomeBanner.ZIndex = 72
+		outcomeBanner.Parent = stageFrame
+		AnimeTheme.AddCorner(outcomeBanner, UDim.new(0, 8))
+		local bannerStroke = AnimeTheme.AddGlassStroke(outcomeBanner, Color3.fromHex("#FACC15"), 1.8, 0.05)
+		local bannerLabel = makeLabel(outcomeBanner, "", UDim2.new(1, -14, 1, 0), UDim2.fromOffset(7, 0), 13, Color3.new(1, 1, 1), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.6, 73)
+		bannerLabel.TextYAlignment = Enum.TextYAlignment.Center
+
+		local function showStageOutcomeBanner(outcome: Types.EnhanceOutcome, msg: string, animatePop: boolean)
+			local outcomeCol = Color3.fromHex("#94A3B8")
+			if outcome == "RankUp" then
+				outcomeCol = Color3.fromHex("#A855F7")
+			elseif outcome == "Success" then
+				outcomeCol = Color3.fromHex("#22C55E")
+			elseif outcome == "MinusOne" then
+				outcomeCol = Color3.fromHex("#F97316")
+			elseif outcome == "Destroyed" then
+				outcomeCol = Color3.fromHex("#EF4444")
+			end
+			outcomeBanner.BackgroundColor3 = outcomeCol:Lerp(Color3.fromHex("#070B14"), 0.72)
+			bannerStroke.Color = outcomeCol
+			bannerLabel.TextColor3 = if outcome == "RankUp" then Color3.fromHex("#FACC15") elseif outcome == "Maintain" then Color3.fromHex("#E2E8F0") else outcomeCol
+			bannerLabel.Text = msg
+			outcomeBanner.Visible = true
+			if animatePop then
+				local bScale = outcomeBanner:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+				bScale.Scale = 0.65
+				bScale.Parent = outcomeBanner
+				TweenService:Create(bScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+			end
+		end
+
+		if lastEnhanceAnimBanner and (os.clock() - lastEnhanceAnimBanner.Time) < 3.5 then
+			showStageOutcomeBanner(lastEnhanceAnimBanner.Outcome, lastEnhanceAnimBanner.Message, false)
+		end
+
+		-- ====================================================================
+		-- 5-SEGMENT COLOR-CODED PROBABILITY BAR & 5 LEGEND PILLS (y = 192..246)
+		-- ====================================================================
+		local hammerBonus = 0
+		local rankUpBonus = 0
+		if selectedHammerId == "IronHammer" then
+			hammerBonus = GameConfig.Forge.Hammers.IronHammer.SuccessBonus
+			rankUpBonus = GameConfig.Forge.Hammers.IronHammer.RankUpBonus or 1
+		elseif selectedHammerId == "MasterHammer" then
+			hammerBonus = GameConfig.Forge.Hammers.MasterHammer.SuccessBonus
+			rankUpBonus = GameConfig.Forge.Hammers.MasterHammer.RankUpBonus or 2
+		end
+
+		local odds = StatCalculator.GetEnhanceOddsWithCap(selEq.EnhanceLevel, hammerBonus, rankUpBonus, useProtectionHammer)
+
+		local probBar = Instance.new("Frame")
+		probBar.Name = "ProbabilitySegBar"
+		probBar.Position = UDim2.fromOffset(10, 192)
+		probBar.Size = UDim2.new(1, -20, 0, 22)
+		probBar.BackgroundColor3 = Color3.fromHex("#090E1B")
+		probBar.ClipsDescendants = true
+		probBar.BorderSizePixel = 0
+		probBar.ZIndex = 56
+		probBar.Parent = rightPanel
+		AnimeTheme.AddCorner(probBar, UDim.new(0, 7))
+		AnimeTheme.AddGlassStroke(probBar, Color3.fromHex("#334155"), 1.2, 0.25)
+
+		local probLayout = Instance.new("UIListLayout")
+		probLayout.FillDirection = Enum.FillDirection.Horizontal
+		probLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		probLayout.Parent = probBar
+
+		local segSpecs = {
+			{ Key = "Destroy", Label = "Break", Val = odds.Destroyed, Color = Color3.fromHex("#EF4444") },
+			{ Key = "MinusOne", Label = "-1 Lv", Val = odds.MinusOne, Color = Color3.fromHex("#F97316") },
+			{ Key = "Maintain", Label = "Keep", Val = odds.Maintain, Color = Color3.fromHex("#64748B") },
+			{ Key = "Success", Label = "Success", Val = odds.Success, Color = Color3.fromHex("#22C55E") },
+			{ Key = "RankUp", Label = "Rank Up!", Val = odds.RankUp, Color = Color3.fromHex("#A855F7") },
+		}
+
+		for i, sp in ipairs(segSpecs) do
+			if sp.Val > 0.05 then
+				local seg = Instance.new("Frame")
+				seg.Name = "ProbSeg_" .. sp.Key
+				seg.LayoutOrder = i
+				seg.Size = UDim2.fromScale(sp.Val / 100, 1)
+				seg.BackgroundColor3 = sp.Color
+				seg.BorderSizePixel = 0
+				seg.ZIndex = 57
+				seg.Parent = probBar
+				if sp.Val >= 14 then
+					local segTxt = makeLabel(seg, string.format("%.0f%%", sp.Val), UDim2.fromScale(1, 1), UDim2.new(), 10, Color3.new(1, 1, 1), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.4, 58)
+					segTxt.TextYAlignment = Enum.TextYAlignment.Center
+				end
+			end
+		end
+
+		local legRow = Instance.new("Frame")
+		legRow.Position = UDim2.fromOffset(10, 218)
+		legRow.Size = UDim2.new(1, -20, 0, 26)
+		legRow.BackgroundTransparency = 1
+		legRow.ZIndex = 56
+		legRow.Parent = rightPanel
+		local legLayout = Instance.new("UIListLayout")
+		legLayout.FillDirection = Enum.FillDirection.Horizontal
+		legLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		legLayout.Padding = UDim.new(0, 4)
+		legLayout.Parent = legRow
+
+		for i, sp in ipairs(segSpecs) do
+			local isProtectedZero = (sp.Key == "Destroy" and useProtectionHammer)
+			local pillCol = if isProtectedZero then Color3.fromHex("#38BDF8") else sp.Color
+			local pill = Instance.new("Frame")
+			pill.LayoutOrder = i
+			pill.Size = UDim2.new(0.2, -3, 1, 0)
+			pill.BackgroundColor3 = pillCol:Lerp(Color3.fromHex("#090E1B"), 0.80)
+			pill.BorderSizePixel = 0
+			pill.ZIndex = 56
+			pill.Parent = legRow
+			AnimeTheme.AddCorner(pill, UDim.new(0, 6))
+			AnimeTheme.AddGlassStroke(pill, pillCol, 1.0, 0.35)
+			local pctStr = if isProtectedZero then "0% SAFE" else string.format("%s %g%%", sp.Label, sp.Val)
+			local pLbl = makeLabel(pill, pctStr, UDim2.new(1, -4, 1, 0), UDim2.fromOffset(2, 0), 10, pillCol, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.2, 57)
+			pLbl.TextYAlignment = Enum.TextYAlignment.Center
+		end
+
+		-- ====================================================================
+		-- HAMMER SUPPORT TOGGLES ROW (y = 250..318)
+		-- ====================================================================
+		local ironCount = materials.IronHammer or 0
+		local masterCount = materials.MasterHammer or 0
+		local protCount = materials.ProtectionHammer or 0
+
+		makeLabel(rightPanel, "HAMMER SUPPORT (Click to Toggle)", UDim2.new(1, -20, 0, 16), UDim2.fromOffset(10, 250), 11, AnimeTheme.Colors.TextSecondary, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.3, 56)
+
+		local hmrRow = Instance.new("Frame")
+		hmrRow.Position = UDim2.fromOffset(10, 268)
+		hmrRow.Size = UDim2.new(1, -20, 0, 50)
+		hmrRow.BackgroundTransparency = 1
+		hmrRow.ZIndex = 56
+		hmrRow.Parent = rightPanel
+		local hmrLayout = Instance.new("UIListLayout")
+		hmrLayout.FillDirection = Enum.FillDirection.Horizontal
+		hmrLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		hmrLayout.Padding = UDim.new(0, 6)
+		hmrLayout.Parent = hmrRow
+
+		local hammerSpecs = {
+			{
+				Id = "IronHammer",
+				Title = "Iron (+10%)",
+				Sub = "+1% Rank Up",
+				Count = ironCount,
+				Active = (selectedHammerId == "IronHammer"),
+				Color = Color3.fromHex("#38BDF8"),
+				OnToggle = function()
+					selectedHammerId = if selectedHammerId == "IronHammer" then nil else "IronHammer"
+					refreshStationContent("Forge", true)
+				end,
+			},
+			{
+				Id = "MasterHammer",
+				Title = "Master (+22%)",
+				Sub = "+2% Rank Up",
+				Count = masterCount,
+				Active = (selectedHammerId == "MasterHammer"),
+				Color = Color3.fromHex("#C084FC"),
+				OnToggle = function()
+					selectedHammerId = if selectedHammerId == "MasterHammer" then nil else "MasterHammer"
+					refreshStationContent("Forge", true)
+				end,
+			},
+			{
+				Id = "ProtectionHammer",
+				Title = "Protect (Safe)",
+				Sub = "0% Break Shield",
+				Count = protCount,
+				Active = useProtectionHammer,
+				Color = Color3.fromHex("#FACC15"),
+				OnToggle = function()
+					useProtectionHammer = not useProtectionHammer
+					refreshStationContent("Forge", true)
+				end,
+			},
+		}
+
+		for idx, hs in ipairs(hammerSpecs) do
+			local card = makeCardFrame(
+				hmrRow,
+				"HammerCard_" .. hs.Id,
+				UDim2.new(0.333, -4, 1, 0),
+				UDim2.new(),
+				if hs.Active then hs.Color:Lerp(Color3.fromHex("#090E1B"), 0.72) else Color3.fromHex("#0E1525"),
+				if hs.Active then hs.Color else Color3.fromHex("#334155")
+			)
+			card.LayoutOrder = idx
+			local cStroke = card:FindFirstChild("CardStroke") :: UIStroke?
+
+			local icWrap = Instance.new("Frame")
+			icWrap.AnchorPoint = Vector2.new(0, 0.5)
+			icWrap.Position = UDim2.new(0, 6, 0.5, 0)
+			icWrap.Size = UDim2.fromOffset(24, 24)
+			icWrap.BackgroundTransparency = 1
+			icWrap.ZIndex = 57
+			icWrap.Parent = card
+			createMaterialIcon(icWrap, hs.Id, 22, 58)
+
+			makeLabel(card, hs.Title, UDim2.new(1, -38, 0, 18), UDim2.fromOffset(33, 6), 11, if hs.Active then hs.Color else Color3.new(1, 1, 1), Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.4, 57)
+			makeLabel(card, hs.Sub, UDim2.new(1, -68, 0, 15), UDim2.fromOffset(33, 27), 9, AnimeTheme.Colors.TextSecondary, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.1, 57)
+			makeLabel(card, "x" .. tostring(hs.Count), UDim2.fromOffset(32, 16), UDim2.new(1, -36, 1, -20), 10, if hs.Count > 0 then hs.Color else Color3.fromHex("#EF4444"), Enum.TextXAlignment.Right, UITheme.Fonts.Primary, 1.3, 57)
+
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.fromScale(1, 1)
+			btn.BackgroundTransparency = 1
+			btn.Text = ""
+			btn.ZIndex = 60
+			btn.Parent = card
+			AnimeTheme.AttachCardHover(card, cStroke, nil, 1.02)
+			btn.MouseButton1Click:Connect(function()
+				if forgeEnhanceAnimating then
+					return
+				end
+				AnimeTheme.PlayClickSFX()
+				hs.OnToggle()
+			end)
+		end
+
+		-- ====================================================================
+		-- COST PILLS & BREATHING ENHANCE CTA WITH HAMMER SLAM (y = 326..398)
+		-- ====================================================================
+		local enhCost = GameConfig.Forge.EnhanceCosts[selEq.EnhanceLevel]
+		local canEnhance = (not isMax) and (enhCost ~= nil)
+		if enhCost then
+			local oreOwned = materials[enhCost.OreId] or 0
+			if goldOwned < enhCost.Gold or oreOwned < enhCost.OreCount then
+				canEnhance = false
+			end
+			createForgeCostPill(rightPanel, "Gold", goldOwned, enhCost.Gold, UDim2.fromOffset(118, 46), UDim2.fromOffset(10, 336), 56)
+			createForgeCostPill(rightPanel, enhCost.OreId, oreOwned, enhCost.OreCount, UDim2.fromOffset(122, 46), UDim2.fromOffset(134, 336), 56)
+		else
+			local maxBox = makeCardFrame(rightPanel, "MaxLevelPill", UDim2.fromOffset(244, 46), UDim2.fromOffset(10, 336), Color3.fromHex("#1A1308"), Color3.fromHex("#FACC15"))
+			makeLabel(maxBox, "MAXIMUM +10 REACHED", UDim2.fromScale(1, 1), UDim2.new(), 13, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.5, 57).TextYAlignment = Enum.TextYAlignment.Center
+		end
+
+		local enhanceBtn = createRpgBevelButton({
+			Parent = rightPanel,
+			Name = "EnhanceExecuteBtn",
+			Text = if isMax then "MAX (+10)" else "ENHANCE",
+			Preset = if isMax then "DisabledGrey" elseif canEnhance then "Orange" else "Red",
+			Size = UDim2.new(1, -276, 0, 48),
+			Position = UDim2.fromOffset(266, 335),
+			TextSize = 16,
+			ZIndex = 58,
+			OnActivated = function()
+				if isMax or forgeEnhanceAnimating then
+					return
+				end
+				forgeEnhanceAnimating = true
+
+				local beforeLevel = selEq.EnhanceLevel
+				local beforeRarity = selEq.Rarity
+				local reqPayload = {
+					EquipGUID = selEq.GUID,
+					HammerId = selectedHammerId,
+					UseProtectionHammer = useProtectionHammer,
+				}
+
+				local invokeDone = false
+				local invokeOk = false
+				local invokeRes: any = nil
+				task.spawn(function()
+					invokeOk, invokeRes = safeInvoke(Remotes.FunctionNames.EnhanceEquipment, reqPayload)
+					invokeDone = true
+				end)
+
+				-- Wind hammer UP (~0.14s) concurrently while invoke completes
+				TweenService:Create(
+					hammerPivot,
+					TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Rotation = -64, Position = UDim2.new(0.5, 130, 0.5, 18) }
+				):Play()
+				task.wait(0.15)
+				while not invokeDone do
+					task.wait(0.02)
+				end
+
+				-- Check if request failed before rolling (insufficient materials / invalid lock)
+				if not invokeOk or not invokeRes or not invokeRes.Success then
+					TweenService:Create(
+						hammerPivot,
+						TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Rotation = -18, Position = UDim2.new(0.5, 118, 0.5, 34) }
+					):Play()
+					UIComponents.ShowToast((invokeRes and invokeRes.Message) or "Enhancement failed.", "Error")
+					forgeEnhanceAnimating = false
+					return
+				end
+
+				-- Slam Hammer DOWN onto Anvil (~0.14s -> total ~0.28s strike!)
+				TweenService:Create(
+					hammerPivot,
+					TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+					{ Rotation = 14, Position = UDim2.new(0.5, 86, 0.5, 58) }
+				):Play()
+				task.wait(0.13)
+
+				-- IMPACT! Visual & Audio Feedback
+				local outcome: Types.EnhanceOutcome = (invokeRes.Outcome :: any) or "Maintain"
+				local afterLevel: number = invokeRes.NewLevel or beforeLevel
+				local updatedEq = invokeRes.Equipment :: Types.EquipmentInstance?
+				local afterRarity: Types.EquipmentRarity = if updatedEq then updatedEq.Rarity else beforeRarity
+
+				local sparkCol = Color3.fromHex("#94A3B8")
+				local shortBannerMsg = invokeRes.Message or "ENHANCED!"
+				if outcome == "RankUp" then
+					sparkCol = Color3.fromHex("#A855F7")
+					AnimeTheme.PlayClickSFX("SFX_Upgrade")
+				elseif outcome == "Success" then
+					sparkCol = Color3.fromHex("#22C55E")
+					AnimeTheme.PlayClickSFX("SFX_Upgrade")
+				elseif outcome == "MinusOne" then
+					sparkCol = Color3.fromHex("#F97316")
+					AnimeTheme.PlayClickSFX("SFX_Button")
+				elseif outcome == "Destroyed" then
+					sparkCol = Color3.fromHex("#EF4444")
+					AnimeTheme.PlayClickSFX("SFX_Button")
+				else
+					sparkCol = Color3.fromHex("#94A3B8")
+					AnimeTheme.PlayClickSFX("SFX_Button")
+				end
+
+				-- Update gear tile in-place cleanly right at impact
+				if gearBox.Parent then
+					local newVis = UITheme.GetRarityVisual(afterRarity)
+					gearStroke.Color = if outcome == "Destroyed" then Color3.fromHex("#EF4444") else newVis.Stroke
+					gearLvlLbl.Text = if outcome == "Destroyed" then "BRK" elseif afterLevel >= maxEnhLv then "MAX" else ("+" .. tostring(afterLevel))
+					AnimeTheme.EmitSparkBurst(gearBox, sparkCol)
+					if outcome == "RankUp" then
+						AnimeTheme.EmitSparkBurst(stageFrame, Color3.fromHex("#FACC15"))
+					end
+				end
+
+				-- Update header preview label immediately
+				if titleLbl.Parent and statPreviewLbl.Parent then
+					local newTpl = getEquipTemplateInfo(selEq.Slot, afterRarity)
+					local newName = if newTpl then newTpl.Name else selEq.Slot
+					local newVis = UITheme.GetRarityVisual(afterRarity)
+					titleLbl.Text = string.format("%s [%s]", newName, string.upper(afterRarity))
+					titleLbl.TextColor3 = newVis.TextColor
+					if outcome == "Destroyed" then
+						statPreviewLbl.Text = "SHATTERED"
+						statPreviewLbl.TextColor3 = Color3.fromHex("#EF4444")
+					else
+						local baseVal = if updatedEq then updatedEq.BonusStatValue else selEq.BonusStatValue
+						local newCurStat = math.floor(StatCalculator.GetEnhancedGearStat(baseVal, afterLevel))
+						statPreviewLbl.Text = string.format("NOW +%d  (%d %s)", afterLevel, newCurStat, sTag)
+					end
+				end
+
+				-- Impact Shockwave Ring
+				if shockRing.Parent then
+					shockRing.Visible = true
+					shockRing.Size = UDim2.fromOffset(48, 22)
+					shockStroke.Color = sparkCol
+					shockStroke.Transparency = 0.05
+					TweenService:Create(shockRing, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = UDim2.fromOffset(240, 88),
+					}):Play()
+					TweenService:Create(shockStroke, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Transparency = 1,
+					}):Play()
+				end
+
+				-- Anvil damped micro-shake
+				local baseAnvilPos = UDim2.new(0.5, 0, 1, -6)
+				task.spawn(function()
+					local offsets = { Vector2.new(-6, 4), Vector2.new(6, -3), Vector2.new(-4, 2), Vector2.new(4, -2), Vector2.new(-2, 1), Vector2.new(0, 0) }
+					for _, off in ipairs(offsets) do
+						if not anvilGroup.Parent then
+							break
+						end
+						anvilGroup.Position = UDim2.new(0.5, off.X, 1, -6 + off.Y)
+						task.wait(0.032)
+					end
+					if anvilGroup.Parent then
+						anvilGroup.Position = baseAnvilPos
+					end
+				end)
+
+				-- Floating Banner Pop + Save banner across post-impact refresh
+				lastEnhanceAnimBanner = {
+					Outcome = outcome,
+					Message = shortBannerMsg,
+					Slot = selEq.Slot,
+					BeforeRarity = beforeRarity,
+					AfterRarity = afterRarity,
+					BeforeLevel = beforeLevel,
+					AfterLevel = afterLevel,
+					Time = os.clock(),
+				}
+				if outcomeBanner.Parent then
+					showStageOutcomeBanner(outcome, shortBannerMsg, true)
+				end
+
+				-- Rebound Hammer gracefully to poised angle
+				TweenService:Create(
+					hammerPivot,
+					TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ Rotation = -18, Position = UDim2.new(0.5, 118, 0.5, 34) }
+				):Play()
+
+				UIComponents.ShowToast(shortBannerMsg, if outcome == "MinusOne" or outcome == "Destroyed" then "Error" else "Success")
+
+				-- Consume ProtectionHammer toggle & zero-out depleted hammer selection cleanly
 				if useProtectionHammer then
 					useProtectionHammer = false
 				end
+				if outcome == "Destroyed" then
+					selectedEnhanceEquipGUID = nil
+				end
+
+				task.wait(0.45)
+				forgeEnhanceAnimating = false
+				if modalShell and modalShell.IsOpen() and currentStation == "Forge" then
+					refreshStationContent("Forge", true)
+				end
+			end,
+		})
+		attachSparkCTA(enhanceBtn, Color3.fromHex("#FACC15"), (not isMax) and canEnhance)
+
+	-- ========================================================================
+	-- TAB 3: SALVAGE (MULTI-SELECT UNLOCKED GRID + OUTPUT PREVIEW + CTA)
+	-- ========================================================================
+	else
+		-- Prune GUIDs no longer present or now locked/equipped
+		local salvageableByGuid: { [string]: Types.EquipmentInstance } = {}
+		local unlockedEquips: { Types.EquipmentInstance } = {}
+		local protectedEquips: { Types.EquipmentInstance } = {}
+
+		for _, eq in ipairs(equips) do
+			local canSalvage = (eq.IsLocked ~= true) and (eq.EquippedByUnitGUID == nil)
+			if canSalvage then
+				salvageableByGuid[eq.GUID] = eq
+				table.insert(unlockedEquips, eq)
+			else
+				selectedSalvageEquips[eq.GUID] = nil
+				table.insert(protectedEquips, eq)
 			end
-		end,
-	}), AnimeTheme.Colors.Inventory.Neon, not isMax)
+		end
+		for guid, isSel in pairs(selectedSalvageEquips) do
+			if isSel and not salvageableByGuid[guid] then
+				selectedSalvageEquips[guid] = nil
+			end
+		end
+
+		local orderedGridEquips: { Types.EquipmentInstance } = {}
+		for _, eq in ipairs(unlockedEquips) do
+			table.insert(orderedGridEquips, eq)
+		end
+		for _, eq in ipairs(protectedEquips) do
+			table.insert(orderedGridEquips, eq)
+		end
+
+		local selectedList: { string } = {}
+		local previewGold = 0
+		local previewOres: { [string]: number } = {
+			CopperOre = 0,
+			IronOre = 0,
+			MythrilOre = 0,
+		}
+		for guid, isSel in pairs(selectedSalvageEquips) do
+			if isSel then
+				local eq = salvageableByGuid[guid]
+				if eq then
+					table.insert(selectedList, guid)
+					local ret = GameConfig.Forge.SalvageReturns[eq.Rarity]
+					if ret then
+						previewGold += ret.Gold
+						previewOres[ret.MaterialId] = (previewOres[ret.MaterialId] or 0) + ret.MaterialCount
+					end
+				end
+			end
+		end
+		table.sort(selectedList)
+
+		local leftPanel = createCleanForgePanel(body, "SalvageLeftPanel", UDim2.new(0.62, -5, 1, 0), UDim2.fromOffset(0, 0), Color3.fromHex("#EA580C"), 12)
+		local rightPanel = createCleanForgePanel(body, "SalvageRightPanel", UDim2.new(0.38, -5, 1, 0), UDim2.new(0.62, 5, 0, 0), Color3.fromHex("#F97316"), 12)
+
+		-- Quick-select toolbar
+		local toolBar = Instance.new("Frame")
+		toolBar.Position = UDim2.fromOffset(10, 8)
+		toolBar.Size = UDim2.new(1, -20, 0, 34)
+		toolBar.BackgroundTransparency = 1
+		toolBar.ZIndex = 56
+		toolBar.Parent = leftPanel
+
+		createRpgBevelButton({
+			Parent = toolBar,
+			Name = "SelRareBtn",
+			Text = "Select Rare",
+			Preset = "Blue",
+			Size = UDim2.fromOffset(112, 32),
+			Position = UDim2.fromOffset(0, 1),
+			TextSize = 12,
+			ZIndex = 57,
+			OnActivated = function()
+				for _, eq in ipairs(unlockedEquips) do
+					if eq.Rarity == "Rare" then
+						selectedSalvageEquips[eq.GUID] = true
+					end
+				end
+				refreshStationContent("Forge", true)
+			end,
+		})
+		createRpgBevelButton({
+			Parent = toolBar,
+			Name = "SelEpicBtn",
+			Text = "Select Epic",
+			Preset = "Purple",
+			Size = UDim2.fromOffset(112, 32),
+			Position = UDim2.fromOffset(118, 1),
+			TextSize = 12,
+			ZIndex = 57,
+			OnActivated = function()
+				for _, eq in ipairs(unlockedEquips) do
+					if eq.Rarity == "Epic" then
+						selectedSalvageEquips[eq.GUID] = true
+					end
+				end
+				refreshStationContent("Forge", true)
+			end,
+		})
+		createRpgBevelButton({
+			Parent = toolBar,
+			Name = "ClearSalvageBtn",
+			Text = "Clear",
+			Preset = "DarkTab",
+			Size = UDim2.fromOffset(82, 32),
+			Position = UDim2.fromOffset(236, 1),
+			TextSize = 12,
+			ZIndex = 57,
+			OnActivated = function()
+				selectedSalvageEquips = {}
+				refreshStationContent("Forge", true)
+			end,
+		})
+
+		makeLabel(
+			toolBar,
+			string.format("Selected: %d", #selectedList),
+			UDim2.new(1, -328, 1, 0),
+			UDim2.fromOffset(324, 0),
+			13,
+			if #selectedList > 0 then Color3.fromHex("#FACC15") else AnimeTheme.Colors.TextSecondary,
+			Enum.TextXAlignment.Right,
+			UITheme.Fonts.Primary,
+			1.5,
+			57
+		).TextYAlignment = Enum.TextYAlignment.Center
+
+		local salvScroll = Instance.new("ScrollingFrame")
+		salvScroll.Name = "SalvageGearGrid"
+		salvScroll.Position = UDim2.fromOffset(4, 48)
+		salvScroll.Size = UDim2.new(1, -8, 1, -54)
+		salvScroll.BackgroundTransparency = 1
+		salvScroll.BorderSizePixel = 0
+		salvScroll.ScrollBarThickness = 4
+		salvScroll.ScrollBarImageTransparency = 1
+		salvScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		salvScroll.CanvasSize = UDim2.new()
+		salvScroll.ZIndex = 55
+		salvScroll.Parent = leftPanel
+		AnimeTheme.StyleScrollingFrame(salvScroll)
+		salvScroll.ScrollBarImageTransparency = 1
+
+		local sPad = Instance.new("UIPadding")
+		sPad.PaddingTop = UDim.new(0, 6)
+		sPad.PaddingLeft = UDim.new(0, 10)
+		sPad.PaddingRight = UDim.new(0, 10)
+		sPad.PaddingBottom = UDim.new(0, 10)
+		sPad.Parent = salvScroll
+
+		local sGrid = Instance.new("UIGridLayout")
+		sGrid.CellSize = UDim2.fromOffset(112, 114)
+		sGrid.CellPadding = UDim2.fromOffset(10, 10)
+		sGrid.SortOrder = Enum.SortOrder.LayoutOrder
+		sGrid.Parent = salvScroll
+
+		if #orderedGridEquips == 0 then
+			makeLabel(
+				leftPanel,
+				"No Equipment in bag to salvage.",
+				UDim2.new(1, -30, 0, 32),
+				UDim2.fromOffset(15, 180),
+				14,
+				AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Secondary,
+				1.4,
+				57
+			)
+		end
+
+		for idx, eq in ipairs(orderedGridEquips) do
+			local rVis = UITheme.GetRarityVisual(eq.Rarity)
+			local isProtected = (eq.IsLocked == true) or (eq.EquippedByUnitGUID ~= nil)
+			local isSel = (selectedSalvageEquips[eq.GUID] == true)
+			local tpl = getEquipTemplateInfo(eq.Slot, eq.Rarity)
+			local itemName = if tpl then tpl.Name else eq.Slot
+
+			local card = makeCardFrame(
+				salvScroll,
+				"SalvCard_" .. eq.GUID,
+				UDim2.fromOffset(112, 114),
+				UDim2.new(),
+				if isSel then Color3.fromHex("#2B1114") elseif isProtected then Color3.fromHex("#0D1320") else AnimeTheme.Colors.CardBg,
+				if isSel then Color3.fromHex("#FACC15") elseif isProtected then Color3.fromHex("#334155") else rVis.Stroke
+			)
+			card.LayoutOrder = idx
+			local cardStroke = card:FindFirstChild("CardStroke") :: UIStroke?
+
+			-- +Lv badge top-left
+			local lvPill = Instance.new("Frame")
+			lvPill.Position = UDim2.fromOffset(6, 6)
+			lvPill.Size = UDim2.fromOffset(30, 18)
+			lvPill.BackgroundColor3 = Color3.fromHex("#090E1A")
+			lvPill.BorderSizePixel = 0
+			lvPill.ZIndex = 57
+			lvPill.Parent = card
+			AnimeTheme.AddCorner(lvPill, UDim.new(0, 5))
+			makeLabel(lvPill, "+" .. tostring(eq.EnhanceLevel), UDim2.fromScale(1, 1), UDim2.new(), 10, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.3, 58).TextYAlignment = Enum.TextYAlignment.Center
+
+			-- Checkmark / Lock top-right
+			if isSel then
+				local chk = Instance.new("Frame")
+				chk.AnchorPoint = Vector2.new(1, 0)
+				chk.Position = UDim2.new(1, -6, 0, 6)
+				chk.Size = UDim2.fromOffset(20, 20)
+				chk.BackgroundColor3 = Color3.fromHex("#EF4444")
+				chk.BorderSizePixel = 0
+				chk.ZIndex = 58
+				chk.Parent = card
+				AnimeTheme.AddCorner(chk, UDim.new(0, 5))
+				AnimeTheme.AddGlassStroke(chk, Color3.fromHex("#FACC15"), 1.3, 0.08)
+				makeLabel(chk, "✓", UDim2.fromScale(1, 1), UDim2.new(), 12, Color3.new(1, 1, 1), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.3, 59).TextYAlignment = Enum.TextYAlignment.Center
+			elseif eq.IsLocked then
+				AnimeIcons.CreateImage(card, "Icon_LockClosed", {
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.new(1, -6, 0, 6),
+					Size = UDim2.fromOffset(18, 18),
+					ScaleType = Enum.ScaleType.Fit,
+					KeepAspectRatio = true,
+					ZIndex = 58,
+				})
+			end
+
+			local icTray = Instance.new("Frame")
+			icTray.AnchorPoint = Vector2.new(0.5, 0)
+			icTray.Position = UDim2.new(0.5, 0, 0, 22)
+			icTray.Size = UDim2.fromOffset(50, 50)
+			icTray.BackgroundTransparency = 1
+			icTray.ZIndex = 56
+			icTray.Parent = card
+			createEquipSlotArt(icTray, eq.Slot, 0.88, 57)
+
+			makeLabel(
+				card,
+				itemName,
+				UDim2.new(1, -10, 0, 16),
+				UDim2.fromOffset(5, 74),
+				10,
+				rVis.TextColor,
+				Enum.TextXAlignment.Center,
+				UITheme.Fonts.Primary,
+				1.3,
+				57
+			)
+			local botTag = if eq.EquippedByUnitGUID then "EQUIPPED" elseif eq.IsLocked then "LOCKED" else string.upper(eq.Rarity)
+			local botCol = if isProtected then Color3.fromHex("#94A3B8") else rVis.TextColor
+			makeLabel(card, botTag, UDim2.new(1, -10, 0, 16), UDim2.fromOffset(5, 92), 10, botCol, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.2, 57)
+
+			if isProtected then
+				local dim = Instance.new("Frame")
+				dim.Size = UDim2.fromScale(1, 1)
+				dim.BackgroundColor3 = Color3.fromHex("#050810")
+				dim.BackgroundTransparency = 0.56
+				dim.BorderSizePixel = 0
+				dim.ZIndex = 59
+				dim.Parent = card
+				AnimeTheme.AddCorner(dim, UITheme.Corners.RowCard)
+			end
+
+			local clickBtn = Instance.new("TextButton")
+			clickBtn.Name = "ToggleSalvageBtn"
+			clickBtn.Size = UDim2.fromScale(1, 1)
+			clickBtn.BackgroundTransparency = 1
+			clickBtn.Text = ""
+			clickBtn.ZIndex = 61
+			clickBtn.Parent = card
+
+			AnimeTheme.AttachCardHover(card, cardStroke, nil, 1.0)
+			clickBtn.MouseButton1Click:Connect(function()
+				AnimeTheme.PlayClickSFX()
+				if isProtected then
+					UIComponents.ShowToast(if eq.EquippedByUnitGUID then "Unequip gear before salvaging." else "Unlock gear before salvaging.", "Warning")
+					return
+				end
+				if selectedSalvageEquips[eq.GUID] then
+					selectedSalvageEquips[eq.GUID] = nil
+				else
+					selectedSalvageEquips[eq.GUID] = true
+				end
+				refreshStationContent("Forge", true)
+			end)
+		end
+
+		-- Right Summary & Output Preview Panel
+		makeLabel(rightPanel, "SALVAGE SUMMARY", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(12, 10), 15, Color3.fromHex("#FACC15"), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.7, 56)
+		makeLabel(rightPanel, "Unlocked & unequipped items only", UDim2.new(1, -20, 0, 16), UDim2.fromOffset(10, 34), 11, AnimeTheme.Colors.TextSecondary, Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.2, 56)
+
+		local cntBox = makeCardFrame(rightPanel, "SalvCountBox", UDim2.new(1, -24, 0, 44), UDim2.fromOffset(12, 56), Color3.fromHex("#0B111E"), Color3.fromHex("#F97316"))
+		makeLabel(cntBox, "Items Queued", UDim2.fromOffset(120, 44), UDim2.fromOffset(12, 0), 12, AnimeTheme.Colors.TextSecondary, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.2, 57).TextYAlignment = Enum.TextYAlignment.Center
+		makeLabel(cntBox, string.format("%d Gear", #selectedList), UDim2.new(1, -138, 1, 0), UDim2.fromOffset(128, 0), 16, if #selectedList > 0 then Color3.fromHex("#FACC15") else Color3.new(1, 1, 1), Enum.TextXAlignment.Right, UITheme.Fonts.Primary, 1.5, 57).TextYAlignment = Enum.TextYAlignment.Center
+
+		makeLabel(rightPanel, "ESTIMATED RETURNS", UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 110), 12, AnimeTheme.Colors.TextPrimary, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.4, 56)
+
+		local previewRows = {
+			{ Id = "Gold", Label = "Gold", Amount = previewGold },
+			{ Id = "CopperOre", Label = "Copper Ore", Amount = previewOres.CopperOre or 0 },
+			{ Id = "IronOre", Label = "Iron Ore", Amount = previewOres.IronOre or 0 },
+			{ Id = "MythrilOre", Label = "Mythril Ore", Amount = previewOres.MythrilOre or 0 },
+		}
+		for idx, pr in ipairs(previewRows) do
+			local vis = FORGE_MAT_VISUALS[pr.Id]
+			local rowCard = makeCardFrame(
+				rightPanel,
+				"SalvReturn_" .. pr.Id,
+				UDim2.new(1, -24, 0, 42),
+				UDim2.fromOffset(12, 132 + (idx - 1) * 48),
+				Color3.fromHex("#0B111E"),
+				if pr.Amount > 0 then vis.Color else Color3.fromHex("#334155")
+			)
+			local rIc = Instance.new("Frame")
+			rIc.AnchorPoint = Vector2.new(0, 0.5)
+			rIc.Position = UDim2.new(0, 10, 0.5, 0)
+			rIc.Size = UDim2.fromOffset(24, 24)
+			rIc.BackgroundTransparency = 1
+			rIc.ZIndex = 57
+			rIc.Parent = rowCard
+			createMaterialIcon(rIc, pr.Id, 22, 58)
+
+			makeLabel(rowCard, pr.Label, UDim2.fromOffset(120, 42), UDim2.fromOffset(42, 0), 12, AnimeTheme.Colors.TextPrimary, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.3, 57).TextYAlignment = Enum.TextYAlignment.Center
+			makeLabel(
+				rowCard,
+				"+" .. UIComponents.FormatCommas(pr.Amount),
+				UDim2.new(1, -170, 1, 0),
+				UDim2.fromOffset(160, 0),
+				14,
+				if pr.Amount > 0 then vis.Color else AnimeTheme.Colors.TextSecondary,
+				Enum.TextXAlignment.Right,
+				UITheme.Fonts.Primary,
+				1.5,
+				57
+			).TextYAlignment = Enum.TextYAlignment.Center
+		end
+
+		local salvBtn = createRpgBevelButton({
+			Parent = rightPanel,
+			Name = "SalvageExecuteBtn",
+			Text = if #selectedList > 0 then string.format("SALVAGE (%d)", #selectedList) else "SELECT GEAR",
+			Preset = if #selectedList > 0 then "Red" else "DisabledGrey",
+			Size = UDim2.new(1, -24, 0, 52),
+			Position = UDim2.new(0, 12, 1, -64),
+			TextSize = 15,
+			ZIndex = 58,
+			OnActivated = function()
+				if #selectedList == 0 then
+					UIComponents.ShowToast("Select at least one unlocked equipment item.", "Warning")
+					return
+				end
+				local ok, res = safeInvoke(Remotes.FunctionNames.InventoryAction, {
+					Action = "SalvageEquips",
+					GUIDs = selectedList,
+				})
+				if ok and res then
+					if res.Success then
+						AnimeTheme.PlayClickSFX("SFX_Upgrade")
+						selectedSalvageEquips = {}
+						UIComponents.ShowToast(res.Message or "Equipment salvaged!", "Success")
+						refreshStationContent("Forge", true)
+					else
+						UIComponents.ShowToast(res.Message or "Salvage failed.", "Error")
+					end
+				end
+			end,
+		})
+		attachSparkCTA(salvBtn, Color3.fromHex("#FACC15"), #selectedList > 0)
+	end
 end
 
 -- ============================================================================
@@ -3787,12 +5591,24 @@ local function computeStationFingerprint(station: StationType, profile: Types.Pl
 		table.sort(fKeys)
 		return string.format("Craft|%s|%s|%d|%s|%s", selectedCraftWorld, table.concat(fKeys, ","), gold, serializeMaterialsSig(profile), serializeUnitsSig(profile))
 	elseif station == "Forge" then
+		local sKeys: { string } = {}
+		for guid, isSel in pairs(selectedSalvageEquips) do
+			if isSel then
+				table.insert(sKeys, guid)
+			end
+		end
+		table.sort(sKeys)
+		local fStamp = if lastForgedResult then tostring(lastForgedResult.Time) else ""
 		return string.format(
-			"Forge|%s|%s|%s|%s|%d|%s|%s",
+			"Forge|%s|%s|%s|%s|%s|%s|%s|%s|%d|%s|%s",
+			selectedForgeTab,
 			selectedForgeSlot or "",
+			selectedEnhanceSlotFilter,
 			selectedEnhanceEquipGUID or "",
 			selectedHammerId or "",
 			if useProtectionHammer then "1" else "0",
+			table.concat(sKeys, ","),
+			fStamp,
 			gold,
 			serializeMaterialsSig(profile),
 			serializeEquipsSig(profile)
@@ -3847,6 +5663,10 @@ refreshStationContent = function(station: StationType, force: boolean?)
 		if cont then
 			cont.Visible = (tabInfo.Id == station)
 		end
+	end
+
+	if station == "Forge" and forgeEnhanceAnimating and not force then
+		return
 	end
 
 	local profile = UIComponents.GetProfile()
