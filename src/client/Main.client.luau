@@ -38,6 +38,8 @@ local IndexModalUI = require(ClientRoot.UI.IndexModalUI)
 local AchievementsModalUI = require(ClientRoot.UI.AchievementsModalUI)
 local SettingsAndTeleportUI = require(ClientRoot.UI.SettingsAndTeleportUI)
 local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
+local InventoryModalUI = require(ClientRoot.UI.InventoryModalUI)
+local ProfileModalUI = require(ClientRoot.UI.ProfileModalUI)
 local HUDAndSidebarUI = require(ClientRoot.UI.HUDAndSidebarUI)
 
 local controllers = {
@@ -54,6 +56,8 @@ local controllers = {
 	AchievementsModalUI = AchievementsModalUI,
 	SettingsAndTeleportUI = SettingsAndTeleportUI,
 	WorldStationModalsUI = WorldStationModalsUI,
+	InventoryModalUI = InventoryModalUI,
+	ProfileModalUI = ProfileModalUI,
 	HUDAndSidebarUI = HUDAndSidebarUI,
 }
 
@@ -71,6 +75,8 @@ local bootOrder: { { Name: string, Module: LifecycleModule } } = {
 	{ Name = "AchievementsModalUI", Module = AchievementsModalUI :: any },
 	{ Name = "SettingsAndTeleportUI", Module = SettingsAndTeleportUI :: any },
 	{ Name = "WorldStationModalsUI", Module = WorldStationModalsUI :: any },
+	{ Name = "InventoryModalUI", Module = InventoryModalUI :: any },
+	{ Name = "ProfileModalUI", Module = ProfileModalUI :: any },
 	{ Name = "HUDAndSidebarUI", Module = HUDAndSidebarUI :: any },
 }
 

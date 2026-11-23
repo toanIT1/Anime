@@ -621,6 +621,20 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FaceFeature = "None",
 		FierceBrows = false,
 	},
+	JJK_Miwa_Evo = {
+		SkinColor = SKIN_DEFAULT,
+		HairColor = Color3.fromRGB(98, 186, 245),
+		EyeColor = Color3.fromRGB(118, 212, 255),
+		EyeNeon = true,
+		OutfitPrimary = Color3.fromRGB(26, 36, 62),
+		OutfitAccent = Color3.fromRGB(235, 245, 255),
+		PantsColor = Color3.fromRGB(22, 30, 52),
+		HairStyle = "MiwaStraightBlue",
+		OutfitStyle = "JujutsuDark",
+		BackAccessory = "MiwaKatana",
+		FaceFeature = "None",
+		FierceBrows = true,
+	},
 	JJK_Panda = {
 		SkinColor = Color3.fromRGB(240, 240, 245),
 		HairColor = Color3.fromRGB(30, 32, 40),
@@ -649,6 +663,20 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FaceFeature = "None",
 		FierceBrows = true,
 	},
+	JJK_Nobara_Evo = {
+		SkinColor = SKIN_DEFAULT,
+		HairColor = Color3.fromRGB(186, 102, 72),
+		EyeColor = Color3.fromRGB(255, 138, 186),
+		EyeNeon = true,
+		OutfitPrimary = Color3.fromRGB(42, 32, 58),
+		OutfitAccent = Color3.fromRGB(255, 138, 186),
+		PantsColor = Color3.fromRGB(36, 28, 52),
+		HairStyle = "NobaraBob",
+		OutfitStyle = "JujutsuDark",
+		BackAccessory = "None",
+		FaceFeature = "None",
+		FierceBrows = true,
+	},
 	JJK_Nanami = {
 		SkinColor = SKIN_DEFAULT,
 		HairColor = Color3.fromRGB(224, 196, 102),
@@ -662,6 +690,19 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FaceFeature = "NanamiSunglasses",
 		FierceBrows = true,
 		BrowColor = Color3.fromRGB(178, 148, 62),
+	},
+	JJK_Inumaki = {
+		SkinColor = SKIN_DEFAULT,
+		HairColor = Color3.fromRGB(228, 232, 245),
+		EyeColor = Color3.fromRGB(168, 92, 235),
+		OutfitPrimary = Color3.fromRGB(32, 38, 60),
+		OutfitAccent = Color3.fromRGB(228, 232, 245),
+		PantsColor = Color3.fromRGB(28, 32, 50),
+		HairStyle = "YutaMessyParted",
+		OutfitStyle = "JujutsuDark",
+		BackAccessory = "None",
+		FaceFeature = "None",
+		FierceBrows = true,
 	},
 	JJK_Megumi = {
 		SkinColor = SKIN_DEFAULT,
@@ -721,6 +762,21 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FaceFeature = "YujiCheekSlits",
 		FierceBrows = true,
 	},
+	JJK_Yuji_Evo2 = {
+		SkinColor = SKIN_DEFAULT,
+		HairColor = Color3.fromRGB(255, 168, 188),
+		HairNeon = true,
+		EyeColor = Color3.fromRGB(255, 224, 148),
+		EyeNeon = true,
+		OutfitPrimary = Color3.fromRGB(30, 22, 42),
+		OutfitAccent = Color3.fromRGB(255, 58, 92),
+		PantsColor = Color3.fromRGB(24, 18, 34),
+		HairStyle = "YujiPinkUndercut",
+		OutfitStyle = "JujutsuRedHood",
+		BackAccessory = "None",
+		FaceFeature = "YujiCheekSlits",
+		FierceBrows = true,
+	},
 	JJK_Yuta = {
 		SkinColor = SKIN_DEFAULT,
 		HairColor = Color3.fromRGB(22, 24, 34),
@@ -774,6 +830,24 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		OutfitPrimary = Color3.fromRGB(28, 38, 62),
 		OutfitAccent = Color3.fromRGB(168, 92, 255),
 		PantsColor = Color3.fromRGB(24, 30, 48),
+		HairStyle = "GojoWhiteSpikes",
+		OutfitStyle = "JujutsuTeacher",
+		BackAccessory = "None",
+		FaceFeature = "GojoSixEyes",
+		FramingYOffset = 0.14,
+		FramingDistMult = 1.08,
+		FierceBrows = false,
+		HasGrin = true,
+	},
+	JJK_Gojo_Evo2 = {
+		SkinColor = SKIN_DEFAULT,
+		HairColor = Color3.fromRGB(250, 252, 255),
+		HairNeon = true,
+		EyeColor = Color3.fromRGB(145, 224, 255),
+		EyeNeon = true,
+		OutfitPrimary = Color3.fromRGB(32, 42, 72),
+		OutfitAccent = Color3.fromRGB(238, 168, 255),
+		PantsColor = Color3.fromRGB(24, 30, 52),
 		HairStyle = "GojoWhiteSpikes",
 		OutfitStyle = "JujutsuTeacher",
 		BackAccessory = "None",
@@ -2002,6 +2076,60 @@ local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean):
 	return model
 end
 
+local function hasTexturedHeadAccessory(model: Model): boolean
+	for _, acc in ipairs(model:GetChildren()) do
+		if acc:IsA("Accessory") then
+			local lowerName = string.lower(acc.Name)
+			if string.find(lowerName, "head", 1, true) or string.find(lowerName, "mask", 1, true) then
+				for _, desc in ipairs(acc:GetDescendants()) do
+					if desc:IsA("MeshPart") and desc.TextureID ~= "" then
+						return true
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function sanitizeViewportParts(model: Model, defaultSkinColor: Color3)
+	local preserveHiddenHead = hasTexturedHeadAccessory(model) or model:GetAttribute("HideBaseHead") == true
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("MeshPart") then
+			local sa = desc:FindFirstChildOfClass("SurfaceAppearance")
+			if sa then
+				-- Preserve AlphaMode.Overlay base colors (e.g. Panda dark fur/limbs), brightening only near-black/Default PBR base tints
+				if sa.AlphaMode ~= Enum.AlphaMode.Overlay or (desc.Color.R + desc.Color.G + desc.Color.B) < 0.08 then
+					desc.Color = Color3.new(1, 1, 1)
+				end
+			elseif desc.TextureID ~= "" and (desc.Color.R + desc.Color.G + desc.Color.B) < 0.08 then
+				desc.Color = Color3.new(1, 1, 1)
+			end
+		elseif desc:IsA("SpecialMesh") then
+			if desc.TextureId ~= "" and desc.VertexColor.Magnitude < 0.05 then
+				desc.VertexColor = Vector3.new(1, 1, 1)
+			end
+		end
+	end
+
+	local head = model:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		if (head.Color.R + head.Color.G + head.Color.B) < 0.08 then
+			head.Color = defaultSkinColor
+		end
+		if preserveHiddenHead then
+			head.Transparency = 1
+			for _, hd in ipairs(head:GetDescendants()) do
+				if hd:IsA("Decal") or hd:IsA("Texture") then
+					hd.Transparency = 1
+				end
+			end
+		else
+			head.Transparency = 0
+		end
+	end
+end
+
 local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, isBustOnly: boolean): Model?
 	local isR15Catalog = sourceModel:GetAttribute("IsCatalogR15") == true
 		or sourceModel:FindFirstChild("UpperTorso") ~= nil
@@ -2060,6 +2188,7 @@ local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, is
 		end
 
 		cloned:SetAttribute("IsCatalogR15", true)
+		sanitizeViewportParts(cloned, getFallbackSpec(unitId).SkinColor)
 		if isBustOnly then
 			suppressBustNeon(cloned)
 		end
@@ -2099,6 +2228,7 @@ local function sanitizeAndPrepareAssetRig(sourceModel: Model, unitId: string, is
 	end
 
 	local spec = getFallbackSpec(unitId)
+	sanitizeViewportParts(cloned, spec.SkinColor)
 	local head = cloned:FindFirstChild("Head")
 	local torso = cloned:FindFirstChild("Torso")
 	if head and head:IsA("BasePart") then
@@ -2151,25 +2281,31 @@ local function findExternalUnitSource(unitId: string): Model?
 		return nil
 	end
 
-	-- Runtime Assets.Units models created from HumanoidDescription can contain WrapLayer / DynamicHead
-	-- parts that ViewportFrames cannot deform; only use external models explicitly opted in for Studio portraits.
+	local def = GameConfig.Units[unitId]
 	local units = assets:FindFirstChild("Units")
 	if units then
 		local direct = asStudioPortraitModel(units:FindFirstChild(unitId))
 		if direct then
 			return direct
 		end
-		local def = GameConfig.Units[unitId]
 		if def then
+			if type(def.Id) == "string" then
+				local byId = asStudioPortraitModel(units:FindFirstChild(def.Id))
+				if byId then
+					return byId
+				end
+			end
+			if type(def.Name) == "string" then
+				local byName = asStudioPortraitModel(units:FindFirstChild(def.Name))
+				if byName then
+					return byName
+				end
+			end
 			if type(def.CharacterKey) == "string" then
 				local byKey = asStudioPortraitModel(units:FindFirstChild(def.CharacterKey))
 				if byKey then
 					return byKey
 				end
-			end
-			local byName = asStudioPortraitModel(units:FindFirstChild(def.Name))
-			if byName then
-				return byName
 			end
 		end
 	end
@@ -2180,26 +2316,35 @@ local function findExternalUnitSource(unitId: string): Model?
 		if fallback then
 			return fallback
 		end
+		if def and type(def.Id) == "string" then
+			local byIdFallback = asStudioPortraitModel(unitModels:FindFirstChild(def.Id))
+			if byIdFallback then
+				return byIdFallback
+			end
+		end
 	end
 	return nil
 end
 
 local function acquireRigModel(unitId: string, isBustOnly: boolean): (Model, boolean)
+	local def = GameConfig.Units[unitId]
+	local canonicalId = if def and type(def.Id) == "string" then def.Id else unitId
+
 	local assetCache = if isBustOnly then cachedAssetBustTemplates else cachedAssetFullTemplates
-	if assetCache[unitId] then
-		return assetCache[unitId]:Clone(), true
+	if assetCache[canonicalId] then
+		return assetCache[canonicalId]:Clone(), true
 	end
 
-	local external = findExternalUnitSource(unitId)
+	local external = findExternalUnitSource(canonicalId)
 	if external then
-		local prepared = sanitizeAndPrepareAssetRig(external, unitId, isBustOnly)
+		local prepared = sanitizeAndPrepareAssetRig(external, canonicalId, isBustOnly)
 		if prepared then
-			assetCache[unitId] = prepared
+			assetCache[canonicalId] = prepared
 			return prepared:Clone(), true
 		end
 	end
 
-	local proc = buildProceduralUnitTemplate(unitId, isBustOnly)
+	local proc = buildProceduralUnitTemplate(canonicalId, isBustOnly)
 	return proc:Clone(), false
 end
 
@@ -2208,6 +2353,8 @@ local function mountRigInViewport(vf: ViewportFrame, rig: Model)
 		local worldModel = Instance.new("WorldModel")
 		worldModel.Name = "RigWorld"
 		worldModel.Parent = vf
+		-- UnitModelFactory already binds WrapLayer skinning & joints inside Workspace at build time;
+		-- keep the pre-bound rig intact here so WorldModel never resets deformed heads/suits.
 		rig.Parent = worldModel
 	else
 		rig.Parent = vf
@@ -2884,10 +3031,10 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 		qStroke.Thickness = 3.2
 		qStroke.Parent = qLabel
 	else
-		-- High-contrast Studio lighting: avoids white bloom/washout while defining hair & facial shadows
-		vf.Ambient = Color3.fromRGB(115, 122, 142)
-		vf.LightColor = Color3.fromRGB(218, 214, 208)
-		vf.LightDirection = Vector3.new(-0.42, -0.52, 0.74)
+		-- Bright front-lit Studio lighting so PBR SurfaceAppearance & UGC meshes stay vivid in ViewportFrame
+		vf.Ambient = Color3.fromRGB(220, 224, 236)
+		vf.LightColor = Color3.fromRGB(255, 252, 245)
+		vf.LightDirection = Vector3.new(-0.15, -0.25, 0.95)
 	end
 
 	local function getPartAabbHalfExtents(part: BasePart, overrideSize: Vector3?): (number, number, number)
@@ -3015,19 +3162,26 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 				end
 			end
 
+			local hasWrapSuit = rig:FindFirstChildWhichIsA("WrapLayer", true) ~= nil
+			if hasWrapSuit then
+				crownTopY = math.max(crownTopY, headTopY + measuredHeadH * 0.58)
+				minX = math.min(minX, headPos.X - measuredHeadW * 0.95)
+				maxX = math.max(maxX, headPos.X + measuredHeadW * 0.95)
+			end
+
 			crownTopY = math.min(crownTopY, headTopY + measuredHeadH * 0.90)
 			minX = math.max(minX, headPos.X - measuredHeadW * 1.10)
 			maxX = math.min(maxX, headPos.X + measuredHeadW * 1.10)
 
 			local frameTopY = crownTopY + measuredHeadH * 0.08
-			local frameBottomY = headBottomY - measuredHeadH * 0.34
+			local frameBottomY = headBottomY - measuredHeadH * (if hasWrapSuit then 0.44 else 0.34)
 			local spanY = math.max(measuredHeadH * 1.42, frameTopY - frameBottomY)
 			local spanX = math.max(measuredHeadW * 1.48, (maxX - minX) * 1.04)
 			local neededSpan = math.max(spanY, spanX)
 
 			local frontDepthOffset = math.clamp(headPos.Z - frontMinZ, measuredHeadD * 0.35, measuredHeadD * 0.75)
 			local tanHalfFov = math.tan(math.rad(10))
-			dist = math.clamp((neededSpan * 0.5 / 0.92) / tanHalfFov + frontDepthOffset, 3.2, 8.2)
+			dist = math.clamp((neededSpan * 0.5 / 0.92) / tanHalfFov + frontDepthOffset, 3.2, 9.4)
 
 			local visibleHalfH = math.max(0.5, (dist - frontDepthOffset) * tanHalfFov)
 			local minLookY = frameTopY - visibleHalfH
@@ -3051,7 +3205,7 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 	if cam then
 		cam.FieldOfView = 20
 		cam.CFrame = CFrame.lookAt(
-			Vector3.new(lookX - 0.18 * headH, lookY + 0.06 * headH, lookZ - dist),
+			Vector3.new(lookX - 0.14 * headH, lookY + 0.01 * headH, lookZ - dist),
 			Vector3.new(lookX, lookY, lookZ)
 		)
 	end
@@ -3091,9 +3245,9 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	end
 
 	local vf = createViewport(targetFrame, "InspectorFullRigViewport", 28, renderKey)
-	vf.Ambient = Color3.fromRGB(132, 138, 158)
-	vf.LightColor = Color3.fromRGB(242, 236, 226)
-	vf.LightDirection = Vector3.new(-0.55, -0.45, 0.70)
+	vf.Ambient = Color3.fromRGB(220, 224, 236)
+	vf.LightColor = Color3.fromRGB(255, 252, 245)
+	vf.LightDirection = Vector3.new(-0.15, -0.25, 0.95)
 
 	local rig, isExternalAsset = acquireRigModel(unitId, false)
 	local isR15 = rig:GetAttribute("IsCatalogR15") == true or rig:FindFirstChild("UpperTorso") ~= nil

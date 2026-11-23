@@ -37,6 +37,8 @@ local requestBusy = false
 
 local teleportShell: UIComponents.ModalShellHandle? = nil
 local teleportScroll: ScrollingFrame? = nil
+local lastTeleportKey: string = ""
+local lastSettingsKey: string = ""
 
 -- Exact 6 Settings Toggles (Section 3.4.2) synced to DataManager
 local localSettings: Types.PlayerSettings = {
@@ -127,9 +129,20 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 	if not scroll then
 		return
 	end
-	clearChildren(scroll)
 
 	local unlockedMap = if profile and profile.UnlockedWorlds then profile.UnlockedWorlds else { Lobby = true, DragonBall = true, MiningZone = true }
+	local sigParts: { string } = {}
+	for _, wId in ipairs(GameConfig.WorldOrder) do
+		table.insert(sigParts, wId .. ":" .. (if unlockedMap[wId] == true then "1" else "0"))
+	end
+	local key = table.concat(sigParts, "|")
+	if key == lastTeleportKey and #scroll:GetChildren() > 2 then
+		return
+	end
+	lastTeleportKey = key
+
+	local savedPos = scroll.CanvasPosition
+	clearChildren(scroll)
 	for idx, wId in ipairs(GameConfig.WorldOrder) do
 		local wCfg = (GameConfig.Worlds :: { [string]: any })[wId]
 		if wCfg then
@@ -139,7 +152,7 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 
 			local row = AnimeTheme.CreateInnerCard(
 				scroll,
-				UDim2.new(1, -8, 0, 76),
+				UDim2.new(1, 0, 0, 74),
 				UDim2.fromOffset(0, 0),
 				if isUnlocked then accent else AnimeTheme.Colors.Divider,
 				47
@@ -154,7 +167,7 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 				48,
 				AnimeTheme.Colors.ShellBg
 			)
-			AnimeIcons.CreateImage(iconSlot.Inner, "Store_Teleport", {
+			local tpIcon = AnimeIcons.CreateImage(iconSlot.Inner, "Store_Teleport", {
 				Name = "TeleportIconAI",
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
@@ -162,10 +175,11 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 				DropShadow = true,
 				ZIndex = 50,
 			})
+			AnimeTheme.AttachCardHover(row, row:FindFirstChildOfClass("UIStroke"), tpIcon, 1.0)
 
 			local nameLbl = Instance.new("TextLabel")
 			nameLbl.Position = UDim2.fromOffset(72, 10)
-			nameLbl.Size = UDim2.new(1, -236, 0, 24)
+			nameLbl.Size = UDim2.new(1, -244, 0, 24)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.FredokaOne
 			nameLbl.TextSize = 18
@@ -174,13 +188,14 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 			nameLbl.Text = wCfg.DisplayName or wId
 			nameLbl.ZIndex = 49
 			nameLbl.Parent = row
+			AnimeTheme.ApplyTextConstraint(nameLbl, 12, 18)
 			AnimeTheme.ApplyTextStroke(nameLbl, 1.6)
 
 			local descLbl = Instance.new("TextLabel")
 			descLbl.Position = UDim2.fromOffset(72, 36)
-			descLbl.Size = UDim2.new(1, -236, 0, 28)
+			descLbl.Size = UDim2.new(1, -244, 0, 28)
 			descLbl.BackgroundTransparency = 1
-			descLbl.Font = Enum.Font.Gotham
+			descLbl.Font = Enum.Font.GothamBold
 			descLbl.TextSize = 11
 			descLbl.TextWrapped = true
 			descLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -193,7 +208,7 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 				AnimeTheme.CreateJuicyButton({
 					Parent = row,
 					AnchorPoint = Vector2.new(1, 0.5),
-					Position = UDim2.new(1, -14, 0.5, 0),
+					Position = UDim2.new(1, -16, 0.5, 0),
 					Size = UDim2.fromOffset(138, 40),
 					Text = "TELEPORT",
 					TextSize = 15,
@@ -208,12 +223,13 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 				AnimeTheme.CreateJuicyButton({
 					Parent = row,
 					AnchorPoint = Vector2.new(1, 0.5),
-					Position = UDim2.new(1, -14, 0.5, 0),
+					Position = UDim2.new(1, -16, 0.5, 0),
 					Size = UDim2.fromOffset(146, 40),
 					Text = "UNLOCK (" .. AnimeTheme.FormatCompact(unlockCost) .. "G)",
 					TextSize = 13,
 					LightColor = AnimeTheme.Colors.ActionGold.Light,
 					DarkColor = AnimeTheme.Colors.ActionGold.Dark,
+					SparkOnClick = true,
 					ZIndex = 49,
 					OnClick = function()
 						invokeWorldAction(Remotes.FunctionNames.UnlockWorld, wId)
@@ -222,6 +238,7 @@ local function refreshTeleportModal(profile: Types.PlayerProfileData?)
 			end
 		end
 	end
+	scroll.CanvasPosition = savedPos
 end
 
 function SettingsAndTeleportUI.Init(controllers: any)
@@ -236,7 +253,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		ModalId = "Settings",
 		Title = "SETTINGS",
 		GlowTheme = "Settings",
-		Size = UDim2.fromOffset(820, 340),
+		Size = UDim2.fromOffset(820, 350),
 		OnOpened = refreshSettingsVisuals,
 	})
 
@@ -248,20 +265,28 @@ function SettingsAndTeleportUI.Init(controllers: any)
 		45
 	)
 
+	local gridContainer = Instance.new("Frame")
+	gridContainer.Name = "GridContainer"
+	gridContainer.Size = UDim2.fromScale(1, 1)
+	gridContainer.BackgroundTransparency = 1
+	gridContainer.ZIndex = 46
+	gridContainer.Parent = toggleGridHost
+
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.new(0.49, 0, 0, 68)
 	grid.CellPadding = UDim2.new(0.02, 0, 0, 14)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = toggleGridHost
+	grid.Parent = gridContainer
 
 	local gPad = Instance.new("UIPadding")
 	gPad.PaddingTop = UDim.new(0, 18)
+	gPad.PaddingBottom = UDim.new(0, 18)
 	gPad.PaddingLeft = UDim.new(0, 16)
 	gPad.PaddingRight = UDim.new(0, 16)
-	gPad.Parent = toggleGridHost
+	gPad.Parent = gridContainer
 
 	toggles.HideOtherVFX = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"Hide Other Players VFX",
 		"Hide combat VFX from other players",
 		localSettings.HideOtherVFX,
@@ -274,7 +299,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	)
 
 	toggles.HideAuras = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"Hide S-Rank Auras",
 		"Disable aura effects on S-Tier units",
 		localSettings.HideAuras,
@@ -287,7 +312,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	)
 
 	toggles.HideDamageNumbers = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"Hide Damage Numbers",
 		"Turn off floating combat damage popups",
 		not localSettings.ShowDamageNumbers,
@@ -300,7 +325,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	)
 
 	toggles.AutoSprint = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"Auto-Sprint",
 		"Automatically keep sprint active",
 		autoSprintEnabled,
@@ -314,7 +339,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	)
 
 	toggles.BGM = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"BGM",
 		"Toggle world background music",
 		localSettings.BGMVolume > 0.01,
@@ -327,7 +352,7 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	)
 
 	toggles.SFX = AnimeTheme.CreateToggleSwitch(
-		toggleGridHost,
+		gridContainer,
 		"SFX",
 		"Toggle UI and combat sound effects",
 		localSettings.SFXVolume > 0.01,
@@ -362,13 +387,11 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	local tScroll = Instance.new("ScrollingFrame")
 	tScroll.Position = UDim2.fromOffset(4, 4)
 	tScroll.Size = UDim2.new(1, -8, 1, -8)
-	tScroll.BackgroundTransparency = 1
-	tScroll.BorderSizePixel = 0
 	tScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	tScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	tScroll.ScrollBarThickness = 5
 	tScroll.ZIndex = 47
 	tScroll.Parent = tContainer
+	AnimeTheme.StyleScrollingFrame(tScroll)
 	teleportScroll = tScroll
 
 	local tList = Instance.new("UIListLayout")
@@ -377,10 +400,10 @@ function SettingsAndTeleportUI.Init(controllers: any)
 	tList.SortOrder = Enum.SortOrder.LayoutOrder
 	tList.Parent = tScroll
 	local tPad = Instance.new("UIPadding")
-	tPad.PaddingTop = UDim.new(0, 8)
-	tPad.PaddingLeft = UDim.new(0, 8)
-	tPad.PaddingRight = UDim.new(0, 8)
-	tPad.PaddingBottom = UDim.new(0, 8)
+	tPad.PaddingTop = UDim.new(0, 10)
+	tPad.PaddingLeft = UDim.new(0, 10)
+	tPad.PaddingRight = UDim.new(0, 10)
+	tPad.PaddingBottom = UDim.new(0, 10)
 	tPad.Parent = tScroll
 end
 
@@ -393,10 +416,23 @@ function SettingsAndTeleportUI.Start()
 	UIComponents.EnsureProfileSyncStarted()
 	UIComponents.OnProfileChanged(function(profile: Types.PlayerProfileData)
 		if profile.Settings then
-			localSettings = copySettings(profile.Settings)
-			refreshSettingsVisuals()
-			if controllersRef and controllersRef.WorldAndVFXController and controllersRef.WorldAndVFXController.ApplySettings then
-				pcall(controllersRef.WorldAndVFXController.ApplySettings, copySettings(localSettings))
+			local s = profile.Settings
+			local settingsKey = string.format(
+				"%.2f|%.2f|%s|%s|%s|%s",
+				s.BGMVolume,
+				s.SFXVolume,
+				tostring(s.HideOtherUnits),
+				tostring(s.HideOtherVFX),
+				tostring(s.HideAuras),
+				tostring(s.ShowDamageNumbers)
+			)
+			if settingsKey ~= lastSettingsKey then
+				lastSettingsKey = settingsKey
+				localSettings = copySettings(s)
+				refreshSettingsVisuals()
+				if controllersRef and controllersRef.WorldAndVFXController and controllersRef.WorldAndVFXController.ApplySettings then
+					pcall(controllersRef.WorldAndVFXController.ApplySettings, copySettings(localSettings))
+				end
 			end
 		end
 		if teleportShell and teleportShell.IsOpen() then

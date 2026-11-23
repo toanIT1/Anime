@@ -1,16 +1,20 @@
-# Huong Dan Upload & Auto-Map 48 Anh UI AI vao Roblox Studio
+# Huong Dan Upload & Auto-Map 52 Anh UI AI vao Roblox Studio
 
-## Buoc 1: Bulk Import 48 Anh PNG vao Roblox Studio
-1. Mo du an trong **Roblox Studio**.
-2. Chon tab **View -> Asset Manager** (neu chua Publish Place len Roblox, hay luu/Publish truoc mot ban Place).
+## Vi sao tai tu GitHub ve hay bi mat icon?
+- Cac `rbxassetid://` trong `src/client/UI/AnimeArtManifest.luau` nam o tai khoan Roblox da upload goc. Roblox chan tai khoan/Place khac tai anh private (`Asset is not trusted` / trang/trong).
+- **Cach 1 (Neu lam chung team):** Tai khoan goc upload anh vao chung **Roblox Group** voi ban be, hoac cap quyen dung Universe cho Place cua ban be -> mo game len la hien du 100% icon, khong can upload lai.
+- **Cach 2 (Neu ban tu fork/mo bang tai khoan rieng):** Thuc hien 2 buoc ben duoi voi thu muc `assets/ui_art/processed/` (**52 file PNG**). `AnimeArtManifest.GetImageId()` se **uu tien doc `ReplicatedStorage.UIArt` truoc**, tu dong ghi de toan bo ID cu!
+
+## Buoc 1: Bulk Import 52 Anh PNG vao Roblox Studio
+1. Mo du an trong **Roblox Studio** (mo `AutoBattler_v1.rbxlx` hoac sync bang `rojo serve`).
+2. Chon tab **View -> Asset Manager** (neu Place chua duoc Save/Publish len Roblox, hay **Publish to Roblox** truoc).
 3. Trong **Asset Manager**, bam bieu tuong **Bulk Import** (mui ten upload).
 4. Tro den thu muc: `assets/ui_art/processed/`.
-5. Nhan **Ctrl + A** chon toan bo **48 file `.png`** -> bam **Open** de import dong loat.
+5. Nhan **Ctrl + A** chon toan bo **52 file `.png`** -> bam **Open** de import dong loat.
 
-## Buoc 2: Tu Dong Nap Toan Bo 48 Asset Vao `ReplicatedStorage.UIArt` (1 Lenh Command Bar)
-Sau khi Asset Manager import xong ca 48 anh:
-- Cach A (Chon hoac keo tat ca anh tu **Asset Manager -> Images** vao tam mot ScreenGui/Folder hoac `ReplicatedStorage.UIArt`, roi chay lenh duoi day trong **View -> Command Bar** de tu dong chuan hoa ten va chuyen thanh `Decal`/`StringValue` trong `ReplicatedStorage.UIArt`).
-- Hoac Cach B (Neu ban muon dung Asset ID truc tiep): Insert cac Decal tu Asset Manager vao `ReplicatedStorage.UIArt` va chay doan Command Bar nay:
+## Buoc 2: Tu Dong Nap Toan Bo 52 Asset Vao `ReplicatedStorage.UIArt` (1 Lenh Command Bar)
+Sau khi Asset Manager import xong ca 52 anh:
+- Keo hoac Insert cac anh tu **Asset Manager -> Images** vao `ReplicatedStorage.UIArt` (hoac chon chung trong Explorer), roi dan doan script sau vao **View -> Command Bar** va nhan **Enter**:
 
 ```lua
 -- Dan vao Command Bar trong Roblox Studio (View -> Command Bar) va nhan Enter
@@ -29,6 +33,10 @@ local EXPECTED_BASE = {
 	['hud_coin'] = 'Coin',
 	['hud_skill'] = 'Skill',
 	['hud_sprint'] = 'Sprint',
+	['hud_teleport'] = 'Teleport',
+	['hud_autoclick'] = 'AutoClick',
+	['nav_inventory'] = 'Nav_Inventory',
+	['nav_profile'] = 'Nav_Profile',
 	['frame_hud_store_banner'] = 'Frame_HudStoreBanner',
 	['frame_hud_square_btn'] = 'Frame_HudSquareBtn',
 	['frame_collapse_btn'] = 'Frame_CollapseBtn',
@@ -71,30 +79,71 @@ local EXPECTED_BASE = {
 	['achieve_raids'] = 'Achieve_Raids',
 }
 
--- Quet Selection hoac con co san trong ReplicatedStorage.UIArt de chuan hoa ten khop AnimeArtManifest
-local sources = Selection:Get()
-if #sources == 0 then sources = folder:GetDescendants() end
-local mapped = 0
+local ALIASES = {
+	['Store_AutoClick'] = 'AutoClick',
+}
+
+local function extractTex(obj: Instance): string
+	if obj:IsA('Decal') or obj:IsA('Texture') then return obj.Texture end
+	if obj:IsA('ImageLabel') or obj:IsA('ImageButton') then return obj.Image end
+	if obj:IsA('StringValue') then return obj.Value end
+	return ''
+end
+
+local function upsertKey(key: string, tex: string)
+	local existing = folder:FindFirstChild(key)
+	if existing then
+		if existing:IsA('Decal') or existing:IsA('Texture') then existing.Texture = tex return end
+		if existing:IsA('ImageLabel') or existing:IsA('ImageButton') then existing.Image = tex return end
+		if existing:IsA('StringValue') then existing.Value = tex return end
+		existing:Destroy()
+	end
+	local sv = Instance.new('StringValue')
+	sv.Name = key
+	sv.Value = tex
+	sv.Parent = folder
+end
+
+-- Quet Selection (ca con/chau ben trong neu chon Folder) hoac con cua ReplicatedStorage.UIArt
+local picked = Selection:Get()
+local sources: { Instance } = {}
+if #picked == 0 then
+	sources = folder:GetDescendants()
+else
+	for _, root in ipairs(picked) do
+		table.insert(sources, root)
+		for _, desc in ipairs(root:GetDescendants()) do
+			table.insert(sources, desc)
+		end
+	end
+end
+local mappedBases: { [string]: boolean } = {}
 for _, obj in ipairs(sources) do
-	local cleanName = string.lower(string.gsub(obj.Name, '%.png$', ''))
+	local cleanName = string.lower(obj.Name)
+	cleanName = string.gsub(cleanName, '^.*[/\\]', '')
+	cleanName = string.gsub(cleanName, '%.png$', '')
+	cleanName = string.match(cleanName, '^%s*(.-)%s*$') or cleanName
 	for base, key in pairs(EXPECTED_BASE) do
 		if cleanName == base or cleanName == string.lower(key) then
-			local tex = ''
-			if obj:IsA('Decal') or obj:IsA('Texture') then tex = obj.Texture
-			elseif obj:IsA('ImageLabel') or obj:IsA('ImageButton') then tex = obj.Image
-			elseif obj:IsA('StringValue') then tex = obj.Value end
+			local tex = extractTex(obj)
 			if tex ~= '' then
-				local holder = folder:FindFirstChild(key) or Instance.new('StringValue')
-				holder.Name = key
-				;(holder :: any).Value = tex
-				holder.Parent = folder
-				mapped += 1
+				upsertKey(key, tex)
+				mappedBases[base] = true
 			end
 			break
 		end
 	end
 end
-print(string.format('[UIArt Auto-Map] Da khop thanh cong %d/48 asset vao ReplicatedStorage.UIArt!', mapped))
+for aliasKey, sourceKey in pairs(ALIASES) do
+	local src = folder:FindFirstChild(sourceKey)
+	if src then
+		local tex = extractTex(src)
+		if tex ~= '' then upsertKey(aliasKey, tex) end
+	end
+end
+local mappedCount = 0
+for _ in pairs(mappedBases) do mappedCount += 1 end
+print(string.format('[UIArt Auto-Map] Da khop thanh cong %d/52 PNG (va alias) vao ReplicatedStorage.UIArt!', mappedCount))
 ```
 
-Ngay khi `ReplicatedStorage.UIArt` chua du 48 key (hoac ban dan ID vao `src/client/UI/AnimeArtManifest.luau`), toan bo 48 icon & khung 9-Slice AI se tu dong hien thi ngay lap tuc khong can sua bat ky file UI nao khac.
+Ngay khi `ReplicatedStorage.UIArt` chua du 52 key (hoac ban cap nhat ID moi vao `src/client/UI/AnimeArtManifest.luau`), toan bo icon & khung UI se tu dong ghi de va hien thi ngay lap tuc.

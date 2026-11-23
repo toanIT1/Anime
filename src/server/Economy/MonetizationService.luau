@@ -621,7 +621,7 @@ local function grantDevTestUnits(data: Types.PlayerProfileData)
 
 	for _, unitId in ipairs(unitIds) do
 		local def = GameConfig.Units[unitId]
-		if def then
+		if def and unitId == def.Id then
 			data.DiscoveredIndex[unitId] = true
 			if not ownedByUnitId[unitId] then
 				local isLowTierTestSample = (def.Rarity == "Common" or def.Rarity == "Uncommon") and not def.IsEvolvedForm

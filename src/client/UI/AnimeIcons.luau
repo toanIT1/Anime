@@ -17,9 +17,22 @@ export type ImageOpts = {
 	ImageTransparency: number?,
 	ScaleType: Enum.ScaleType?,
 	ShowPlaceholderTag: boolean?,
+	KeepAspectRatio: boolean?,
 }
 
 local AnimeIcons = {}
+
+AnimeIcons.NavigationKeys = {
+	Store = "Store",
+	Units = "Units",
+	Index = "Index",
+	Achievements = "Achievements",
+	Settings = "Settings",
+	Teleport = "Teleport",
+	AutoClick = "AutoClick",
+	Inventory = "Nav_Inventory",
+	Profile = "Nav_Profile",
+}
 
 local bootSummaryWarned = false
 
@@ -42,6 +55,13 @@ end
 
 local function applySliceOrScale(img: ImageLabel, artKey: string, opts: ImageOpts?)
 	local entry = AnimeArtManifest.GetEntry(artKey)
+	if entry then
+		img.ImageRectOffset = entry.ImageRectOffset or Vector2.zero
+		img.ImageRectSize = entry.ImageRectSize or Vector2.zero
+	else
+		img.ImageRectOffset = Vector2.zero
+		img.ImageRectSize = Vector2.zero
+	end
 	if opts and opts.TileSize then
 		img.ScaleType = Enum.ScaleType.Tile
 		img.TileSize = opts.TileSize
@@ -117,7 +137,7 @@ function AnimeIcons.CreateImage(parent: Instance, artKey: string, opts: ImageOpt
 		grad.Parent = img
 	end
 
-	if imageId and opts and opts.DropShadow == true then
+	if opts and opts.DropShadow == true then
 		local shadow = Instance.new("ImageLabel")
 		shadow.Name = img.Name .. "_Shadow"
 		shadow.Size = size
@@ -125,12 +145,25 @@ function AnimeIcons.CreateImage(parent: Instance, artKey: string, opts: ImageOpt
 		shadow.AnchorPoint = anchor
 		shadow.BackgroundTransparency = 1
 		shadow.BorderSizePixel = 0
-		shadow.Image = imageId
-		shadow.ImageColor3 = Color3.fromHex("#04060B")
+		shadow.Image = imageId or ""
+		shadow.ImageColor3 = Color3.fromHex("#08080C")
 		shadow.ImageTransparency = 0.45
 		shadow.ZIndex = math.max(1, z - 1)
 		applySliceOrScale(shadow, artKey, opts)
-		shadow.Parent = parent
+		if imageId then
+			shadow.Parent = parent
+		end
+	end
+
+	-- Keep crisp 1:1 proportions across PC/mobile for square icon artwork
+	local isIconArt = (string.sub(artKey, 1, 7) ~= "Chrome_")
+		and (string.sub(artKey, 1, 6) ~= "Frame_")
+		and (not opts or (opts.UseSlice ~= true and opts.TileSize == nil and opts.ScaleType ~= Enum.ScaleType.Stretch))
+	local wantRatio = if opts and opts.KeepAspectRatio ~= nil then opts.KeepAspectRatio else isIconArt
+	if wantRatio then
+		local ratio = Instance.new("UIAspectRatioConstraint")
+		ratio.AspectRatio = 1
+		ratio.Parent = img
 	end
 
 	img.Parent = parent
@@ -156,6 +189,13 @@ function AnimeIcons.SetImageKey(img: ImageLabel, artKey: string, useSlice: boole
 	end
 
 	local entry = AnimeArtManifest.GetEntry(artKey)
+	if entry then
+		img.ImageRectOffset = entry.ImageRectOffset or Vector2.zero
+		img.ImageRectSize = entry.ImageRectSize or Vector2.zero
+	else
+		img.ImageRectOffset = Vector2.zero
+		img.ImageRectSize = Vector2.zero
+	end
 	if useSlice == true and entry and entry.SliceCenter then
 		img.ScaleType = Enum.ScaleType.Slice
 		img.SliceCenter = entry.SliceCenter

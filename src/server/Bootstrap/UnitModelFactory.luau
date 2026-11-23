@@ -5,6 +5,7 @@ local InsertService = game:GetService("InsertService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -14,15 +15,11 @@ export type CatalogUnitPreset = {
 	UnitId: string?,
 	SkinRGB: { number },
 	AssetIds: { number },
-	HairId: number?,
-	FaceId: number?,
-	ShirtId: number?,
-	PantsId: number?,
 	HeightScale: number?,
 	WidthScale: number?,
 	DepthScale: number?,
 	HeadScale: number?,
-	HideBaseFace: boolean?,
+	HideHead: boolean?,
 }
 
 type R15UnitPalette = {
@@ -62,40 +59,7 @@ local R15_VERSION = 2
 local PROCEDURAL_BUILD_WORKERS = 4
 local MAX_BUILD_WORKERS = 6
 
-local CHARACTER_CATALOG_DATA: { CatalogUnitPreset } = {
-	-- WORLD 1: DRAGON BALL
-	{ Name = "Son Goku", UnitId = "DB_Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 132901309709437, 94461657872694 } },
-	{ Name = "Vegeta", UnitId = "DB_Vegeta", SkinRGB = { 255, 204, 153 }, AssetIds = { 108176791692422, 73230193471729, 107235436522609 } },
-	{ Name = "Son Gohan", UnitId = "DB_Gohan", SkinRGB = { 255, 204, 153 }, AssetIds = { 131362493245084, 102232748534434, 91598505119339 } },
-	{ Name = "Trunks", UnitId = "DB_Trunks", SkinRGB = { 255, 204, 153 }, AssetIds = { 126220863912942, 128552236223067, 129946225691611 } },
-	{ Name = "Piccolo", UnitId = "DB_Piccolo", SkinRGB = { 102, 187, 106 }, AssetIds = { 127092871579933, 135634490479169, 213628503382372, 121942042996443 } },
-	{ Name = "Krillin", UnitId = "DB_Krillin", SkinRGB = { 255, 204, 153 }, AssetIds = { 16704291356, 15472884607, 91150074551788 } },
-	{ Name = "Tien Shinhan", UnitId = "DB_Tien", SkinRGB = { 255, 204, 153 }, AssetIds = { 16590184179, 16590190398, 108699213357749 } },
-	{ Name = "Master Roshi", UnitId = "DB_Yamcha", SkinRGB = { 245, 195, 145 }, AssetIds = { 6997100471, 14216967417, 75884664222506, 114468664451448 } },
-	{ Name = "Broly", UnitId = "DB_Broly", SkinRGB = { 255, 204, 153 }, AssetIds = { 119284361688111, 16191062721, 14865845244 } },
-
-	-- WORLD 2: ONE PIECE
-	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 103122348273293, 104262918579849 } },
-	{ Name = "Roronoa Zoro", UnitId = "OP_Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 18561646965, 71662185816542, 86679763362151 } },
-	{ Name = "Vinsmoke Sanji", UnitId = "OP_Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 119655471606101, 136922368797356 } },
-	{ Name = "Nami", UnitId = "OP_Nami", SkinRGB = { 255, 214, 175 }, AssetIds = { 127061763584158, 109862948955908, 77350794502562, 18518477368 } },
-	{ Name = "Usopp", UnitId = "OP_Usopp", SkinRGB = { 224, 172, 125 }, AssetIds = { 120387942418889, 103917820901756, 77870049670507, 138106302641337 } },
-	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 185, 130, 85 }, AssetIds = { 78619547532018 } },
-	{ Name = "Nico Robin", UnitId = "OP_Law", SkinRGB = { 255, 214, 175 }, AssetIds = { 86777475620295, 91356810170877, 18337971179, 100554321791710 } },
-	{ Name = "Portgas D. Ace", UnitId = "OP_Kaido", SkinRGB = { 245, 195, 145 }, AssetIds = { 135302946703024, 72786991308365, 7491680066, 125431749434982, 11747630338 } },
-	{ Name = "Shanks", UnitId = "OP_Shanks", SkinRGB = { 245, 195, 145 }, AssetIds = { 72065311144372, 128121119314134, 18204352896 } },
-
-	-- WORLD 3: JUJUTSU KAISEN
-	{ Name = "Yuji Itadori", UnitId = "JJK_Yuji", SkinRGB = { 255, 204, 153 }, AssetIds = { 140440145167390, 131694792679756, 15738984489 } },
-	{ Name = "Megumi Fushiguro", UnitId = "JJK_Megumi", SkinRGB = { 255, 214, 175 }, AssetIds = { 73355128302778, 92678610755954 } },
-	{ Name = "Nobara Kugisaki", UnitId = "JJK_Nobara", SkinRGB = { 255, 214, 175 }, AssetIds = { 92674515420241, 129978302683805, 138997419216996 } },
-	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, AssetIds = { 84417854429263, 78881220276667 } },
-	{ Name = "Kento Nanami", UnitId = "JJK_Nanami", SkinRGB = { 255, 214, 175 }, AssetIds = { 15255132990, 71794184232439, 84628471647562 } },
-	{ Name = "Maki Zenin", UnitId = "JJK_Miwa", SkinRGB = { 255, 214, 175 }, AssetIds = { 73652389755439, 105809745352638, 76000694462756 } },
-	{ Name = "Toge Inumaki", UnitId = "JJK_Yuta", SkinRGB = { 255, 224, 195 }, AssetIds = { 106378471020160, 18760113524, 78784540962224, 17631537843 } },
-	{ Name = "Panda", UnitId = "JJK_Panda", SkinRGB = { 245, 245, 245 }, AssetIds = { 228513358042214 } },
-	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 140386239203240, 78784540962224 } },
-}
+local CHARACTER_CATALOG_DATA: { CatalogUnitPreset } = {}
 
 local DISABLED_HUMANOID_STATES: { Enum.HumanoidStateType } = {
 	Enum.HumanoidStateType.FallingDown,
@@ -628,6 +592,18 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Belt = Color3.fromRGB(214, 232, 255),
 		Hair = Color3.fromRGB(118, 196, 245),
 	}),
+	JJK_Miwa_Evo = makePalette({
+		Torso = Color3.fromRGB(26, 36, 62),
+		LowerTorso = Color3.fromRGB(22, 30, 52),
+		UpperArm = Color3.fromRGB(26, 36, 62),
+		LowerArm = Color3.fromRGB(26, 36, 62),
+		Leg = Color3.fromRGB(22, 30, 52),
+		LowerLeg = SKIN_ANIME,
+		Foot = Color3.fromRGB(42, 34, 30),
+		Collar = Color3.fromRGB(118, 212, 255),
+		Belt = Color3.fromRGB(235, 245, 255),
+		Hair = Color3.fromRGB(98, 186, 245),
+	}),
 	JJK_Panda = makePalette({
 		Skin = SKIN_PANDA,
 		Torso = SKIN_PANDA,
@@ -655,6 +631,18 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Belt = Color3.fromRGB(142, 92, 56),
 		Hair = Color3.fromRGB(168, 92, 62),
 	}),
+	JJK_Nobara_Evo = makePalette({
+		Torso = Color3.fromRGB(42, 32, 58),
+		LowerTorso = Color3.fromRGB(36, 28, 52),
+		UpperArm = Color3.fromRGB(42, 32, 58),
+		LowerArm = Color3.fromRGB(42, 32, 58),
+		Leg = Color3.fromRGB(36, 28, 52),
+		LowerLeg = Color3.fromRGB(28, 24, 38),
+		Foot = Color3.fromRGB(92, 56, 38),
+		Collar = Color3.fromRGB(255, 138, 186),
+		Belt = Color3.fromRGB(186, 102, 72),
+		Hair = Color3.fromRGB(186, 102, 72),
+	}),
 	JJK_Nanami = makePalette({
 		Skin = SKIN_WARM,
 		Torso = Color3.fromRGB(214, 192, 118),
@@ -668,6 +656,18 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Belt = Color3.fromRGB(68, 138, 212),
 		Hair = Color3.fromRGB(232, 206, 108),
 		HeightScale = 1.04,
+	}),
+	JJK_Inumaki = makePalette({
+		Torso = Color3.fromRGB(32, 38, 60),
+		LowerTorso = Color3.fromRGB(28, 32, 50),
+		UpperArm = Color3.fromRGB(32, 38, 60),
+		LowerArm = Color3.fromRGB(32, 38, 60),
+		Leg = Color3.fromRGB(28, 32, 50),
+		Foot = Color3.fromRGB(24, 26, 36),
+		Collar = Color3.fromRGB(228, 232, 245),
+		Wristband = Color3.fromRGB(168, 92, 235),
+		Belt = Color3.fromRGB(168, 92, 235),
+		Hair = Color3.fromRGB(228, 232, 245),
 	}),
 	JJK_Megumi = makePalette({
 		Torso = Color3.fromRGB(34, 40, 64),
@@ -716,6 +716,19 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Wristband = Color3.fromRGB(255, 86, 118),
 		Belt = Color3.fromRGB(255, 86, 118),
 		Hair = Color3.fromRGB(248, 148, 168),
+		HairNeon = true,
+	}),
+	JJK_Yuji_Evo2 = makePalette({
+		Torso = Color3.fromRGB(30, 22, 42),
+		LowerTorso = Color3.fromRGB(24, 18, 34),
+		UpperArm = Color3.fromRGB(30, 22, 42),
+		LowerArm = Color3.fromRGB(255, 58, 92),
+		Leg = Color3.fromRGB(24, 18, 34),
+		Foot = Color3.fromRGB(255, 224, 148),
+		Collar = Color3.fromRGB(255, 224, 148),
+		Wristband = Color3.fromRGB(255, 58, 92),
+		Belt = Color3.fromRGB(255, 224, 148),
+		Hair = Color3.fromRGB(255, 168, 188),
 		HairNeon = true,
 	}),
 	JJK_Yuta = makePalette({
@@ -768,6 +781,20 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Hair = Color3.fromRGB(245, 248, 255),
 		HairNeon = true,
 		HeightScale = 1.06,
+	}),
+	JJK_Gojo_Evo2 = makePalette({
+		Torso = Color3.fromRGB(32, 42, 72),
+		LowerTorso = Color3.fromRGB(24, 30, 52),
+		UpperArm = Color3.fromRGB(32, 42, 72),
+		LowerArm = Color3.fromRGB(32, 42, 72),
+		Leg = Color3.fromRGB(24, 30, 52),
+		Foot = Color3.fromRGB(18, 24, 42),
+		Collar = Color3.fromRGB(145, 224, 255),
+		Wristband = Color3.fromRGB(238, 168, 255),
+		Belt = Color3.fromRGB(145, 224, 255),
+		Hair = Color3.fromRGB(250, 252, 255),
+		HairNeon = true,
+		HeightScale = 1.08,
 	}),
 	JJK_Sukuna = makePalette({
 		Skin = SKIN_WARM,
@@ -917,8 +944,15 @@ local function fetchAssetTypeId(assetId: number): number?
 	return nil
 end
 
-local function fetchBundleAssetIds(bundleId: number): { number }?
-	local cached = bundleItemsCache[bundleId]
+type BundleDetailsResult = {
+	AssetIds: { number },
+	OutfitId: number?,
+}
+
+local bundleDetailsCache: { [number]: BundleDetailsResult } = {}
+
+local function fetchBundleDetails(bundleId: number): BundleDetailsResult?
+	local cached = bundleDetailsCache[bundleId]
 	if cached then
 		return cached
 	end
@@ -929,13 +963,19 @@ local function fetchBundleAssetIds(bundleId: number): { number }?
 		end)
 		if ok and type(details) == "table" and type(details.Items) == "table" then
 			local extracted: { number } = {}
+			local outfitId: number? = nil
 			for _, item in ipairs(details.Items) do
-				if type(item) == "table" and item.Type == "Asset" and type(item.Id) == "number" then
-					table.insert(extracted, item.Id)
+				if type(item) == "table" and type(item.Id) == "number" then
+					if item.Type == "Asset" then
+						table.insert(extracted, item.Id)
+					elseif item.Type == "UserOutfit" and not outfitId then
+						outfitId = item.Id
+					end
 				end
 			end
-			bundleItemsCache[bundleId] = extracted
-			return extracted
+			local res: BundleDetailsResult = { AssetIds = extracted, OutfitId = outfitId }
+			bundleDetailsCache[bundleId] = res
+			return res
 		end
 		if attempt < 2 then
 			task.wait(0.35)
@@ -950,99 +990,293 @@ type CatalogAssetSlot = {
 	AssetId: number,
 }
 
-local function hideDefaultFaceDecal(model: Model)
-	local head = model:FindFirstChild("Head")
-	if head then
-		local face = head:FindFirstChild("face")
-		if face and face:IsA("Decal") then
-			face.Transparency = 1
+local function tryLoadAssetContainer(assetId: number): Instance?
+	local ok, res = pcall(function()
+		return InsertService:LoadAsset(assetId)
+	end)
+	if ok and typeof(res) == "Instance" then
+		return res
+	end
+	return nil
+end
+
+local function resolveAccessoryFallbackLimb(model: Model, acc: Accessory): (BasePart?, Attachment?)
+	local aType = acc.AccessoryType
+	local targetLimbName: string
+	local preferredAttNames: { string }
+
+	if
+		aType == Enum.AccessoryType.Hair
+		or aType == Enum.AccessoryType.Hat
+		or aType == Enum.AccessoryType.Face
+		or aType == Enum.AccessoryType.Eyebrow
+		or aType == Enum.AccessoryType.Eyelash
+	then
+		targetLimbName = "Head"
+		preferredAttNames = if aType == Enum.AccessoryType.Face
+			then { "FaceFrontAttachment", "FaceCenterAttachment", "HatAttachment", "HairAttachment" }
+			elseif aType == Enum.AccessoryType.Hair then { "HairAttachment", "HatAttachment" }
+			else { "HatAttachment", "HairAttachment" }
+	elseif aType == Enum.AccessoryType.Waist then
+		targetLimbName = if model:FindFirstChild("LowerTorso") then "LowerTorso" else "Torso"
+		preferredAttNames = { "WaistCenterAttachment", "WaistBackAttachment", "WaistFrontAttachment" }
+	else
+		targetLimbName = if model:FindFirstChild("UpperTorso") then "UpperTorso" else "Torso"
+		preferredAttNames = { "BodyBackAttachment", "BodyFrontAttachment", "NeckAttachment", "LeftCollarAttachment" }
+	end
+
+	local limb = model:FindFirstChild(targetLimbName) or model:FindFirstChild("Head") or model.PrimaryPart
+	if not limb or not limb:IsA("BasePart") then
+		return nil, nil
+	end
+
+	for _, attName in ipairs(preferredAttNames) do
+		local att = limb:FindFirstChild(attName)
+		if att and att:IsA("Attachment") then
+			return limb, att
+		end
+	end
+	return limb, limb:FindFirstChildOfClass("Attachment")
+end
+
+local function weldAccessoryToCharacter(model: Model, acc: Accessory)
+	local handle = acc:FindFirstChild("Handle")
+	if not handle or not handle:IsA("BasePart") then
+		return
+	end
+
+	-- Layered clothing / 3D full-body suits skin via WrapLayer + WrapTarget on Humanoid;
+	-- snap Handle near UpperTorso (avoiding stray creator coordinates) and never force a rigid AccessoryWeld.
+	if acc:FindFirstChildWhichIsA("WrapLayer", true) ~= nil then
+		handle.Anchored = false
+		handle.CanCollide = false
+		handle.CanTouch = false
+		handle.CanQuery = false
+		handle.Massless = true
+		local torsoPart = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model.PrimaryPart
+		if torsoPart and torsoPart:IsA("BasePart") then
+			handle.CFrame = torsoPart.CFrame
+		end
+		return
+	end
+
+	-- Weld any secondary BaseParts inside multi-part UGC accessories cleanly to Handle
+	for _, desc in ipairs(acc:GetDescendants()) do
+		if desc:IsA("BasePart") and desc ~= handle then
+			desc.Anchored = false
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = true
+			local linked = false
+			for _, jc in ipairs(desc:GetChildren()) do
+				if (jc:IsA("Weld") or jc:IsA("WeldConstraint") or jc:IsA("Motor6D")) and (jc.Part0 == handle or jc.Part1 == handle) then
+					linked = true
+					break
+				end
+			end
+			if not linked then
+				local wc = Instance.new("WeldConstraint")
+				wc.Name = "SubPartWeld"
+				wc.Part0 = handle
+				wc.Part1 = desc
+				wc.Parent = handle
+			end
+		end
+	end
+
+	-- Check if Handle already has a valid weld attached to a limb inside model
+	for _, child in ipairs(handle:GetChildren()) do
+		if (child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint")) and child.Part0 and child.Part1 then
+			if child.Part1:IsDescendantOf(model) and not child.Part1:IsDescendantOf(acc) then
+				return
+			end
+			if child.Part0:IsDescendantOf(model) and not child.Part0:IsDescendantOf(acc) then
+				return
+			end
+		end
+	end
+
+	-- Search ALL Attachment descendants on Handle for an exact match on the character body
+	local matchedAccAtt: Attachment? = nil
+	local matchedPart: BasePart? = nil
+	local matchedTargetAtt: Attachment? = nil
+	for _, hDesc in ipairs(handle:GetDescendants()) do
+		if hDesc:IsA("Attachment") then
+			for _, mDesc in ipairs(model:GetDescendants()) do
+				if mDesc:IsA("Attachment") and mDesc.Name == hDesc.Name and not mDesc:IsDescendantOf(acc) then
+					local p = mDesc.Parent
+					if p and p:IsA("BasePart") then
+						matchedAccAtt = hDesc
+						matchedPart = p
+						matchedTargetAtt = mDesc
+						break
+					end
+				end
+			end
+			if matchedPart then
+				break
+			end
+		end
+	end
+
+	if not matchedPart then
+		matchedPart, matchedTargetAtt = resolveAccessoryFallbackLimb(model, acc)
+		matchedAccAtt = handle:FindFirstChildOfClass("Attachment")
+	end
+
+	if matchedPart then
+		if matchedTargetAtt and matchedAccAtt then
+			handle.CFrame = matchedPart.CFrame * matchedTargetAtt.CFrame * matchedAccAtt.CFrame:Inverse()
+			local w = Instance.new("Weld")
+			w.Name = "AccessoryWeld"
+			w.Part0 = handle
+			w.Part1 = matchedPart
+			w.C0 = matchedAccAtt.CFrame
+			w.C1 = matchedTargetAtt.CFrame
+			w.Parent = handle
+		elseif matchedTargetAtt then
+			handle.CFrame = matchedPart.CFrame * matchedTargetAtt.CFrame
+			local w = Instance.new("Weld")
+			w.Name = "AccessoryWeld"
+			w.Part0 = handle
+			w.Part1 = matchedPart
+			w.C1 = matchedTargetAtt.CFrame
+			w.Parent = handle
+		else
+			handle.CFrame = matchedPart.CFrame
+			local w = Instance.new("Weld")
+			w.Name = "AccessoryWeld"
+			w.Part0 = handle
+			w.Part1 = matchedPart
+			w.Parent = handle
 		end
 	end
 end
 
-local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { CatalogAssetSlot }, hideBaseFace: boolean?)
+local function attachLoadedItem(model: Model, humanoid: Humanoid, item: Instance)
+	if item:IsA("Accessory") then
+		local clonedAcc = item:Clone()
+		for _, desc in ipairs(clonedAcc:GetDescendants()) do
+			if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Sound") then
+				desc:Destroy()
+			elseif desc:IsA("BasePart") then
+				desc.Anchored = false
+				desc.CanCollide = false
+				desc.CanTouch = false
+				desc.CanQuery = false
+				desc.Massless = true
+			end
+		end
+		humanoid:AddAccessory(clonedAcc)
+		weldAccessoryToCharacter(model, clonedAcc)
+	elseif item:IsA("Shirt") then
+		local oldShirt = model:FindFirstChildOfClass("Shirt")
+		if oldShirt then
+			oldShirt:Destroy()
+		end
+		item:Clone().Parent = model
+	elseif item:IsA("Pants") then
+		local oldPants = model:FindFirstChildOfClass("Pants")
+		if oldPants then
+			oldPants:Destroy()
+		end
+		item:Clone().Parent = model
+	elseif item:IsA("ShirtGraphic") then
+		local oldGraphic = model:FindFirstChildOfClass("ShirtGraphic")
+		if oldGraphic then
+			oldGraphic:Destroy()
+		end
+		item:Clone().Parent = model
+	elseif item:IsA("Decal") then
+		local head = model:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			local face = head:FindFirstChild("face")
+			if face and face:IsA("Decal") then
+				face.Texture = item.Texture
+				face.Transparency = 0
+			else
+				local cloned = item:Clone()
+				cloned.Name = "face"
+				cloned.Parent = head
+			end
+		end
+	end
+end
+
+local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { CatalogAssetSlot })
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
 		return
 	end
 
 	for _, entry in ipairs(slotAssets) do
-		local assetId = entry.AssetId
-		local container: Instance? = nil
-		for attempt = 1, 3 do
-			local ok, res = pcall(function()
-				return InsertService:LoadAsset(assetId)
-			end)
-			if ok and typeof(res) == "Instance" then
-				container = res
-				break
-			end
-			if attempt < 3 then
-				task.wait(0.25 * attempt)
-			end
-		end
-
+		local container = tryLoadAssetContainer(entry.AssetId)
 		if container then
 			for _, item in ipairs(container:GetChildren()) do
-				if item:IsA("Accessory") then
-					local clonedAcc = item:Clone()
-					for _, desc in ipairs(clonedAcc:GetDescendants()) do
-						if desc:IsA("BasePart") then
-							desc.Anchored = false
-							desc.CanCollide = false
-							desc.CanTouch = false
-							desc.CanQuery = false
-							desc.Massless = true
-						end
-					end
-					humanoid:AddAccessory(clonedAcc)
-					if entry.Slot == "Face" or hideBaseFace == true then
-						hideDefaultFaceDecal(model)
-					end
-				elseif item:IsA("Shirt") then
-					local oldShirt = model:FindFirstChildOfClass("Shirt")
-					if oldShirt then
-						oldShirt:Destroy()
-					end
-					local cloned = item:Clone()
-					cloned.Parent = model
-				elseif item:IsA("Pants") then
-					local oldPants = model:FindFirstChildOfClass("Pants")
-					if oldPants then
-						oldPants:Destroy()
-					end
-					local cloned = item:Clone()
-					cloned.Parent = model
-				elseif item:IsA("ShirtGraphic") then
-					local oldGraphic = model:FindFirstChildOfClass("ShirtGraphic")
-					if oldGraphic then
-						oldGraphic:Destroy()
-					end
-					local cloned = item:Clone()
-					cloned.Parent = model
-				elseif item:IsA("Decal") then
-					local head = model:FindFirstChild("Head")
-					if head and head:IsA("BasePart") then
-						local face = head:FindFirstChild("face")
-						if face and face:IsA("Decal") then
-							face.Texture = item.Texture
-							face.Transparency = 0
-						else
-							local cloned = item:Clone()
-							cloned.Name = "face"
-							cloned.Parent = head
-						end
-					end
-				elseif item:IsA("Script") or item:IsA("LocalScript") or item:IsA("Sound") then
-					item:Destroy()
-				end
+				attachLoadedItem(model, humanoid, item)
 			end
 			container:Destroy()
+		else
+			-- Fallback when ID points to a Roblox Bundle instead of a single Asset
+			local bundleInfo = fetchBundleDetails(entry.AssetId)
+			if bundleInfo then
+				if bundleInfo.OutfitId then
+					local okOut, outDesc = pcall(function()
+						return Players:GetHumanoidDescriptionFromOutfitIdAsync(bundleInfo.OutfitId :: number)
+					end)
+					if okOut and outDesc then
+						local curDescOk, curDesc = pcall(function()
+							return humanoid:GetAppliedDescription()
+						end)
+						local applyTarget = if curDescOk and curDesc then curDesc else Instance.new("HumanoidDescription")
+						if outDesc.Head ~= 0 then applyTarget.Head = outDesc.Head end
+						if outDesc.Torso ~= 0 then applyTarget.Torso = outDesc.Torso end
+						if outDesc.LeftArm ~= 0 then applyTarget.LeftArm = outDesc.LeftArm end
+						if outDesc.RightArm ~= 0 then applyTarget.RightArm = outDesc.RightArm end
+						if outDesc.LeftLeg ~= 0 then applyTarget.LeftLeg = outDesc.LeftLeg end
+						if outDesc.RightLeg ~= 0 then applyTarget.RightLeg = outDesc.RightLeg end
+						local isFullBodyBundle = (outDesc.Torso ~= 0) or (outDesc.Shirt ~= 0) or (outDesc.Pants ~= 0)
+						if isFullBodyBundle then
+							applyTarget.HeadColor = outDesc.HeadColor
+							applyTarget.TorsoColor = outDesc.TorsoColor
+							applyTarget.LeftArmColor = outDesc.LeftArmColor
+							applyTarget.RightArmColor = outDesc.RightArmColor
+							applyTarget.LeftLegColor = outDesc.LeftLegColor
+							applyTarget.RightLegColor = outDesc.RightLegColor
+							if outDesc.Shirt ~= 0 then applyTarget.Shirt = outDesc.Shirt end
+							if outDesc.Pants ~= 0 then applyTarget.Pants = outDesc.Pants end
+							if outDesc.GraphicTShirt ~= 0 then applyTarget.GraphicTShirt = outDesc.GraphicTShirt end
+						end
+						local okBundleAcc, bundleAccs = pcall(function()
+							return outDesc:GetAccessories(true)
+						end)
+						if okBundleAcc and type(bundleAccs) == "table" and #bundleAccs > 0 then
+							pcall(function()
+								applyTarget:SetAccessories(bundleAccs, true)
+							end)
+						end
+						pcall(function()
+							humanoid:ApplyDescription(applyTarget)
+						end)
+						applyTarget:Destroy()
+						outDesc:Destroy()
+					end
+				else
+					for _, subAssetId in ipairs(bundleInfo.AssetIds) do
+						local subContainer = tryLoadAssetContainer(subAssetId)
+						if subContainer then
+							for _, item in ipairs(subContainer:GetChildren()) do
+								if item:IsA("Accessory") or item:IsA("Shirt") or item:IsA("Pants") or item:IsA("ShirtGraphic") or item:IsA("Decal") then
+									attachLoadedItem(model, humanoid, item)
+								end
+							end
+							subContainer:Destroy()
+						end
+					end
+				end
+			end
 		end
-	end
-
-	if hideBaseFace == true then
-		hideDefaultFaceDecal(model)
 	end
 end
 
@@ -1086,18 +1320,6 @@ local function buildDescriptionForCatalogPreset(
 	desc.RightLegColor = skinColor
 
 	local slotAssets: { CatalogAssetSlot } = {}
-	if preset.HairId then
-		table.insert(slotAssets, { Slot = "Hair", AssetId = preset.HairId })
-	end
-	if preset.FaceId then
-		table.insert(slotAssets, { Slot = "Face", AssetId = preset.FaceId })
-	end
-	if preset.ShirtId then
-		table.insert(slotAssets, { Slot = "Shirt", AssetId = preset.ShirtId })
-	end
-	if preset.PantsId then
-		table.insert(slotAssets, { Slot = "Pants", AssetId = preset.PantsId })
-	end
 	for _, assetId in ipairs(preset.AssetIds) do
 		table.insert(slotAssets, { Slot = "Accessory", AssetId = assetId })
 	end
@@ -1810,6 +2032,7 @@ local function buildProceduralR15Unit(unitDef: Types.UnitDefinition, targetFolde
 		attachEvolvedAuraAccent(model, unitDef)
 	end
 	configureR15Model(model, unitDef.Id, unitDef.Name, false)
+	model:SetAttribute("CatalogSignature", "")
 	model.Parent = targetFolder
 	return model
 end
@@ -1902,33 +2125,44 @@ local function resolveModelKey(preset: CatalogUnitPreset): string
 	return preset.Name
 end
 
-local function isPrebuiltDressedR15Model(inst: Instance?): boolean
+local function computeCatalogSignature(assetIds: { number }?): string
+	if not assetIds or #assetIds == 0 then
+		return ""
+	end
+	local copy: { number } = table.clone(assetIds)
+	table.sort(copy)
+	local parts: { string } = table.create(#copy)
+	for i, id in ipairs(copy) do
+		parts[i] = tostring(id)
+	end
+	return "v7:" .. table.concat(parts, ",")
+end
+
+local function isMatchingCatalogModel(inst: Instance?, expectedSig: string): boolean
 	if not inst or not inst:IsA("Model") then
 		return false
-	end
-	if inst:GetAttribute("IsArtistModel") == true then
-		return true
 	end
 	if inst:FindFirstChild("UpperTorso") == nil then
 		return false
 	end
-	return inst:FindFirstChildOfClass("Accessory") ~= nil
-		or inst:FindFirstChildOfClass("Shirt") ~= nil
-		or inst:FindFirstChildOfClass("Pants") ~= nil
+	return inst:GetAttribute("CatalogSignature") == expectedSig
 end
 
 local function buildCatalogPresetIntoFolder(
 	preset: CatalogUnitPreset,
 	targetFolder: Folder,
-	presetKeySet: { [string]: boolean }
+	presetKeySet: { [string]: boolean },
+	stagingFolder: Folder?,
+	stageSlot: number?
 ): (Model?, number)
 	local modelKey = resolveModelKey(preset)
 	local displayName = preset.Name
+	local expectedSig = computeCatalogSignature(preset.AssetIds)
 	local existing = targetFolder:FindFirstChild(modelKey)
 		or (if displayName ~= modelKey then targetFolder:FindFirstChild(displayName) else nil)
 	local baseModel: Model? = nil
 
-	if isPrebuiltDressedR15Model(existing) then
+	if isMatchingCatalogModel(existing, expectedSig) then
 		local existingModel = existing :: Model
 		configureR15Model(existingModel, modelKey, displayName, true)
 		baseModel = existingModel
@@ -1965,8 +2199,53 @@ local function buildCatalogPresetIntoFolder(
 			model = buildArticulatedR15Fallback(def, palette)
 		end
 
-		-- Bước B: Gắn 100% tóc, mặt, áo, quần, phụ kiện 3D và Layered Clothing qua InsertService
-		loadAndAttachAccessoriesAsync(model, slotAssets, preset.HideBaseFace)
+		-- Bước B: Đưa tạm vào Workspace staging tại CFrame.identity (tắt CanCollide)
+		-- để Roblox Engine skin WrapLayer / ApplyDescription (Panda) trực tiếp trước khi lưu vào ReplicatedStorage
+		if stagingFolder then
+			local stgRoot = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+			if stgRoot and stgRoot:IsA("BasePart") then
+				model.PrimaryPart = stgRoot
+				stgRoot.Anchored = true
+			end
+			for _, descPart in ipairs(model:GetDescendants()) do
+				if descPart:IsA("BasePart") then
+					descPart.CanCollide = false
+				end
+			end
+			model:PivotTo(CFrame.identity)
+			model.Parent = stagingFolder
+		end
+
+		loadAndAttachAccessoriesAsync(model, slotAssets)
+		if stagingFolder then
+			task.wait(0.15)
+			local stgRoot = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+			if stgRoot and stgRoot:IsA("BasePart") then
+				local drifted = false
+				for _, childPart in ipairs(model:GetChildren()) do
+					if childPart:IsA("BasePart") and (childPart.Position - stgRoot.Position).Magnitude > 10 then
+						drifted = true
+						break
+					end
+				end
+				if drifted then
+					local stgHum = model:FindFirstChildOfClass("Humanoid")
+					if stgHum then
+						pcall(function()
+							stgHum:BuildRigFromAttachments()
+						end)
+					end
+					task.wait(0.10)
+				end
+			end
+		end
+		model:PivotTo(CFrame.identity)
+
+		for _, child in ipairs(model:GetChildren()) do
+			if child:IsA("Accessory") then
+				weldAccessoryToCharacter(model, child)
+			end
+		end
 
 		local hasShirt = model:FindFirstChildOfClass("Shirt") ~= nil
 		local hasPants = model:FindFirstChildOfClass("Pants") ~= nil
@@ -1983,7 +2262,20 @@ local function buildCatalogPresetIntoFolder(
 		end
 
 		-- Bước C: Tối ưu vật lý & Lưu trữ theo đúng UnitId (modelKey)
+		if preset.HideHead then
+			model:SetAttribute("HideBaseHead", true)
+			local headPart = model:FindFirstChild("Head")
+			if headPart and headPart:IsA("BasePart") then
+				headPart.Transparency = 1
+				for _, hd in ipairs(headPart:GetDescendants()) do
+					if hd:IsA("Decal") or hd:IsA("Texture") then
+						hd.Transparency = 1
+					end
+				end
+			end
+		end
 		configureR15Model(model, modelKey, displayName, true)
+		model:SetAttribute("CatalogSignature", expectedSig)
 		local prevByKey = targetFolder:FindFirstChild(modelKey)
 		if prevByKey and prevByKey ~= model then
 			prevByKey:Destroy()
@@ -1997,18 +2289,20 @@ local function buildCatalogPresetIntoFolder(
 		end
 	end
 
-	-- Only synthesize _Evo clones if the evolved variant has no preset entry and no prebuilt model
+	-- Only synthesize _Evo clones if the evolved variant has no preset entry
 	local evoCount = 0
 	if baseModel then
 		for unitId, unitDef in pairs(GameConfig.Units) do
 			if
-				unitId ~= modelKey
+				unitId == unitDef.Id
+				and unitId ~= modelKey
 				and unitDef.CharacterKey == modelKey
 				and unitDef.IsEvolvedForm
 				and not presetKeySet[unitId]
-				and not isPrebuiltDressedR15Model(targetFolder:FindFirstChild(unitId))
+				and not isMatchingCatalogModel(targetFolder:FindFirstChild(unitId), expectedSig)
 			then
-				buildEvolvedCatalogClone(baseModel, unitDef, targetFolder)
+				local evoClone = buildEvolvedCatalogClone(baseModel, unitDef, targetFolder)
+				evoClone:SetAttribute("CatalogSignature", expectedSig)
 				evoCount += 1
 			end
 		end
@@ -2034,8 +2328,26 @@ function UnitModelFactory.BuildAll()
 	local unitsFolder = ensureUnitsAssetFolder()
 	local presets = UnitModelFactory.GetCatalogData()
 	local presetKeySet: { [string]: boolean } = {}
+	local expectedSigByUnitId: { [string]: string } = {}
 	for _, preset in ipairs(presets) do
-		presetKeySet[resolveModelKey(preset)] = true
+		local mKey = resolveModelKey(preset)
+		presetKeySet[mKey] = true
+		expectedSigByUnitId[mKey] = computeCatalogSignature(preset.AssetIds)
+	end
+
+	-- Purge any stale/old prebuilt models in Studio ReplicatedStorage.Assets.Units whose CatalogSignature doesn't match
+	local purgedCount = 0
+	for _, child in ipairs(unitsFolder:GetChildren()) do
+		if child:IsA("Model") then
+			local expectedSig = expectedSigByUnitId[child.Name] or ""
+			if child:GetAttribute("CatalogSignature") ~= expectedSig then
+				child:Destroy()
+				purgedCount += 1
+			end
+		end
+	end
+	if purgedCount > 0 then
+		print(string.format("[UnitModelFactory] Purged %d stale/old Catalog models from ReplicatedStorage.Assets.Units.", purgedCount))
 	end
 
 	-- Phase 1: Build sculpted, articulated R15 models immediately for any unit without an existing model
@@ -2061,8 +2373,10 @@ function UnitModelFactory.BuildAll()
 				procNextIndex += 1
 
 				local unitDef = allUnitDefs[idx]
-				local built = buildProceduralR15Unit(unitDef, unitsFolder)
-				if built then
+				local okProc, built = pcall(buildProceduralR15Unit, unitDef, unitsFolder)
+				if not okProc then
+					warn(string.format("[UnitModelFactory] Procedural build failed for %s: %s", unitDef.Id, tostring(built)))
+				elseif built then
 					procBuiltCount += 1
 				end
 			end
@@ -2073,7 +2387,15 @@ function UnitModelFactory.BuildAll()
 		end)
 	end
 
-	-- Phase 2: Stream/upgrade Catalog R15 models without overwriting prebuilt dressed Studio models
+	-- Phase 2: Stream/upgrade Catalog R15 models for presets that have non-empty AssetIds
+	local existingStaging = Workspace:FindFirstChild("_UnitRigStaging")
+	if existingStaging then
+		existingStaging:Destroy()
+	end
+	local stagingFolder = Instance.new("Folder")
+	stagingFolder.Name = "_UnitRigStaging"
+	stagingFolder.Parent = Workspace
+
 	local nextIndex = 1
 	local builtCount = 0
 	local evoBuiltCount = 0
@@ -2089,14 +2411,21 @@ function UnitModelFactory.BuildAll()
 				nextIndex += 1
 
 				local preset = presets[idx]
-				local built, evoAdded = buildCatalogPresetIntoFolder(preset, unitsFolder, presetKeySet)
-				if built then
-					builtCount += 1
-					evoBuiltCount += evoAdded
+				if preset.AssetIds and #preset.AssetIds > 0 then
+					local okCat, built, evoAdded = pcall(buildCatalogPresetIntoFolder, preset, unitsFolder, presetKeySet, stagingFolder, idx)
+					if not okCat then
+						warn(string.format("[UnitModelFactory] Catalog build failed for %s: %s", tostring(preset.UnitId or preset.Name), tostring(built)))
+					elseif built then
+						builtCount += 1
+						evoBuiltCount += evoAdded
+					end
 				end
 			end
 			finishedWorkers += 1
 			if finishedWorkers == MAX_BUILD_WORKERS then
+				if stagingFolder and stagingFolder.Parent then
+					stagingFolder:Destroy()
+				end
 				print(string.format("[UnitModelFactory] Built %d/%d Catalog R15 + %d Evolved Catalog clones into ReplicatedStorage.Assets.Units.", builtCount, #presets, evoBuiltCount))
 			end
 		end)

@@ -8,6 +8,8 @@ export type ArtEntry = {
 	FileName: string,
 	SliceCenter: Rect?,
 	SliceScale: number?,
+	ImageRectOffset: Vector2?,
+	ImageRectSize: Vector2?,
 }
 
 -- Khai bao du 48 key tuong ung 48 file trong assets/ui_art/processed/
@@ -22,10 +24,14 @@ AnimeArtManifest.Assets = {
 	Coin                 = { Id = "rbxassetid://84700202310106",  FileName = "hud_coin.png" },
 	Skill                = { Id = "rbxassetid://124957823477499", FileName = "hud_skill.png" },
 	Sprint               = { Id = "rbxassetid://127736263346650", FileName = "hud_sprint.png" },
+	Teleport             = { Id = "rbxassetid://115230452736036", FileName = "hud_teleport.png" },
+	AutoClick            = { Id = "rbxassetid://84139006062640",  FileName = "hud_autoclick.png" },
+	Nav_Inventory        = { Id = "rbxassetid://94864459149497",  FileName = "nav_inventory.png" },
+	Nav_Profile          = { Id = "rbxassetid://112041351136205", FileName = "nav_profile.png" },
 
 	-- Nhom B: 7 HUD Frames & Controls (9-Slice Ready)
 	Frame_HudStoreBanner = { Id = "rbxassetid://138915852407206", FileName = "frame_hud_store_banner.png", SliceCenter = Rect.new(48, 36, 464, 124), SliceScale = 0.5 },
-	Frame_HudSquareBtn   = { Id = "rbxassetid://103989327571558", FileName = "frame_hud_square_btn.png",   SliceCenter = Rect.new(44, 44, 212, 212), SliceScale = 0.45 },
+	Frame_HudSquareBtn   = { Id = "rbxassetid://103989327571558", FileName = "frame_hud_square_btn.png",   SliceCenter = Rect.new(42, 42, 204, 204), SliceScale = 0.22, ImageRectOffset = Vector2.new(5, 5), ImageRectSize = Vector2.new(246, 246) },
 	Frame_CollapseBtn    = { Id = "rbxassetid://136684844760281", FileName = "frame_collapse_btn.png",     SliceCenter = Rect.new(28, 28, 100, 100), SliceScale = 0.5 },
 	Frame_CoinPill       = { Id = "rbxassetid://107509279231419", FileName = "frame_coin_pill.png",        SliceCenter = Rect.new(64, 32, 448, 96),  SliceScale = 0.45 },
 	Icon_ArrowLeft       = { Id = "rbxassetid://108680380255494", FileName = "icon_arrow_left.png" },
@@ -39,7 +45,7 @@ AnimeArtManifest.Assets = {
 	Chrome_FlameClose    = { Id = "rbxassetid://130053425338766", FileName = "chrome_flame_close.png" },
 	Chrome_HudPattern    = { Id = "rbxassetid://76905499602696",  FileName = "chrome_hud_pattern.png" },
 	Chrome_UnitPedestal  = { Id = "rbxassetid://135036263366729", FileName = "chrome_unit_pedestal.png" },
-	Chrome_BtnJuicy      = { Id = "rbxassetid://113559925765691", FileName = "chrome_btn_juicy.png",       SliceCenter = Rect.new(48, 36, 464, 124), SliceScale = 0.45 },
+	Chrome_BtnJuicy      = { Id = "rbxassetid://113559925765691", FileName = "chrome_btn_juicy.png",       SliceCenter = Rect.new(48, 32, 464, 106), SliceScale = 0.36, ImageRectOffset = Vector2.new(0, 0), ImageRectSize = Vector2.new(512, 138) },
 	Chrome_TabPill       = { Id = "rbxassetid://123535752957396", FileName = "chrome_tab_pill.png",        SliceCenter = Rect.new(40, 24, 216, 72),  SliceScale = 0.45 },
 	Chrome_SlotFrame     = { Id = "rbxassetid://88465868644977",  FileName = "chrome_slot_frame.png",      SliceCenter = Rect.new(40, 40, 216, 216), SliceScale = 0.4 },
 	Chrome_ToggleTrack   = { Id = "rbxassetid://107576176291385", FileName = "chrome_toggle_track.png",    SliceCenter = Rect.new(48, 28, 208, 100), SliceScale = 0.45 },
@@ -52,6 +58,7 @@ AnimeArtManifest.Assets = {
 	Store_RemoteSummon   = { Id = "rbxassetid://100661535433557", FileName = "store_remote_summon.png" },
 	Store_Teleport       = { Id = "rbxassetid://115230452736036", FileName = "store_teleport.png" },
 	Store_MineOre        = { Id = "rbxassetid://123580800378107", FileName = "store_mine_ore.png" },
+	Store_AutoClick      = { Id = "rbxassetid://84139006062640",  FileName = "hud_autoclick.png" },
 	Store_PotentialReset = { Id = "rbxassetid://72054055944488",  FileName = "store_potential_reset.png" },
 	Store_RobuxIcon      = { Id = "rbxassetid://139506982595499", FileName = "store_robux_icon.png" },
 
@@ -78,26 +85,40 @@ function AnimeArtManifest.GetEntry(key: string): ArtEntry?
 	return AnimeArtManifest.Assets[key]
 end
 
+local function extractOverrideAssetId(item: Instance?): string?
+	if not item then
+		return nil
+	end
+	if item:IsA("Decal") or item:IsA("Texture") then
+		return if item.Texture ~= "" then item.Texture else nil
+	elseif item:IsA("ImageLabel") or item:IsA("ImageButton") then
+		return if item.Image ~= "" then item.Image else nil
+	elseif item:IsA("StringValue") then
+		return if item.Value ~= "" then item.Value else nil
+	end
+	return nil
+end
+
 function AnimeArtManifest.GetImageId(key: string): string?
 	local entry = AnimeArtManifest.Assets[key]
-	if entry and entry.Id ~= "" then
-		return entry.Id
-	end
 
-	-- Tu dong doc tu ReplicatedStorage.UIArt (khop theo Key hoac ten file khong duoi .png)
+	-- Uu tien override tu ReplicatedStorage.UIArt truoc (khop theo Key hoac ten file khong duoi .png).
+	-- Cho phep nguoi clone tu GitHub tu import anh PNG trong assets/ui_art/processed/ de tranh loi Roblox Private Asset Permission.
 	local folder = ReplicatedStorage:FindFirstChild("UIArt")
 	if folder then
 		local baseName = if entry then string.gsub(entry.FileName, "%.png$", "") else key
-		local item = folder:FindFirstChild(key) or folder:FindFirstChild(baseName)
-		if item then
-			if item:IsA("Decal") or item:IsA("Texture") then
-				return if item.Texture ~= "" then item.Texture else nil
-			elseif item:IsA("ImageLabel") or item:IsA("ImageButton") then
-				return if item.Image ~= "" then item.Image else nil
-			elseif item:IsA("StringValue") then
-				return if item.Value ~= "" then item.Value else nil
-			end
+		local item = folder:FindFirstChild(key)
+			or folder:FindFirstChild(baseName)
+			or folder:FindFirstChild(key, true)
+			or folder:FindFirstChild(baseName, true)
+		local overrideId = extractOverrideAssetId(item)
+		if overrideId then
+			return overrideId
 		end
+	end
+
+	if entry and entry.Id ~= "" then
+		return entry.Id
 	end
 
 	return nil

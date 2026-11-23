@@ -363,19 +363,22 @@ function CombatService.GetSquadRuntimeStates(player: Player): { [string]: Types.
 	return session.SquadStates
 end
 
-function CombatService.GetActiveBuffMultipliers(player: Player): { [string]: number }
+function CombatService.GetActiveBuffSnapshot(player: Player): ({ [string]: number }, { [string]: number })
 	local session = sessions[player]
 	if not session then
-		return {}
+		return {}, {}
 	end
 
 	local now = os.clock()
 	local result: { [string]: number } = {}
+	local durations: { [string]: number } = {}
 	local expiredKeys: { string }? = nil
 
 	for key, entry in pairs(session.Buffs) do
-		if entry.ExpiresAt > now then
+		local rem = entry.ExpiresAt - now
+		if rem > 0 then
 			result[key] = entry.BonusValue
+			durations[key] = rem
 		else
 			if not expiredKeys then
 				expiredKeys = {}
@@ -390,7 +393,12 @@ function CombatService.GetActiveBuffMultipliers(player: Player): { [string]: num
 		end
 	end
 
-	return result
+	return result, durations
+end
+
+function CombatService.GetActiveBuffMultipliers(player: Player): { [string]: number }
+	local mults = CombatService.GetActiveBuffSnapshot(player)
+	return mults
 end
 
 function CombatService.ApplySquadBuff(player: Player, buffKey: string, bonusValue: number, durationSec: number)
@@ -790,7 +798,7 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 				cooldownRemaining = cooldownEnd - now
 			end
 
-			local activeBuffs = cachedActiveBuffs or CombatService.GetActiveBuffMultipliers(player)
+			local activeBuffs, activeBuffDurations = CombatService.GetActiveBuffSnapshot(player)
 			local playerSquadsMap: { [string]: { [string]: Types.UnitCombatRuntimeState } } = {}
 			for otherPlayer, otherSession in pairs(sessions) do
 				if otherPlayer ~= player and otherPlayer.Parent == Players and otherSession.CurrentWorldOrArenaId == worldOrArenaId then
@@ -805,6 +813,7 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 				Units = session.SquadStates,
 				PlayerSquads = playerSquadsMap,
 				ActiveBuffs = activeBuffs,
+				ActiveBuffDurations = activeBuffDurations,
 				Enemies = enemies,
 				DamageNumbers = damageNumbers,
 				DamageEvents = damageNumbers,

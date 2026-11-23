@@ -13,6 +13,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local ClientRoot = script.Parent.Parent
+local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
 local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
@@ -44,8 +45,8 @@ type R15JointMap = {
 	RightAnkle: R15JointHandle?,
 }
 
-local UNIT_WORLD_SCALE = 0.20
-local UNIT_SECRET_WORLD_SCALE = 0.22
+local UNIT_WORLD_SCALE = 0.36
+local UNIT_SECRET_WORLD_SCALE = 0.40
 local ENEMY_WORLD_SCALE = 0.20
 local BOSS_WORLD_SCALE = 0.35
 
@@ -56,6 +57,27 @@ type UnitAnimTracks = {
 	Run: AnimationTrack?,
 	Attack: AnimationTrack?,
 	CurrentLocomotion: "None" | "Idle" | "Run",
+}
+
+type CloudPuffAnimRef = {
+	Weld: Weld,
+	BaseOffset: Vector3,
+	Index: number,
+}
+
+type SRankAuraAnimHandle = {
+	Scale: number,
+	Puffs: { CloudPuffAnimRef },
+	OuterBeam: Beam,
+	InnerBeam: Beam,
+	OuterBaseW0: number,
+	OuterBaseW1: number,
+	InnerBaseW0: number,
+	InnerBaseW1: number,
+	GroundHaloWeld: Weld,
+	GroundHaloOffsetY: number,
+	RingBeams: { Beam },
+	BaseRingWidth: number,
 }
 
 type UnitVisualEntry = {
@@ -92,6 +114,7 @@ type UnitVisualEntry = {
 	ShieldFill: Frame,
 	StatusLabel: TextLabel,
 	AuraFolder: Folder?,
+	AuraAnim: SRankAuraAnimHandle?,
 }
 
 type EnemyVisualEntry = {
@@ -277,6 +300,60 @@ local function measureRigVerticalOffsets(model: Model, targetScale: number): (nu
 		return fallback, fallback * 0.9
 	end
 
+	-- Model:ScaleTo scales Part.Size and Motor6D.C0/C1 immediately, while desc.CFrame updates asynchronously.
+	-- Traverse joints synchronously from root so sole/head offsets match the scaled rig on frame 0.
+	type JointEdge = { Target: BasePart, RelOffset: CFrame }
+	local adj: { [BasePart]: { JointEdge } } = {}
+	local function addJointEdge(p0: BasePart, p1: BasePart, p0ToP1: CFrame)
+		local edges0 = adj[p0]
+		if not edges0 then
+			edges0 = {}
+			adj[p0] = edges0
+		end
+		table.insert(edges0, { Target = p1, RelOffset = p0ToP1 })
+		local edges1 = adj[p1]
+		if not edges1 then
+			edges1 = {}
+			adj[p1] = edges1
+		end
+		table.insert(edges1, { Target = p0, RelOffset = p0ToP1:Inverse() })
+	end
+
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("JointInstance") and desc.Part0 and desc.Part1 and desc.Part0:IsDescendantOf(model) and desc.Part1:IsDescendantOf(model) then
+			local p0 = desc.Part0 :: BasePart
+			local p1 = desc.Part1 :: BasePart
+			local tf = if desc:IsA("Motor6D") then desc.Transform else CFrame.identity
+			addJointEdge(p0, p1, desc.C0 * tf * desc.C1:Inverse())
+		elseif desc:IsA("AnimationConstraint") and desc.Attachment0 and desc.Attachment1 then
+			local a0 = desc.Attachment0
+			local a1 = desc.Attachment1
+			local a0p = a0.Parent
+			local a1p = a1.Parent
+			if a0p and a0p:IsA("BasePart") and a1p and a1p:IsA("BasePart") and a0p:IsDescendantOf(model) and a1p:IsDescendantOf(model) then
+				addJointEdge(a0p, a1p, a0.CFrame * desc.Transform * a1.CFrame:Inverse())
+			end
+		end
+	end
+
+	local relCFByPart: { [BasePart]: CFrame } = { [root] = CFrame.identity }
+	local queue: { BasePart } = { root }
+	local qHead = 1
+	while qHead <= #queue do
+		local cur = queue[qHead]
+		qHead += 1
+		local curCF = relCFByPart[cur]
+		local edges = adj[cur]
+		if edges then
+			for _, edge in ipairs(edges) do
+				if not relCFByPart[edge.Target] then
+					relCFByPart[edge.Target] = curCF * edge.RelOffset
+					table.insert(queue, edge.Target)
+				end
+			end
+		end
+	end
+
 	local auraFolder = model:FindFirstChild("ThienMenhChiTuAura")
 	local minRelY = math.huge
 	local maxRelY = -math.huge
@@ -284,12 +361,16 @@ local function measureRigVerticalOffsets(model: Model, targetScale: number): (nu
 
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
+			local accAncestor = desc:FindFirstAncestorOfClass("Accessory")
+			local isWrapPart = desc:FindFirstChildOfClass("WrapLayer") ~= nil
+				or (accAncestor ~= nil and accAncestor:FindFirstChildWhichIsA("WrapLayer", true) ~= nil)
 			local skip = (desc == root)
 				or desc.Name == "HumanoidRootPart"
 				or desc.Name == "ClickHitbox"
+				or isWrapPart
 				or (auraFolder ~= nil and desc:IsDescendantOf(auraFolder))
 			if not skip then
-				local relCF = root.CFrame:ToObjectSpace(desc.CFrame)
+				local relCF = relCFByPart[desc] or root.CFrame:ToObjectSpace(desc.CFrame)
 				local halfSize = desc.Size * 0.5
 				local extY = math.abs(relCF.XVector.Y) * halfSize.X
 					+ math.abs(relCF.YVector.Y) * halfSize.Y
@@ -312,9 +393,10 @@ local function measureRigVerticalOffsets(model: Model, targetScale: number): (nu
 end
 
 local function setModelVisibility(model: Model, visible: boolean)
+	local hideBaseHead = model:GetAttribute("HideBaseHead") == true
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if desc.Name == "HumanoidRootPart" or desc.Name == "ClickHitbox" then
+			if desc.Name == "HumanoidRootPart" or desc.Name == "ClickHitbox" or (hideBaseHead and desc.Name == "Head") then
 				desc.LocalTransparencyModifier = 1
 			else
 				desc.LocalTransparencyModifier = if visible then 0 else 1
@@ -340,27 +422,36 @@ local function setAuraVisibility(auraFolder: Folder?, visible: boolean)
 	end
 end
 
-local function createThienMenhChiTuAura(model: Model, headTopOffsetY: number?): Folder
+local function createThienMenhChiTuAura(
+	model: Model,
+	headTopOffsetY: number?,
+	soleOffsetY: number?,
+	unitScale: number?
+): (Folder, SRankAuraAnimHandle?)
 	local root = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
 	local auraFolder = Instance.new("Folder")
 	auraFolder.Name = "ThienMenhChiTuAura"
 	auraFolder.Parent = model
 
 	if not root then
-		return auraFolder
+		return auraFolder, nil
 	end
 
-	local s = UNIT_WORLD_SCALE
-	local mainCloudY = if headTopOffsetY then (headTopOffsetY + 0.16) else (4.9 * s * 0.72)
-	local sideCloudY = mainCloudY - 0.2 * s
+	local s = unitScale or UNIT_WORLD_SCALE
+	local headTop = headTopOffsetY or (2.2 * s)
+	local soleOff = soleOffsetY or (3.0 * s)
+	-- Keep the sculpted golden cloud cleanly above the tallest crown/hair/horns (0.90 studs clear)
+	local cloudBaseY = headTop + 0.90
+	local sideCloudY = cloudBaseY - 0.16 * s
 
 	local cloudOffsets = {
-		{ Offset = Vector3.new(0, mainCloudY, 0), Size = Vector3.new(2.6, 1.0, 2.2) * s, Color = Color3.fromRGB(255, 250, 224) },
-		{ Offset = Vector3.new(-1.1 * s, sideCloudY, 0.2 * s), Size = Vector3.new(1.8, 0.85, 1.7) * s, Color = Color3.fromRGB(255, 232, 145) },
-		{ Offset = Vector3.new(1.1 * s, sideCloudY, -0.2 * s), Size = Vector3.new(1.8, 0.85, 1.7) * s, Color = Color3.fromRGB(255, 232, 145) },
+		{ Offset = Vector3.new(0, cloudBaseY, 0), Size = Vector3.new(2.5, 0.95, 2.1) * s, Color = Color3.fromRGB(255, 250, 224) },
+		{ Offset = Vector3.new(-1.05 * s, sideCloudY, 0.18 * s), Size = Vector3.new(1.75, 0.80, 1.65) * s, Color = Color3.fromRGB(255, 232, 145) },
+		{ Offset = Vector3.new(1.05 * s, sideCloudY, -0.18 * s), Size = Vector3.new(1.75, 0.80, 1.65) * s, Color = Color3.fromRGB(255, 232, 145) },
 	}
 
 	local mainCloud: Part? = nil
+	local puffAnimRefs: { CloudPuffAnimRef } = {}
 	for i, cfg in ipairs(cloudOffsets) do
 		local puff = Instance.new("Part")
 		puff.Name = "CloudPuff_" .. tostring(i)
@@ -377,10 +468,18 @@ local function createThienMenhChiTuAura(model: Model, headTopOffsetY: number?): 
 		puff.CFrame = root.CFrame * CFrame.new(cfg.Offset)
 		puff.Parent = auraFolder
 
-		local weld = Instance.new("WeldConstraint")
+		local weld = Instance.new("Weld")
+		weld.Name = "CloudWeld_" .. tostring(i)
 		weld.Part0 = root
 		weld.Part1 = puff
+		weld.C0 = CFrame.new(cfg.Offset)
 		weld.Parent = puff
+
+		table.insert(puffAnimRefs, {
+			Weld = weld,
+			BaseOffset = cfg.Offset,
+			Index = i,
+		})
 
 		if i == 1 then
 			mainCloud = puff
@@ -390,46 +489,199 @@ local function createThienMenhChiTuAura(model: Model, headTopOffsetY: number?): 
 	local cloudPart = mainCloud :: Part
 	local topAttach = Instance.new("Attachment")
 	topAttach.Name = "SunbeamTop"
-	topAttach.Position = Vector3.new(0, -0.2 * s, 0)
+	topAttach.Position = Vector3.new(0, -0.15 * s, 0)
 	topAttach.Parent = cloudPart
 
+	-- Reach all the way down to the unit's feet / floor level
+	local groundLocalY = -soleOff + 0.04
 	local bottomAttach = Instance.new("Attachment")
 	bottomAttach.Name = "SunbeamBottom"
-	bottomAttach.Position = Vector3.new(0, -1.0 * s, 0)
+	bottomAttach.Position = Vector3.new(0, groundLocalY, 0)
 	bottomAttach.Parent = root
 
-	local sunBeam = Instance.new("Beam")
-	sunBeam.Name = "GoldenSunbeam"
-	sunBeam.Attachment0 = topAttach
-	sunBeam.Attachment1 = bottomAttach
-	sunBeam.Width0 = 2.4 * s
-	sunBeam.Width1 = 3.4 * s
-	sunBeam.FaceCamera = true
-	sunBeam.LightEmission = 1
-	sunBeam.Color = ColorSequence.new(Color3.fromRGB(255, 238, 130), Color3.fromRGB(255, 195, 55))
-	sunBeam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25),
-		NumberSequenceKeypoint.new(0.6, 0.45),
-		NumberSequenceKeypoint.new(1, 0.9),
+	local outerW0 = 2.6 * s
+	local outerW1 = 4.5 * s
+	local outerBeam = Instance.new("Beam")
+	outerBeam.Name = "OuterGoldenShaft"
+	outerBeam.Attachment0 = topAttach
+	outerBeam.Attachment1 = bottomAttach
+	outerBeam.Width0 = outerW0
+	outerBeam.Width1 = outerW1
+	outerBeam.FaceCamera = true
+	outerBeam.LightEmission = 1
+	outerBeam.Color = ColorSequence.new(Color3.fromRGB(255, 232, 125), Color3.fromRGB(255, 178, 45))
+	outerBeam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0.55, 0.62),
+		NumberSequenceKeypoint.new(1, 0.92),
 	})
-	sunBeam.Parent = auraFolder
+	outerBeam.Parent = auraFolder
+
+	local innerW0 = 1.15 * s
+	local innerW1 = 2.0 * s
+	local innerBeam = Instance.new("Beam")
+	innerBeam.Name = "InnerDivineRay"
+	innerBeam.Attachment0 = topAttach
+	innerBeam.Attachment1 = bottomAttach
+	innerBeam.Width0 = innerW0
+	innerBeam.Width1 = innerW1
+	innerBeam.FaceCamera = true
+	innerBeam.LightEmission = 1
+	innerBeam.Color = ColorSequence.new(Color3.fromRGB(255, 252, 205), Color3.fromRGB(255, 222, 85))
+	innerBeam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.20),
+		NumberSequenceKeypoint.new(0.6, 0.40),
+		NumberSequenceKeypoint.new(1, 0.85),
+	})
+	innerBeam.Parent = auraFolder
+
+	-- Rotating golden ground halo ring + subtle floor disc at feet
+	local haloOffsetY = -soleOff + 0.03
+	local haloHub = Instance.new("Part")
+	haloHub.Name = "GroundHaloHub"
+	haloHub.Size = Vector3.new(0.1, 0.04, 0.1)
+	haloHub.Transparency = 1
+	haloHub.Anchored = false
+	haloHub.CanCollide = false
+	haloHub.CanTouch = false
+	haloHub.CanQuery = false
+	haloHub.Massless = true
+	haloHub.CFrame = root.CFrame * CFrame.new(0, haloOffsetY, 0)
+	haloHub.Parent = auraFolder
+
+	local haloWeld = Instance.new("Weld")
+	haloWeld.Name = "GroundHaloWeld"
+	haloWeld.Part0 = root
+	haloWeld.Part1 = haloHub
+	haloWeld.C0 = CFrame.new(0, haloOffsetY, 0)
+	haloWeld.Parent = haloHub
+
+	local floorDisc = Instance.new("Part")
+	floorDisc.Name = "GroundHaloDisc"
+	floorDisc.Shape = Enum.PartType.Cylinder
+	floorDisc.Size = Vector3.new(0.02, 4.1 * s, 4.1 * s)
+	floorDisc.Color = Color3.fromRGB(255, 212, 72)
+	floorDisc.Material = Enum.Material.Neon
+	floorDisc.Transparency = 0.70
+	floorDisc.Anchored = false
+	floorDisc.CanCollide = false
+	floorDisc.CanTouch = false
+	floorDisc.CanQuery = false
+	floorDisc.Massless = true
+	floorDisc.CFrame = haloHub.CFrame * CFrame.Angles(0, 0, math.rad(90))
+	floorDisc.Parent = auraFolder
+
+	local discWeld = Instance.new("Weld")
+	discWeld.Part0 = haloHub
+	discWeld.Part1 = floorDisc
+	discWeld.C0 = CFrame.Angles(0, 0, math.rad(90))
+	discWeld.Parent = floorDisc
+
+	local ringRadius = 2.35 * s
+	local ringCurve = ringRadius * 1.333
+	local ringAttFront = Instance.new("Attachment")
+	ringAttFront.Name = "RingFront"
+	ringAttFront.CFrame = CFrame.new(0, 0, -ringRadius) * CFrame.Angles(math.rad(90), 0, 0)
+	ringAttFront.Parent = haloHub
+
+	local ringAttBack = Instance.new("Attachment")
+	ringAttBack.Name = "RingBack"
+	ringAttBack.CFrame = CFrame.new(0, 0, ringRadius) * CFrame.Angles(math.rad(90), 0, 0)
+	ringAttBack.Parent = haloHub
+
+	local ringWidth = 0.34 * s
+	local ringBeams: { Beam } = {}
+	for _, curveSign in ipairs({ 1, -1 }) do
+		local rb = Instance.new("Beam")
+		rb.Name = if curveSign > 0 then "GroundRingArcA" else "GroundRingArcB"
+		rb.Attachment0 = ringAttFront
+		rb.Attachment1 = ringAttBack
+		rb.CurveSize0 = ringCurve * curveSign
+		-- Opposite CurveSize1 sign keeps both cubic Bezier tangents on the same semicircle side
+		rb.CurveSize1 = -ringCurve * curveSign
+		rb.Segments = 16
+		rb.FaceCamera = false
+		rb.Width0 = ringWidth
+		rb.Width1 = ringWidth
+		rb.LightEmission = 1
+		rb.Color = ColorSequence.new(Color3.fromRGB(255, 240, 140), Color3.fromRGB(255, 190, 45))
+		rb.Transparency = NumberSequence.new(0.08)
+		rb.Parent = auraFolder
+		table.insert(ringBeams, rb)
+	end
+
+	-- 4 small orbiting golden motes at the halo ring cardinal points
+	for k = 0, 3 do
+		local ang = k * (math.pi * 0.5)
+		local orbPos = Vector3.new(math.cos(ang) * ringRadius, 0.04 * s, math.sin(ang) * ringRadius)
+		local orb = Instance.new("Part")
+		orb.Name = "HaloOrb_" .. tostring(k + 1)
+		orb.Shape = Enum.PartType.Ball
+		orb.Size = Vector3.new(0.26, 0.26, 0.26) * s
+		orb.Color = Color3.fromRGB(255, 245, 175)
+		orb.Material = Enum.Material.Neon
+		orb.Transparency = 0.1
+		orb.Anchored = false
+		orb.CanCollide = false
+		orb.CanTouch = false
+		orb.CanQuery = false
+		orb.Massless = true
+		orb.CFrame = haloHub.CFrame * CFrame.new(orbPos)
+		orb.Parent = auraFolder
+
+		local orbWeld = Instance.new("Weld")
+		orbWeld.Part0 = haloHub
+		orbWeld.Part1 = orb
+		orbWeld.C0 = CFrame.new(orbPos)
+		orbWeld.Parent = orb
+	end
 
 	local sparkles = Instance.new("ParticleEmitter")
 	sparkles.Name = "S_RankSparkles"
 	sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 240, 140), Color3.fromRGB(255, 190, 40))
 	sparkles.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25 * s),
+		NumberSequenceKeypoint.new(0, 0.22 * s),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	sparkles.Lifetime = NumberRange.new(0.8, 1.4)
-	sparkles.Rate = 14
+	sparkles.Rate = 10
 	sparkles.Speed = NumberRange.new(1.5 * s, 3.0 * s)
 	sparkles.EmissionDirection = Enum.NormalId.Bottom
 	sparkles.LightEmission = 1
 	sparkles.Parent = cloudPart
 
+	local risingSparks = Instance.new("ParticleEmitter")
+	risingSparks.Name = "GroundRisingSparks"
+	risingSparks.Color = ColorSequence.new(Color3.fromRGB(255, 244, 155), Color3.fromRGB(255, 195, 50))
+	risingSparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.20 * s),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	risingSparks.Lifetime = NumberRange.new(0.75, 1.35)
+	risingSparks.Rate = 12
+	risingSparks.Speed = NumberRange.new(1.8 * s, 3.4 * s)
+	risingSparks.SpreadAngle = Vector2.new(18, 18)
+	risingSparks.EmissionDirection = Enum.NormalId.Top
+	risingSparks.LightEmission = 1
+	risingSparks.Parent = floorDisc
+
+	local animHandle: SRankAuraAnimHandle = {
+		Scale = s,
+		Puffs = puffAnimRefs,
+		OuterBeam = outerBeam,
+		InnerBeam = innerBeam,
+		OuterBaseW0 = outerW0,
+		OuterBaseW1 = outerW1,
+		InnerBaseW0 = innerW0,
+		InnerBaseW1 = innerW1,
+		GroundHaloWeld = haloWeld,
+		GroundHaloOffsetY = haloOffsetY,
+		RingBeams = ringBeams,
+		BaseRingWidth = ringWidth,
+	}
+
 	setAuraVisibility(auraFolder, not currentSettings.HideAuras)
-	return auraFolder
+	return auraFolder, animHandle
 end
 
 local DISABLED_RIG_HUMANOID_STATES: { Enum.HumanoidStateType } = {
@@ -570,7 +822,8 @@ local function createOverheadHUD(
 	nameColor: Color3,
 	isUnit: boolean,
 	headTopOffsetY: number,
-	isBoss: boolean?
+	isBoss: boolean?,
+	isSRank: boolean?
 ): (BillboardGui, Frame, Frame, TextLabel)
 	local anchor = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
 	local bossFlag = (not isUnit) and (isBoss == true)
@@ -581,7 +834,12 @@ local function createOverheadHUD(
 		then UDim2.fromScale(2.15, 0.68)
 		elseif bossFlag then UDim2.fromScale(3.20, 0.88)
 		else UDim2.fromScale(2.25, 0.64)
-	gui.StudsOffset = Vector3.new(0, headTopOffsetY + (if bossFlag then 0.55 else 0.36), 0)
+	-- S-Rank units float a glowing cloud at headTopOffsetY + 0.90; keep full BillboardGui height cleanly above cloud
+	local verticalClearance = if isUnit and isSRank
+		then 2.05
+		elseif bossFlag then 0.55
+		else 0.36
+	gui.StudsOffset = Vector3.new(0, headTopOffsetY + verticalClearance, 0)
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
 	gui.MaxDistance = if bossFlag then 75 else 42
@@ -813,15 +1071,21 @@ local function findUnitAssetTemplate(unitId: string): (Model?, boolean)
 		end
 		local unitDef = GameConfig.Units[unitId]
 		if unitDef then
-			if type(unitDef.CharacterKey) == "string" then
-				local byKey = unitsFolderAsset:FindFirstChild(unitDef.CharacterKey)
-				if byKey and byKey:IsA("Model") then
-					return byKey, true
+			if type(unitDef.Id) == "string" then
+				local byId = unitsFolderAsset:FindFirstChild(unitDef.Id)
+				if byId and byId:IsA("Model") then
+					return byId, true
 				end
 			end
 			local byName = unitsFolderAsset:FindFirstChild(unitDef.Name)
 			if byName and byName:IsA("Model") then
 				return byName, true
+			end
+			if type(unitDef.CharacterKey) == "string" then
+				local byKey = unitsFolderAsset:FindFirstChild(unitDef.CharacterKey)
+				if byKey and byKey:IsA("Model") then
+					return byKey, true
+				end
 			end
 		end
 	end
@@ -927,33 +1191,107 @@ local function countModelAccessories(model: Model): number
 	return count
 end
 
+local function resolveClientAccessoryFallback(model: Model, acc: Accessory): (BasePart?, Attachment?)
+	local aType = acc.AccessoryType
+	local targetLimbName: string
+	local preferredAttNames: { string }
+
+	if
+		aType == Enum.AccessoryType.Hair
+		or aType == Enum.AccessoryType.Hat
+		or aType == Enum.AccessoryType.Face
+		or aType == Enum.AccessoryType.Eyebrow
+		or aType == Enum.AccessoryType.Eyelash
+	then
+		targetLimbName = "Head"
+		preferredAttNames = if aType == Enum.AccessoryType.Face
+			then { "FaceFrontAttachment", "FaceCenterAttachment", "HatAttachment", "HairAttachment" }
+			elseif aType == Enum.AccessoryType.Hair then { "HairAttachment", "HatAttachment" }
+			else { "HatAttachment", "HairAttachment" }
+	elseif aType == Enum.AccessoryType.Waist then
+		targetLimbName = if model:FindFirstChild("LowerTorso") then "LowerTorso" else "Torso"
+		preferredAttNames = { "WaistCenterAttachment", "WaistBackAttachment", "WaistFrontAttachment" }
+	else
+		targetLimbName = if model:FindFirstChild("UpperTorso") then "UpperTorso" else "Torso"
+		preferredAttNames = { "BodyBackAttachment", "BodyFrontAttachment", "NeckAttachment", "LeftCollarAttachment" }
+	end
+
+	local limb = model:FindFirstChild(targetLimbName) or model:FindFirstChild("Head") or model.PrimaryPart
+	if not limb or not limb:IsA("BasePart") then
+		return nil, nil
+	end
+
+	for _, attName in ipairs(preferredAttNames) do
+		local att = limb:FindFirstChild(attName)
+		if att and att:IsA("Attachment") then
+			return limb, att
+		end
+	end
+	return limb, limb:FindFirstChildOfClass("Attachment")
+end
+
 local function ensureClientAccessoryWelds(model: Model)
 	for _, desc in ipairs(model:GetChildren()) do
-		if desc:IsA("Accessory") then
+		if desc:IsA("Accessory") and desc:FindFirstChildWhichIsA("WrapLayer", true) == nil then
 			local handle = desc:FindFirstChild("Handle")
 			if handle and handle:IsA("BasePart") then
+				-- Weld any secondary BasePart inside multi-part UGC accessories cleanly to Handle
+				for _, subDesc in ipairs(desc:GetDescendants()) do
+					if subDesc:IsA("BasePart") and subDesc ~= handle then
+						local linked = false
+						for _, jc in ipairs(subDesc:GetChildren()) do
+							if (jc:IsA("Weld") or jc:IsA("WeldConstraint") or jc:IsA("Motor6D")) and (jc.Part0 == handle or jc.Part1 == handle) then
+								linked = true
+								break
+							end
+						end
+						if not linked then
+							local wc = Instance.new("WeldConstraint")
+							wc.Name = "SubPartWeld"
+							wc.Part0 = handle
+							wc.Part1 = subDesc
+							wc.Parent = handle
+						end
+					end
+				end
+
 				local hasWeld = false
 				for _, child in ipairs(handle:GetChildren()) do
 					if (child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint")) and child.Part0 and child.Part1 then
-						hasWeld = true
-						break
+						if child.Part1:IsDescendantOf(model) and not child.Part1:IsDescendantOf(desc) then
+							hasWeld = true
+							break
+						elseif child.Part0:IsDescendantOf(model) and not child.Part0:IsDescendantOf(desc) then
+							hasWeld = true
+							break
+						end
 					end
 				end
 				if not hasWeld then
-					local accAtt = handle:FindFirstChildOfClass("Attachment")
+					local accAtt: Attachment? = nil
 					local targetPart: BasePart? = nil
 					local targetAtt: Attachment? = nil
-					if accAtt then
-						for _, mDesc in ipairs(model:GetDescendants()) do
-							if mDesc:IsA("Attachment") and mDesc.Name == accAtt.Name and not mDesc:IsDescendantOf(desc) then
-								local p = mDesc.Parent
-								if p and p:IsA("BasePart") then
-									targetPart = p
-									targetAtt = mDesc
-									break
+					for _, hDesc in ipairs(handle:GetDescendants()) do
+						if hDesc:IsA("Attachment") then
+							for _, mDesc in ipairs(model:GetDescendants()) do
+								if mDesc:IsA("Attachment") and mDesc.Name == hDesc.Name and not mDesc:IsDescendantOf(desc) then
+									local p = mDesc.Parent
+									if p and p:IsA("BasePart") then
+										accAtt = hDesc
+										targetPart = p
+										targetAtt = mDesc
+										break
+									end
 								end
 							end
+							if targetPart then
+								break
+							end
 						end
+					end
+					if not targetPart then
+						targetPart, targetAtt = resolveClientAccessoryFallback(model, desc)
+						accAtt = handle:FindFirstChildOfClass("Attachment")
 					end
 					if targetPart and targetAtt and accAtt then
 						handle.CFrame = targetPart.CFrame * targetAtt.CFrame * accAtt.CFrame:Inverse()
@@ -964,16 +1302,21 @@ local function ensureClientAccessoryWelds(model: Model)
 						w.C0 = accAtt.CFrame
 						w.C1 = targetAtt.CFrame
 						w.Parent = handle
-					else
-						local fallback = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Head") or model.PrimaryPart
-						if fallback and fallback:IsA("BasePart") then
-							handle.CFrame = fallback.CFrame
-							local w = Instance.new("Weld")
-							w.Name = "AccessoryWeld"
-							w.Part0 = handle
-							w.Part1 = fallback
-							w.Parent = handle
-						end
+					elseif targetPart and targetAtt then
+						handle.CFrame = targetPart.CFrame * targetAtt.CFrame
+						local w = Instance.new("Weld")
+						w.Name = "AccessoryWeld"
+						w.Part0 = handle
+						w.Part1 = targetPart
+						w.C1 = targetAtt.CFrame
+						w.Parent = handle
+					elseif targetPart then
+						handle.CFrame = targetPart.CFrame
+						local w = Instance.new("Weld")
+						w.Name = "AccessoryWeld"
+						w.Part0 = handle
+						w.Part1 = targetPart
+						w.Parent = handle
 					end
 				end
 			end
@@ -1220,7 +1563,7 @@ local function buildUnitVisualInstance(
 	isLocal: boolean,
 	startPos: Vector3,
 	facingYaw: number
-): (Model, BasePart?, number, number, boolean, boolean, boolean, number, R15JointMap?, UnitAnimTracks?, BillboardGui, Frame, Frame, TextLabel, Folder?)
+): (Model, BasePart?, number, number, boolean, boolean, boolean, number, R15JointMap?, UnitAnimTracks?, BillboardGui, Frame, Frame, TextLabel, Folder?, SRankAuraAnimHandle?)
 	local unitDef = GameConfig.Units[unitId]
 	local targetScale = computeUnitWorldScale(unitDef)
 	local template, isFromUnitsAsset = findUnitAssetTemplate(unitId)
@@ -1238,29 +1581,55 @@ local function buildUnitVisualInstance(
 		or clonedModel:FindFirstChild("UpperTorso", true) ~= nil
 	local isArtist = clonedModel:GetAttribute("IsArtistModel") == true
 	local accCount = countModelAccessories(clonedModel)
-	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareUnitModelForWorld(clonedModel, startPos, facingYaw, targetScale)
 
+	-- Parent into Workspace at 1.0x first and rebind WrapLayer accessories before ScaleTo
+	-- so Roblox Layered Clothing keeps proportional world scale with the skeleton.
+	local preRoot = clonedModel.PrimaryPart or clonedModel:FindFirstChild("HumanoidRootPart") or clonedModel:FindFirstChildWhichIsA("BasePart")
+	if preRoot and preRoot:IsA("BasePart") then
+		clonedModel.PrimaryPart = preRoot
+		preRoot.Anchored = true
+	end
 	clonedModel.Name = "Unit_" .. guid
+	clonedModel:PivotTo(CFrame.new(startPos))
 	clonedModel.Parent = unitsFolder
+
+	local wrapHum = clonedModel:FindFirstChildOfClass("Humanoid")
+	local wrapAnchor = clonedModel:FindFirstChild("UpperTorso") or clonedModel:FindFirstChild("Torso") or clonedModel.PrimaryPart
+	if wrapHum and wrapAnchor and wrapAnchor:IsA("BasePart") then
+		for _, ch in ipairs(clonedModel:GetChildren()) do
+			if ch:IsA("Accessory") and ch:FindFirstChildWhichIsA("WrapLayer", true) ~= nil then
+				local handle = ch:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					handle.CFrame = wrapAnchor.CFrame
+				end
+				ch.Parent = nil
+				wrapHum:AddAccessory(ch)
+			end
+		end
+	end
+
+	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareUnitModelForWorld(clonedModel, startPos, facingYaw, targetScale)
 
 	-- Must load AnimationTracks AFTER parenting clonedModel inside Workspace
 	local animTracks = if isR15 then loadUnitAnimatorTracks(clonedModel) else nil
 
-	local titlePrefix = if potential == "S" then "[S] " else ""
-	local nameColor = if potential == "S" then UITheme.Colors.TextGold else UITheme.Colors.TextWhite
+	local isSRank = (potential == "S")
+	local titlePrefix = if isSRank then "[S] " else ""
+	local nameColor = if isSRank then UITheme.Colors.TextGold else UITheme.Colors.TextWhite
 	local billboard, hpFill, shieldFill, statusLabel =
-		createOverheadHUD(clonedModel, titlePrefix .. displayName, nameColor, true, headTopOffsetY, false)
+		createOverheadHUD(clonedModel, titlePrefix .. displayName, nameColor, true, headTopOffsetY, false, isSRank)
 
 	local auraFolder: Folder? = nil
-	if potential == "S" then
-		auraFolder = createThienMenhChiTuAura(clonedModel, headTopOffsetY)
+	local auraAnim: SRankAuraAnimHandle? = nil
+	if isSRank then
+		auraFolder, auraAnim = createThienMenhChiTuAura(clonedModel, headTopOffsetY, soleOffsetY, targetScale)
 	end
 
 	if not isLocal and currentSettings.HideOtherUnits then
 		setModelVisibility(clonedModel, false)
 	end
 
-	return clonedModel, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder
+	return clonedModel, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim
 end
 
 local function computePhaseOffset(guid: string): number
@@ -1287,7 +1656,7 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 	local initialFloorY = resolveFloorY(startPos)
 	local nowClock = os.clock()
 
-	local model, rootPart, soleOffsetY, headTopOffsetY, isCatalogR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder =
+	local model, rootPart, soleOffsetY, headTopOffsetY, isCatalogR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim =
 		buildUnitVisualInstance(guid, unitId, displayName, potential, isLocal, startPos, 0)
 
 	local entry: UnitVisualEntry = {
@@ -1324,6 +1693,7 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 		ShieldFill = shieldFill,
 		StatusLabel = statusLabel,
 		AuraFolder = auraFolder,
+		AuraAnim = auraAnim,
 	}
 	unitVisuals[guid] = entry
 	return entry
@@ -1355,7 +1725,7 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 					entry.Model:Destroy()
 				end
 				local displayName = if unitDef then unitDef.Name else entry.UnitId
-				local model, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder =
+				local model, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim =
 					buildUnitVisualInstance(
 						entry.GUID,
 						entry.UnitId,
@@ -1380,6 +1750,7 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 				entry.ShieldFill = shieldFill
 				entry.StatusLabel = statusLabel
 				entry.AuraFolder = auraFolder
+				entry.AuraAnim = auraAnim
 				entry.HPFill.Size = oldHPSize
 				entry.ShieldFill.Size = oldShieldSize
 				entry.StatusLabel.Text = oldStatusText
@@ -1425,6 +1796,7 @@ local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, ta
 		hum.PlatformStand = false
 	end
 
+	ensureClientAccessoryWelds(realModel)
 	realModel:PivotTo(CFrame.new(startPos))
 	realModel:ScaleTo(targetScale)
 
@@ -1436,7 +1808,10 @@ local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, ta
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.Massless = not isPrimary
-			if (not isPrimary) and root then
+			local accAncestor = desc:FindFirstAncestorOfClass("Accessory")
+			local isWrapAccessory = desc:FindFirstChildOfClass("WrapLayer") ~= nil
+				or (accAncestor ~= nil and accAncestor:FindFirstChildWhichIsA("WrapLayer", true) ~= nil)
+			if (not isPrimary) and root and not isWrapAccessory then
 				local hasJoint = desc:FindFirstChildOfClass("WeldConstraint") ~= nil
 					or desc:FindFirstChildOfClass("Weld") ~= nil
 					or desc:FindFirstChildOfClass("Motor6D") ~= nil
@@ -2176,22 +2551,17 @@ local function ensureTutorialUI()
 		local banner = Instance.new("Frame")
 		banner.Name = "TutorialGuideRibbon"
 		banner.AnchorPoint = Vector2.new(0.5, 0)
-		banner.Position = UDim2.new(0.5, 0, 0.02, 50)
-		banner.Size = UDim2.fromOffset(460, 36)
-		banner.BackgroundColor3 = UITheme.Colors.CapsuleBg
-		banner.BackgroundTransparency = 0.08
+		banner.Position = UDim2.new(0.5, 0, 0, 56)
+		banner.Size = UDim2.fromOffset(470, 36)
+		banner.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+		banner.BackgroundTransparency = 0.14
 		banner.BorderSizePixel = 0
 		banner.ZIndex = 18
 		banner.Parent = hudLayer
 
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UITheme.Corners.Pill
-		corner.Parent = banner
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = UITheme.Colors.TextGoldWarm
-		stroke.Thickness = 2
-		stroke.Parent = banner
+		AnimeTheme.AddCorner(banner, UDim.new(0.14, 0))
+		AnimeTheme.AddGradient(banner, AnimeTheme.Colors.DeepSlate, AnimeTheme.Colors.ShellBg, 90)
+		AnimeTheme.AddNeonStroke(banner, AnimeTheme.Colors.Units.Light, AnimeTheme.Colors.Units.Dark, 2.0)
 
 		local label = Instance.new("TextLabel")
 		label.Name = "TutorialText"
@@ -2199,12 +2569,13 @@ local function ensureTutorialUI()
 		label.Position = UDim2.fromOffset(12, 2)
 		label.BackgroundTransparency = 1
 		label.Font = UITheme.Fonts.Primary
-		label.TextSize = 15
+		label.TextSize = 14
 		label.TextTruncate = Enum.TextTruncate.AtEnd
 		label.TextColor3 = Color3.fromRGB(255, 248, 214)
 		label.Text = ""
 		label.ZIndex = 19
 		label.Parent = banner
+		AnimeTheme.ApplyTextConstraint(label, 9, 14)
 		UIComponents.ApplyTextStroke(label, 1.8)
 
 		tutorialBannerFrame = banner
@@ -2295,7 +2666,8 @@ local function evaluateTutorialProgress()
 	end
 
 	local hasEquippedSquad = #currentProfile.ActiveSquad > 0
-	local hasKilled = (currentProfile.Achievements and currentProfile.Achievements.MonstersKilled > 0)
+	local monstersKilled = if currentProfile.Achievements then (tonumber(currentProfile.Achievements.MonstersKilled) or 0) else 0
+	local hasKilled = monstersKilled > 0
 
 	if not hasAnyUnit then
 		tutorialStep = 1
@@ -2661,7 +3033,8 @@ local function stepUnitPreAnimation(entry: UnitVisualEntry, dt: number, elapsed:
 		return
 	end
 
-	local pose = computeR15LocomotionPose(entry.SmoothedSpeed, elapsed, entry.PhaseOffset, UNIT_WORLD_SCALE, false)
+	local unitScale = computeUnitWorldScale(GameConfig.Units[entry.UnitId])
+	local pose = computeR15LocomotionPose(entry.SmoothedSpeed, elapsed, entry.PhaseOffset, unitScale, false)
 
 	if isAttacking then
 		local rShoulderCF, rElbowCF, waistTurn = computeAttackSlashOffsets(atkElapsed)
@@ -2794,7 +3167,50 @@ function WorldAndVFXController.Start()
 	end)
 
 	local elapsed = 0
+	local auraElapsed = 0
 	local ringCheckAccum = 0
+
+	RunService.RenderStepped:Connect(function(dtRender: number)
+		auraElapsed += dtRender
+		if currentSettings.HideAuras then
+			return
+		end
+		for _, entry in pairs(unitVisuals) do
+			local anim = entry.AuraAnim
+			if anim and (entry.IsLocal or not currentSettings.HideOtherUnits) then
+				local t = auraElapsed + entry.PhaseOffset
+				local s = anim.Scale
+				local mainBob = math.sin(t * 2.3) * (0.16 * s)
+				for _, puffRef in ipairs(anim.Puffs) do
+					local idx = puffRef.Index
+					local base = puffRef.BaseOffset
+					if idx == 1 then
+						puffRef.Weld.C0 = CFrame.new(base.X, base.Y + mainBob, base.Z)
+					else
+						local orbitAng = t * 0.95 + (idx - 2) * math.pi
+						local ox = math.cos(orbitAng) * (0.28 * s)
+						local oz = math.sin(orbitAng) * (0.24 * s)
+						local sideBob = math.sin(t * 2.6 + idx * 1.4) * (0.12 * s)
+						puffRef.Weld.C0 = CFrame.new(base.X + ox, base.Y + mainBob + sideBob, base.Z + oz)
+					end
+				end
+
+				local shaftPulse = 1 + 0.14 * math.sin(t * 2.8)
+				anim.OuterBeam.Width0 = anim.OuterBaseW0 * shaftPulse
+				anim.OuterBeam.Width1 = anim.OuterBaseW1 * (1 + 0.10 * math.sin(t * 2.8 + 0.6))
+				local corePulse = 1 + 0.18 * math.sin(t * 3.6 + 1.1)
+				anim.InnerBeam.Width0 = anim.InnerBaseW0 * corePulse
+				anim.InnerBeam.Width1 = anim.InnerBaseW1 * corePulse
+
+				anim.GroundHaloWeld.C0 = CFrame.new(0, anim.GroundHaloOffsetY, 0) * CFrame.Angles(0, t * 0.95, 0)
+				local ringPulse = anim.BaseRingWidth * (1 + 0.14 * math.sin(t * 3.1))
+				for _, rb in ipairs(anim.RingBeams) do
+					rb.Width0 = ringPulse
+					rb.Width1 = ringPulse
+				end
+			end
+		end
+	end)
 
 	RunService.PreAnimation:Connect(function(dtSim: number)
 		local nowClock = os.clock()

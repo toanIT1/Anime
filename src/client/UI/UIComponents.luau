@@ -125,18 +125,10 @@ local function createLayerScale(parent: Instance, name: string): UIScale
 end
 
 local function computeSpecScale(vp: Vector2): number
-	local byHeight: number
-	if vp.Y >= 900 then
-		byHeight = 1.0
-	elseif vp.Y >= 720 then
-		byHeight = 0.90
-	elseif vp.Y >= 540 then
-		byHeight = 0.78
-	else
-		byHeight = math.clamp(vp.Y / 680, 0.58, 0.76)
-	end
-	local byWidth = math.clamp(vp.X / 960, 0.58, 1.0)
-	return math.min(byHeight, byWidth)
+	-- Ensures 1040x610 Units modal + protruding header/close button occupy ~82-88% on 720p/900p/1080p
+	-- while auto-fitting smaller/mobile viewports without edge clipping.
+	local s = math.min(vp.X / 1240, vp.Y / 720)
+	return math.clamp(s, 0.50, 1.60)
 end
 
 local function updateResponsiveScale()
@@ -150,7 +142,7 @@ local function updateResponsiveScale()
 	end
 
 	local modalS = computeSpecScale(vp)
-	local hudS = math.clamp(math.min(computeSpecScale(vp) * 1.04, 1.06), 0.62, 1.06)
+	local hudS = math.clamp(math.min(vp.X / 1280, vp.Y / 760) * 1.02, 0.58, 1.12)
 
 	applyFullLayerScale(hudLayer, hudScale, hudS)
 	applyFullLayerScale(modalLayer, modalScale, modalS)
@@ -210,12 +202,11 @@ function UIComponents.GetRootGui(): ScreenGui
 	dim.BorderSizePixel = 0
 	dim.Text = ""
 	dim.AutoButtonColor = false
+	dim.Active = true
+	dim.Modal = false
 	dim.Visible = false
 	dim.ZIndex = 35
 	dim.Parent = gui
-	dim.Activated:Connect(function()
-		UIComponents.CloseAllModals()
-	end)
 	backdropDim = dim
 
 	-- Layer 3 & 4: Modal Windows & Chrome (ZIndex 40-75)
@@ -326,7 +317,26 @@ end
 local currentProfile: Types.PlayerProfileData? = nil
 local selectedUnitGUID: string? = nil
 local profileListeners: { (Types.PlayerProfileData) -> () } = {}
+local currentBuffs: { [string]: number } = {}
+local currentBuffDurations: { [string]: number } = {}
+local currentBuffSyncedAt = 0
+local buffListeners: { ({ [string]: number }, { [string]: number }, number) -> () } = {}
 local syncStarted = false
+
+function UIComponents.GetActiveBuffs(): ({ [string]: number }, { [string]: number }, number)
+	return currentBuffs, currentBuffDurations, currentBuffSyncedAt
+end
+
+function UIComponents.OnBuffsChanged(callback: ({ [string]: number }, { [string]: number }, number) -> ()): () -> ()
+	table.insert(buffListeners, callback)
+	task.spawn(callback, currentBuffs, currentBuffDurations, currentBuffSyncedAt)
+	return function()
+		local idx = table.find(buffListeners, callback)
+		if idx then
+			table.remove(buffListeners, idx)
+		end
+	end
+end
 
 function UIComponents.GetProfile(): Types.PlayerProfileData?
 	return currentProfile
@@ -407,6 +417,44 @@ function UIComponents.EnsureProfileSyncStarted()
 		end
 	end)
 
+	Remotes.GetEvent(Remotes.EventNames.CombatStateSync).OnClientEvent:Connect(function(payload: any)
+		if type(payload) ~= "table" then
+			return
+		end
+		local rawBuffs = payload.ActiveBuffs
+		if type(rawBuffs) == "table" then
+			local nextBuffs: { [string]: number } = {}
+			local nextDurs: { [string]: number } = {}
+			local rawDurs = if type(payload.ActiveBuffDurations) == "table" then payload.ActiveBuffDurations else nil
+			local changed = false
+			for k, v in pairs(rawBuffs) do
+				if type(k) == "string" and type(v) == "number" and v > 0 then
+					nextBuffs[k] = v
+					if rawDurs and type(rawDurs[k]) == "number" then
+						nextDurs[k] = math.max(0, rawDurs[k])
+					end
+					if currentBuffs[k] ~= v then
+						changed = true
+					end
+				end
+			end
+			for k in pairs(currentBuffs) do
+				if nextBuffs[k] == nil then
+					changed = true
+					break
+				end
+			end
+			currentBuffs = nextBuffs
+			currentBuffDurations = nextDurs
+			currentBuffSyncedAt = os.clock()
+			if changed then
+				for _, fn in ipairs(buffListeners) do
+					task.spawn(fn, currentBuffs, currentBuffDurations, currentBuffSyncedAt)
+				end
+			end
+		end
+	end)
+
 	task.spawn(function()
 		local reqFn = Remotes.GetFunction(Remotes.FunctionNames.RequestProfileSync)
 		for _ = 1, 4 do
@@ -477,42 +525,52 @@ function UIComponents.CreateRecessedPanel(parent: Instance, size: UDim2, pos: UD
 	return AnimeTheme.CreateInnerCard(parent, size, pos, AnimeTheme.Colors.Divider, 46, anchor)
 end
 
+function UIComponents.TriggerScreenFeedback(flashColor: Color3?)
+	AnimeTheme.TriggerScreenFeedback(flashColor)
+end
+
 function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ()): TextButton
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseBtn"
 	closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeBtn.Position = UDim2.new(1, -2, 0, 2)
-	closeBtn.Size = UDim2.fromOffset(58, 58)
-	closeBtn.BackgroundTransparency = 1
+	closeBtn.Position = UDim2.new(1, 2, 0, -2)
+	closeBtn.Size = UDim2.fromOffset(42, 42)
+	closeBtn.BackgroundColor3 = Color3.new(1, 1, 1)
+	closeBtn.BackgroundTransparency = 0.02
+	closeBtn.BorderSizePixel = 0
 	closeBtn.AutoButtonColor = false
-	closeBtn.Font = Enum.Font.FredokaOne
-	closeBtn.TextSize = 24
-	closeBtn.TextColor3 = AnimeTheme.Colors.TextPrimary
-	closeBtn.Text = "X"
+	closeBtn.Text = ""
 	closeBtn.ZIndex = 96
 	closeBtn.Parent = parent
-	AnimeTheme.ApplyTextStroke(closeBtn, 2.4)
+	AnimeTheme.AddCorner(closeBtn, UDim.new(0.5, 0))
+	AnimeTheme.AddGradient(closeBtn, AnimeTheme.Colors.ActionRed.Light, AnimeTheme.Colors.ActionRed.Dark, 90)
+	local closeStroke = AnimeTheme.AddGlassStroke(closeBtn, Color3.fromHex("#FCA5A5"), 2.2, 0.1)
 
-	local flameImg = AnimeIcons.CreateImage(closeBtn, "Chrome_FlameClose", {
-		Name = "FlameAuraAI",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		Tint = AnimeTheme.Colors.ActionRed.Light,
-		ZIndex = 95,
-		ShowPlaceholderTag = false,
+	local xLbl = Instance.new("TextLabel")
+	xLbl.Name = "XLabel"
+	xLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+	xLbl.Position = UDim2.fromScale(0.5, 0.49)
+	xLbl.Size = UDim2.fromScale(0.68, 0.68)
+	xLbl.BackgroundTransparency = 1
+	xLbl.Font = Enum.Font.FredokaOne
+	xLbl.Text = "X"
+	xLbl.TextSize = 20
+	xLbl.TextXAlignment = Enum.TextXAlignment.Center
+	xLbl.TextYAlignment = Enum.TextYAlignment.Center
+	xLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+	xLbl.ZIndex = 98
+	xLbl.Parent = closeBtn
+	AnimeTheme.ApplyTextConstraint(xLbl, 14, 22)
+	AnimeTheme.ApplyTextStroke(xLbl, 2.0)
+
+	AnimeTheme.AttachInteractiveButton(closeBtn, {
+		ScaleTarget = closeBtn,
+		Stroke = closeStroke,
+		HoverScale = 1.04,
+		PressScale = 0.92,
+		EnableGlowSweep = true,
+		SweepCorner = UDim.new(0.5, 0),
 	})
-
-	closeBtn.MouseEnter:Connect(function()
-		TweenService:Create(flameImg, TweenInfo.new(0.15, Enum.EasingStyle.Back), {
-			Size = UDim2.fromOffset(64, 64),
-		}):Play()
-	end)
-	closeBtn.MouseLeave:Connect(function()
-		TweenService:Create(flameImg, TweenInfo.new(0.15), {
-			Size = UDim2.fromScale(1, 1),
-		}):Play()
-	end)
 	closeBtn.MouseButton1Click:Connect(onActivated)
 	return closeBtn
 end
@@ -538,41 +596,41 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	local face = Instance.new("Frame")
 	face.Name = "Face"
 	face.Size = UDim2.fromScale(1, 1)
-	face.BackgroundTransparency = 1
+	face.BackgroundColor3 = Color3.new(1, 1, 1)
+	face.BackgroundTransparency = 0.04
+	face.BorderSizePixel = 0
 	face.ZIndex = btn.ZIndex + 1
 	face.Parent = btn
+	AnimeTheme.AddCorner(face, props.CornerRadius or UDim.new(0.14, 0))
 
-	local plateImg = AnimeIcons.CreateImage(face, "Chrome_BtnJuicy", {
-		Name = "BtnPlateAI",
-		Size = UDim2.fromScale(1, 1),
-		Tint = Color3.new(1, 1, 1),
-		Gradient = { preset.Top, preset.Bottom },
-		GradientRotation = 90,
-		UseSlice = true,
-		ZIndex = btn.ZIndex + 1,
-		ShowPlaceholderTag = false,
-	})
-	local grad = plateImg:FindFirstChild("ArtGradient") :: UIGradient
+	local grad = Instance.new("UIGradient")
+	grad.Name = "ArtGradient"
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(preset.Top, preset.Bottom)
+	grad.Parent = face
 
-	local textLeft = 4
-	local textSub = -8
+	local stroke = AnimeTheme.AddGlassStroke(face, preset.Stroke, 1.5, 0.25)
+
+	local textLeft = 6
+	local textSub = -12
+	local iconObj: ImageLabel? = nil
 	if props.IconKey and props.IconKey ~= "" then
-		AnimeIcons.CreateImage(face, props.IconKey, {
+		iconObj = AnimeIcons.CreateImage(face, props.IconKey, {
 			Name = "BtnIconAI",
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 10, 0.5, -1),
+			Position = UDim2.new(0, 10, 0.5, 0),
 			Size = UDim2.fromOffset(18, 18),
 			DropShadow = true,
 			ZIndex = btn.ZIndex + 3,
 		})
-		textLeft = 28
-		textSub = -34
+		textLeft = 30
+		textSub = -38
 	end
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
-	label.Size = UDim2.new(1, textSub, 1, -2)
-	label.Position = UDim2.fromOffset(textLeft, 0)
+	label.Size = UDim2.new(1, textSub, 1, -4)
+	label.Position = UDim2.fromOffset(textLeft, 2)
 	label.BackgroundTransparency = 1
 	label.Font = UITheme.Fonts.Primary
 	label.Text = props.Text
@@ -581,11 +639,19 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.ZIndex = btn.ZIndex + 4
 	label.Parent = face
+	AnimeTheme.ApplyTextConstraint(label, 9, props.TextSize or 16)
 	AnimeTheme.ApplyTextStroke(label, 1.8)
 
-	local scale = Instance.new("UIScale")
-	scale.Scale = 1
-	scale.Parent = btn
+	AnimeTheme.AttachInteractiveButton(btn, {
+		ScaleTarget = btn,
+		Stroke = stroke,
+		IconObj = iconObj,
+		HoverScale = 1.02,
+		PressScale = 0.94,
+		EnableGlowSweep = true,
+		SweepCorner = props.CornerRadius or UDim.new(0.14, 0),
+	})
+	local scale = btn:FindFirstChildOfClass("UIScale") :: UIScale
 
 	local isEnabled = true
 
@@ -602,32 +668,14 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 			})
 		end
 		label.TextColor3 = p.TextColor
+		stroke.Color = p.Stroke
 	end
 
 	applyPresetVisual(presetName)
 
-	local tweenFast = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	btn.MouseEnter:Connect(function()
-		if isEnabled then
-			TweenService:Create(scale, tweenFast, { Scale = 1.03 }):Play()
-		end
-	end)
-	btn.MouseLeave:Connect(function()
-		TweenService:Create(scale, tweenFast, { Scale = 1.0 }):Play()
-	end)
-	btn.MouseButton1Down:Connect(function()
-		if isEnabled then
-			face.Position = UDim2.fromOffset(0, 2)
-		end
-	end)
-	btn.MouseButton1Up:Connect(function()
-		face.Position = UDim2.fromOffset(0, 0)
-	end)
-
 	if props.OnActivated then
 		local cb = props.OnActivated
 		btn.Activated:Connect(function()
-			face.Position = UDim2.fromOffset(0, 0)
 			if isEnabled then
 				cb()
 			end
@@ -889,21 +937,25 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	overlay.BackgroundTransparency = 0.42
 	overlay.Text = ""
 	overlay.AutoButtonColor = false
+	overlay.Active = true
+	overlay.Modal = false
 	overlay.ZIndex = 120
 	overlay.Parent = popupLayerInst
 	activeConfirmOverlay = overlay
 
-	local card = AnimeTheme.CreateInnerCard(overlay, UDim2.fromOffset(390, 198), UDim2.fromScale(0.5, 0.5), accent, 122, Vector2.new(0.5, 0.5))
+	local card = Instance.new("Frame")
 	card.Name = "ConfirmCard"
-
-	AnimeIcons.CreateImage(card, "Chrome_ModalPanel", {
-		Name = "ConfirmModalFrameAI",
-		Size = UDim2.fromScale(1, 1),
-		Tint = accent,
-		UseSlice = true,
-		ZIndex = 122,
-		ShowPlaceholderTag = false,
-	})
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	card.Size = UDim2.fromOffset(404, 206)
+	card.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+	card.BackgroundTransparency = 0.08
+	card.BorderSizePixel = 0
+	card.ZIndex = 122
+	card.Parent = overlay
+	AnimeTheme.AddCorner(card, UDim.new(0.05, 0))
+	AnimeTheme.AddGradient(card, AnimeTheme.Colors.DeepSlate, AnimeTheme.Colors.ShellBg, 90)
+	AnimeTheme.AddNeonStroke(card, accent, accent:Lerp(AnimeTheme.Colors.ShellBg, 0.35), 2.4)
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.90
@@ -913,8 +965,8 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	}):Play()
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Position = UDim2.fromOffset(18, 16)
-	titleLbl.Size = UDim2.new(1, -36, 0, 26)
+	titleLbl.Position = UDim2.fromOffset(20, 16)
+	titleLbl.Size = UDim2.new(1, -40, 0, 26)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.FredokaOne
 	titleLbl.TextSize = 20
@@ -923,14 +975,15 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	titleLbl.Text = cfg.Title
 	titleLbl.ZIndex = 124
 	titleLbl.Parent = card
+	AnimeTheme.ApplyTextConstraint(titleLbl, 13, 20)
 	AnimeTheme.ApplyTextStroke(titleLbl, 2.0)
 
 	local msgLbl = Instance.new("TextLabel")
-	msgLbl.Position = UDim2.fromOffset(18, 50)
-	msgLbl.Size = UDim2.new(1, -36, 0, 74)
+	msgLbl.Position = UDim2.fromOffset(20, 50)
+	msgLbl.Size = UDim2.new(1, -40, 0, 74)
 	msgLbl.BackgroundTransparency = 1
-	msgLbl.Font = Enum.Font.GothamBold
-	msgLbl.TextSize = 14
+	msgLbl.Font = Enum.Font.GothamBlack
+	msgLbl.TextSize = 13
 	msgLbl.TextWrapped = true
 	msgLbl.TextXAlignment = Enum.TextXAlignment.Left
 	msgLbl.TextYAlignment = Enum.TextYAlignment.Top
@@ -938,6 +991,7 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	msgLbl.Text = cfg.Message
 	msgLbl.ZIndex = 124
 	msgLbl.Parent = card
+	AnimeTheme.ApplyTextConstraint(msgLbl, 10, 14)
 
 	local function closeDialog()
 		if overlay.Parent then
@@ -951,8 +1005,8 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	AnimeTheme.CreateJuicyButton({
 		Parent = card,
 		Name = "CancelBtn",
-		Position = UDim2.new(0, 18, 1, -56),
-		Size = UDim2.new(0.5, -24, 0, 40),
+		Position = UDim2.new(0, 20, 1, -56),
+		Size = UDim2.new(0.5, -26, 0, 40),
 		Text = cfg.CancelText or "Cancel",
 		TextSize = 15,
 		LightColor = AnimeTheme.Colors.ActionSlate.Light,
@@ -965,28 +1019,27 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 		Parent = card,
 		Name = "ConfirmBtn",
 		Position = UDim2.new(0.5, 6, 1, -56),
-		Size = UDim2.new(0.5, -24, 0, 40),
+		Size = UDim2.new(0.5, -26, 0, 40),
 		Text = cfg.ConfirmText or "Confirm",
 		TextSize = 15,
 		LightColor = AnimeTheme.Colors.ActionRed.Light,
 		DarkColor = AnimeTheme.Colors.ActionRed.Dark,
+		SparkOnClick = true,
 		ZIndex = 124,
 		OnClick = function()
 			closeDialog()
 			cfg.OnConfirm()
 		end,
 	})
-
-	overlay.Activated:Connect(closeDialog)
 end
 
 -- ============================================================================
--- 8. NEON TOAST NOTIFICATION (ZINDEX 130, 2.6S SLIDE-IN/OUT)
+-- 8. NEON TOAST NOTIFICATION (ZINDEX 130, 2.4S SLIDE-IN/OUT)
 -- ============================================================================
 type ActiveToastEntry = {
 	Key: string,
 	Frame: Frame,
-	PillImage: ImageLabel,
+	Stroke: UIStroke,
 	Label: TextLabel,
 	Scale: UIScale,
 	ExpireAt: number,
@@ -1026,7 +1079,7 @@ local function scheduleToastExpiry(entry: ActiveToastEntry)
 		local fadeInfo = TweenInfo.new(0.22)
 		TweenService:Create(entry.Frame, fadeInfo, { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(entry.Label, fadeInfo, { TextTransparency = 1 }):Play()
-		TweenService:Create(entry.PillImage, fadeInfo, { ImageTransparency = 1 }):Play()
+		TweenService:Create(entry.Stroke, fadeInfo, { Transparency = 1 }):Play()
 		task.delay(0.24, function()
 			if entry.Token == myToken then
 				removeToastEntry(entry)
@@ -1057,7 +1110,7 @@ function UIComponents.ShowToast(message: string, kind: string?)
 			existing.Fading = false
 			existing.Frame.BackgroundTransparency = 0.12
 			existing.Label.TextTransparency = 0
-			existing.PillImage.ImageTransparency = 0
+			existing.Stroke.Transparency = 0.1
 			existing.ExpireAt = os.clock() + TOAST_DURATION_SECONDS
 			existing.Scale.Scale = 1.06
 			TweenService:Create(existing.Scale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -1092,37 +1145,38 @@ function UIComponents.ShowToast(message: string, kind: string?)
 	local pill = Instance.new("Frame")
 	pill.Name = "ToastPill"
 	pill.LayoutOrder = toastOrderCounter
-	pill.Size = UDim2.fromOffset(0, 34)
+	pill.Size = UDim2.fromOffset(0, 38)
 	pill.AutomaticSize = Enum.AutomaticSize.X
-	pill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-	pill.BackgroundTransparency = 0.12
+	pill.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+	pill.BackgroundTransparency = 0.10
 	pill.BorderSizePixel = 0
 	pill.Active = false
 	pill.ZIndex = 131
 	pill.Parent = container
-	AnimeTheme.AddCorner(pill, UDim.new(1, 0))
+	AnimeTheme.AddCorner(pill, UDim.new(0.16, 0))
+	AnimeTheme.AddGradient(pill, AnimeTheme.Colors.DeepSlate, AnimeTheme.Colors.ShellBg, 90)
+	local stroke = AnimeTheme.AddGlassStroke(pill, tintColor, 2.0, 0.1)
 
 	local sizeConstraint = Instance.new("UISizeConstraint")
-	sizeConstraint.MinSize = Vector2.new(0, 34)
-	sizeConstraint.MaxSize = Vector2.new(460, 34)
+	sizeConstraint.MinSize = Vector2.new(0, 38)
+	sizeConstraint.MaxSize = Vector2.new(540, 38)
 	sizeConstraint.Parent = pill
 
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 18)
-	pad.PaddingRight = UDim.new(0, 18)
-	pad.Parent = pill
+	local textWrap = Instance.new("Frame")
+	textWrap.Name = "TextWrap"
+	textWrap.Size = UDim2.fromScale(0, 1)
+	textWrap.AutomaticSize = Enum.AutomaticSize.X
+	textWrap.BackgroundTransparency = 1
+	textWrap.ZIndex = 132
+	textWrap.Parent = pill
 
-	local pillImg = AnimeIcons.CreateImage(pill, "Chrome_TabPill", {
-		Name = "ToastChromeAI",
-		Size = UDim2.fromScale(1, 1),
-		Tint = tintColor,
-		UseSlice = true,
-		ZIndex = 131,
-		ShowPlaceholderTag = false,
-	})
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 22)
+	pad.PaddingRight = UDim.new(0, 22)
+	pad.Parent = textWrap
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0, 0, 1, 0)
+	lbl.Size = UDim2.fromScale(0, 1)
 	lbl.AutomaticSize = Enum.AutomaticSize.X
 	lbl.BackgroundTransparency = 1
 	lbl.Font = UITheme.Fonts.Primary
@@ -1133,10 +1187,10 @@ function UIComponents.ShowToast(message: string, kind: string?)
 	lbl.TextYAlignment = Enum.TextYAlignment.Center
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.ZIndex = 132
-	lbl.Parent = pill
+	lbl.Parent = textWrap
 
 	local lblConstraint = Instance.new("UISizeConstraint")
-	lblConstraint.MaxSize = Vector2.new(424, 34)
+	lblConstraint.MaxSize = Vector2.new(492, 38)
 	lblConstraint.Parent = lbl
 
 	AnimeTheme.ApplyTextStroke(lbl, 1.8)
@@ -1151,7 +1205,7 @@ function UIComponents.ShowToast(message: string, kind: string?)
 	local entry: ActiveToastEntry = {
 		Key = key,
 		Frame = pill,
-		PillImage = pillImg,
+		Stroke = stroke,
 		Label = lbl,
 		Scale = scale,
 		ExpireAt = os.clock() + TOAST_DURATION_SECONDS,

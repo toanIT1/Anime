@@ -2,7 +2,7 @@
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
 
-export type GlowThemeName = "Units" | "Store" | "Index" | "Achievements" | "Settings" | "Station" | "Teleport" | "Daily"
+export type GlowThemeName = "Units" | "Store" | "Index" | "Achievements" | "Settings" | "Station" | "Teleport" | "Daily" | "Inventory" | "Profile"
 export type ButtonPresetName =
 	"Green"
 	| "Gold"
@@ -36,55 +36,55 @@ local UITheme = {}
 
 UITheme.Fonts = {
 	Primary = Enum.Font.FredokaOne,
-	Secondary = Enum.Font.GothamBold,
+	Secondary = Enum.Font.GothamBlack,
 }
 
 UITheme.Stroke = {
 	TextDark = AnimeTheme.Colors.StrokeBlack,
 	BodyThickness = 2.0,
 	SmallThickness = 1.6,
-	HeaderThickness = 2.4,
+	HeaderThickness = 2.2,
 	TitleBannerBrown = AnimeTheme.Colors.StrokeBlack,
 }
 
--- Obsidian Dark-Neon Surface Palette (mapped cleanly for backwards compatibility with WorldAndVFXController & WorldStationModalsUI)
+-- Dark Fantasy 3-Layer Matrix (backwards-compatible tokens)
 UITheme.Colors = {
-	ModalBody = AnimeTheme.Colors.ShellBg,
-	ModalInnerDark = AnimeTheme.Colors.ShellBgBottom,
+	ModalBody = AnimeTheme.Colors.ShellBgBottom,
+	ModalInnerDark = AnimeTheme.Colors.ShellBg,
 	RecessedPanel = AnimeTheme.Colors.PanelBg,
 	RecessedBorder = AnimeTheme.Colors.Divider,
-	CardSurface = AnimeTheme.Colors.CardBg,
+	CardSurface = AnimeTheme.Colors.CardBgHover,
 	EmptySlot = AnimeTheme.Colors.SlotBg,
-	CapsuleBg = AnimeTheme.Colors.ShellBg,
+	CapsuleBg = AnimeTheme.Colors.ShellBgBottom,
 	CapsuleBgDark = AnimeTheme.Colors.InputBg,
 	TextWhite = AnimeTheme.Colors.TextPrimary,
 	TextMuted = AnimeTheme.Colors.TextSecondary,
 	TextGold = AnimeTheme.Colors.TextGold,
-	TextGoldWarm = AnimeTheme.Colors.TextGold,
+	TextGoldWarm = AnimeTheme.Colors.Units.Neon,
 	ActiveCyanUnderline = AnimeTheme.Colors.TextCyan,
-	SilhouetteBlack = Color3.fromHex("#05070C"),
+	SilhouetteBlack = Color3.fromHex("#08080C"),
 	LockedBorder = AnimeTheme.Colors.MutedBorder,
 
-	StatHPStart = Color3.fromHex("#16A34A"),
+	StatHPStart = Color3.fromHex("#15803D"),
 	StatHPEnd = AnimeTheme.Colors.StatHP,
-	StatDMGStart = Color3.fromHex("#DC2626"),
+	StatDMGStart = Color3.fromHex("#B91C1C"),
 	StatDMGEnd = AnimeTheme.Colors.StatDMG,
-	StatSPDStart = Color3.fromHex("#0284C7"),
+	StatSPDStart = Color3.fromHex("#3B82F6"),
 	StatSPDEnd = AnimeTheme.Colors.StatSPD,
 
-	ProgressDoneStart = Color3.fromHex("#4ADE80"),
-	ProgressDoneEnd = Color3.fromHex("#22D3EE"),
-	ProgressPartStart = Color3.fromHex("#FB923C"),
+	ProgressDoneStart = Color3.fromHex("#22C55E"),
+	ProgressDoneEnd = Color3.fromHex("#06B6D4"),
+	ProgressPartStart = Color3.fromHex("#F97316"),
 	ProgressPartEnd = Color3.fromHex("#FACC15"),
 }
 
 UITheme.Corners = {
-	Modal = UDim.new(0, 14),
-	Recessed = UDim.new(0, 10),
-	RowCard = UDim.new(0, 10),
-	UnitCard = UDim.new(0, 10),
-	Button = UDim.new(0, 9),
-	Pill = UDim.new(1, 0),
+	Modal = UDim.new(0.03, 0),
+	Recessed = UDim.new(0.035, 0),
+	RowCard = UDim.new(0.035, 0),
+	UnitCard = UDim.new(0.09, 0),
+	Button = UDim.new(0.14, 0),
+	Pill = UDim.new(0.14, 0),
 }
 
 UITheme.WindowGlows = {
@@ -96,6 +96,8 @@ UITheme.WindowGlows = {
 	Station = AnimeTheme.Colors.Station.Neon,
 	Teleport = AnimeTheme.Colors.Teleport.Neon,
 	Daily = AnimeTheme.Colors.Daily.Neon,
+	Inventory = AnimeTheme.Colors.Inventory.Neon,
+	Profile = AnimeTheme.Colors.Profile.Neon,
 }
 
 UITheme.WindowAccents = {
@@ -107,6 +109,8 @@ UITheme.WindowAccents = {
 	Station = AnimeTheme.Colors.Station,
 	Teleport = AnimeTheme.Colors.Teleport,
 	Daily = AnimeTheme.Colors.Daily,
+	Inventory = AnimeTheme.Colors.Inventory,
+	Profile = AnimeTheme.Colors.Profile,
 }
 
 UITheme.Medallions = {
@@ -229,62 +233,62 @@ UITheme.ButtonPresets = {
 	Green = {
 		Top = AnimeTheme.Colors.ActionGreen.Light,
 		Bottom = AnimeTheme.Colors.ActionGreen.Dark,
-		Stroke = Color3.fromHex("#0A2E16"),
+		Stroke = Color3.fromHex("#4ADE80"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Gold = {
 		Top = AnimeTheme.Colors.ActionGold.Light,
 		Bottom = AnimeTheme.Colors.ActionGold.Dark,
-		Stroke = Color3.fromHex("#451A03"),
+		Stroke = Color3.fromHex("#FEF08A"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Purple = {
 		Top = AnimeTheme.Colors.ActionPurple.Light,
 		Bottom = AnimeTheme.Colors.ActionPurple.Dark,
-		Stroke = Color3.fromHex("#2E1065"),
+		Stroke = Color3.fromHex("#F0ABFC"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Blue = {
-		Top = AnimeTheme.Colors.ActionCyan.Light,
-		Bottom = AnimeTheme.Colors.ActionCyan.Dark,
-		Stroke = Color3.fromHex("#0C2A4C"),
+		Top = AnimeTheme.Colors.Profile.Light,
+		Bottom = AnimeTheme.Colors.Profile.Dark,
+		Stroke = Color3.fromHex("#93C5FD"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Orange = {
 		Top = AnimeTheme.Colors.ActionOrange.Light,
 		Bottom = AnimeTheme.Colors.ActionOrange.Dark,
-		Stroke = Color3.fromHex("#431407"),
+		Stroke = Color3.fromHex("#FDE047"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Red = {
 		Top = AnimeTheme.Colors.ActionRed.Light,
 		Bottom = AnimeTheme.Colors.ActionRed.Dark,
-		Stroke = Color3.fromHex("#450A0A"),
+		Stroke = Color3.fromHex("#FCA5A5"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Cyan = {
 		Top = AnimeTheme.Colors.ActionCyan.Light,
 		Bottom = AnimeTheme.Colors.ActionCyan.Dark,
-		Stroke = Color3.fromHex("#083344"),
+		Stroke = Color3.fromHex("#67E8F9"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	DarkTab = {
-		Top = Color3.fromHex("#182036"),
-		Bottom = Color3.fromHex("#0D111C"),
-		Stroke = Color3.fromHex("#334155"),
+		Top = AnimeTheme.Colors.CardBgHover,
+		Bottom = AnimeTheme.Colors.PanelBg,
+		Stroke = Color3.fromHex("#4B5563"),
 		TextColor = Color3.fromRGB(203, 213, 225),
 	},
 	HoloEvolve = {
-		Top = Color3.fromHex("#C084FC"),
-		Bottom = Color3.fromHex("#7E22CE"),
-		Stroke = Color3.fromHex("#581C87"),
+		Top = Color3.fromHex("#D946EF"),
+		Bottom = Color3.fromHex("#8B5CF6"),
+		Stroke = Color3.fromHex("#F0ABFC"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 		IsHolo = true,
 	},
 	DisabledGrey = {
 		Top = AnimeTheme.Colors.ActionSlate.Light,
 		Bottom = AnimeTheme.Colors.ActionSlate.Dark,
-		Stroke = Color3.fromHex("#0F172A"),
+		Stroke = Color3.fromHex("#4B5563"),
 		TextColor = Color3.fromRGB(203, 213, 225),
 	},
 } :: { [ButtonPresetName]: ButtonPresetVisual }

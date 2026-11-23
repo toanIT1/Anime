@@ -259,10 +259,6 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 			errMsg = "Unit must be Level 50 to evolve."
 			return false
 		end
-		if unit.IsEvolved then
-			errMsg = "Unit is already evolved."
-			return false
-		end
 
 		local def = GameConfig.Units[unit.UnitId]
 		if not def then
@@ -271,7 +267,7 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 		end
 		local nextUnitId = def.EvolvesTo
 		if not nextUnitId or not GameConfig.Units[nextUnitId] then
-			errMsg = "This unit cannot evolve."
+			errMsg = if unit.IsEvolved then "Unit is already at its final form." else "This unit cannot evolve."
 			return false
 		end
 

@@ -33,6 +33,16 @@ local RARITY_PRIORITY: { [string]: number } = {
 	Craft = 8,
 }
 
+type CachedIndexCard = {
+	Card: Frame,
+	SlotCard: AnimeTheme.SlotCardHandle,
+	NameLabel: TextLabel,
+	RarityLabel: TextLabel,
+	StatusHolder: Frame,
+	StatusLabel: TextLabel,
+	IsUnlocked: boolean,
+}
+
 local IndexModalUI = {}
 
 local initialized = false
@@ -46,6 +56,10 @@ local gridScroll: ScrollingFrame? = nil
 local progBarHandle: AnimeTheme.ProgressBarHandle? = nil
 local bonusLabel: TextLabel? = nil
 local claimBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
+
+local activeCardsByUnitId: { [string]: CachedIndexCard } = {}
+local renderedWorldId: Types.WorldId? = nil
+local lastRenderedKey: string = ""
 
 local function clearChildren(container: Instance)
 	for _, c in ipairs(container:GetChildren()) do
@@ -88,111 +102,211 @@ local function countDiscoveredInWorld(worldId: Types.WorldId, profile: Types.Pla
 	return discovered, total
 end
 
-local function refreshUI(profile: Types.PlayerProfileData?)
-	for _, info in ipairs(WORLD_TABS) do
-		local handle = tabHandles[info.WorldId]
-		if handle then
-			local disc, tot = countDiscoveredInWorld(info.WorldId, profile)
-			handle.SetText(string.format("%s (%d/%d)", info.DisplayLabel, disc, math.max(9, tot)))
-			handle.SetActive(info.WorldId == selectedWorldId)
-		end
+local function applyIndexCardState(cached: CachedIndexCard, def: Types.UnitDefinition, isUnlocked: boolean)
+	local rSpec = AnimeTheme.Colors.Rarity[def.Rarity] or AnimeTheme.Colors.Rarity.Common
+	cached.IsUnlocked = isUnlocked
+
+	local cardFrame = cached.Card:FindFirstChild("ChromeFrame")
+	if cardFrame and cardFrame:IsA("ImageLabel") then
+		cardFrame.ImageColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider
 	end
 
+	cached.SlotCard.SetRarityColor(
+		if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder,
+		if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
+	)
+	clearChildren(cached.SlotCard.Inner)
+	if isUnlocked then
+		local okPort, errPort = pcall(PortraitAndIconRenderer.AttachUnitBustPortrait, cached.SlotCard.Inner, def.Id, false)
+		if not okPort then
+			warn("[IndexModalUI] Failed bust portrait:", def.Id, errPort)
+		end
+	else
+		AnimeIcons.CreateImage(cached.SlotCard.Inner, "Icon_IndexLocked", {
+			Name = "IndexLockedAI",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.84, 0.84),
+			ZIndex = 50,
+		})
+	end
+
+	cached.NameLabel.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextPrimary else AnimeTheme.Colors.TextMuted
+	cached.NameLabel.Text = if isUnlocked then def.Name else "???"
+
+	cached.RarityLabel.TextColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.TextMuted
+	cached.RarityLabel.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
+
+	local statusFrame = cached.StatusHolder:FindFirstChild("ChromeFrame")
+	if statusFrame and statusFrame:IsA("ImageLabel") then
+		statusFrame.ImageColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder
+	end
+	cached.StatusLabel.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
+	cached.StatusLabel.Text = if isUnlocked then "UNLOCKED" else "Locked"
+end
+
+local function refreshUI(profile: Types.PlayerProfileData?)
 	local grid = gridScroll
-	if not grid then
+	if not grid or not modalShell or not modalShell.IsOpen() then
 		return
 	end
-	if not modalShell or not modalShell.IsOpen() then
-		return
-	end
-	clearChildren(grid)
 
 	local units = getBaseUnitsForWorld(selectedWorldId)
 	local discoveredMap = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
-	local discCount = 0
+	local claimedMap = if profile and profile.ClaimedWorldIndexRewards then profile.ClaimedWorldIndexRewards else {}
+	local alreadyClaimed = claimedMap[selectedWorldId] == true
 
+	local tabSigParts: { string } = {}
+	local tabDiscCounts: { [Types.WorldId]: number } = {}
+	local tabTotCounts: { [Types.WorldId]: number } = {}
+	for _, info in ipairs(WORLD_TABS) do
+		local disc, tot = countDiscoveredInWorld(info.WorldId, profile)
+		tabDiscCounts[info.WorldId] = disc
+		tabTotCounts[info.WorldId] = tot
+		table.insert(tabSigParts, info.WorldId .. ":" .. tostring(disc) .. "/" .. tostring(tot))
+	end
+
+	local unlockBits: { string } = table.create(#units)
+	local discCount = 0
 	for idx, def in ipairs(units) do
 		local isUnlocked = discoveredMap[def.Id] == true
 		if isUnlocked then
 			discCount += 1
 		end
-		local rSpec = AnimeTheme.Colors.Rarity[def.Rarity] or AnimeTheme.Colors.Rarity.Common
+		unlockBits[idx] = if isUnlocked then "1" else "0"
+	end
 
-		local card = AnimeTheme.CreateInnerCard(
-			grid,
-			UDim2.fromOffset(240, 108),
-			UDim2.fromOffset(0, 0),
-			if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider,
-			47
-		)
-		card.Name = "IndexCard_" .. def.Id
-		card.LayoutOrder = idx
+	local renderKey = string.format(
+		"%s|%s|%s|%s",
+		selectedWorldId,
+		if alreadyClaimed then "1" else "0",
+		table.concat(tabSigParts, ","),
+		table.concat(unlockBits, "")
+	)
 
-		-- Left 84x90 AI Chrome_SlotFrame containing either 3D portrait (unlocked) or AI Icon_IndexLocked (locked)
-		local slotHandle = AnimeTheme.CreateSlotCard(
-			card,
-			UDim2.fromOffset(84, 90),
-			UDim2.new(0, 8, 0.5, -45),
-			if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder,
-			48,
-			if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
-		)
+	if renderedWorldId == selectedWorldId and lastRenderedKey == renderKey then
+		return
+	end
+	lastRenderedKey = renderKey
 
-		if isUnlocked then
-			PortraitAndIconRenderer.AttachUnitBustPortrait(slotHandle.Inner, def.Id, false)
-		else
-			AnimeIcons.CreateImage(slotHandle.Inner, "Icon_IndexLocked", {
-				Name = "IndexLockedAI",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromScale(0.84, 0.84),
-				ZIndex = 50,
-			})
+	for _, info in ipairs(WORLD_TABS) do
+		local handle = tabHandles[info.WorldId]
+		if handle then
+			local disc = tabDiscCounts[info.WorldId] or 0
+			local tot = tabTotCounts[info.WorldId] or 0
+			handle.SetText(string.format("%s (%d/%d)", info.DisplayLabel, disc, math.max(9, tot)))
+			handle.SetActive(info.WorldId == selectedWorldId)
 		end
+	end
 
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.fromOffset(100, 12)
-		nameLbl.Size = UDim2.new(1, -108, 0, 34)
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.Font = Enum.Font.FredokaOne
-		nameLbl.TextSize = 15
-		nameLbl.TextWrapped = true
-		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-		nameLbl.TextYAlignment = Enum.TextYAlignment.Top
-		nameLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextPrimary else AnimeTheme.Colors.TextMuted
-		nameLbl.Text = if isUnlocked then def.Name else "???"
-		nameLbl.ZIndex = 49
-		nameLbl.Parent = card
-		AnimeTheme.ApplyTextStroke(nameLbl, 1.6)
+	if renderedWorldId ~= selectedWorldId then
+		table.clear(activeCardsByUnitId)
+		clearChildren(grid)
+		grid.CanvasPosition = Vector2.zero
+		renderedWorldId = selectedWorldId
 
-		local rarLbl = Instance.new("TextLabel")
-		rarLbl.Position = UDim2.fromOffset(100, 50)
-		rarLbl.Size = UDim2.new(1, -108, 0, 18)
-		rarLbl.BackgroundTransparency = 1
-		rarLbl.Font = Enum.Font.GothamBold
-		rarLbl.TextSize = 11
-		rarLbl.TextXAlignment = Enum.TextXAlignment.Left
-		rarLbl.TextColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.TextMuted
-		rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
-		rarLbl.ZIndex = 49
-		rarLbl.Parent = card
+		for idx, def in ipairs(units) do
+			local isUnlocked = discoveredMap[def.Id] == true
+			local rSpec = AnimeTheme.Colors.Rarity[def.Rarity] or AnimeTheme.Colors.Rarity.Common
 
-		local statusHolder = AnimeTheme.CreateInnerCard(
-			card,
-			UDim2.fromOffset(88, 24),
-			UDim2.fromOffset(100, 74),
-			if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder,
-			49
-		)
-		local statusLbl = Instance.new("TextLabel")
-		statusLbl.Size = UDim2.fromScale(1, 1)
-		statusLbl.BackgroundTransparency = 1
-		statusLbl.Font = Enum.Font.GothamBold
-		statusLbl.TextSize = 10
-		statusLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
-		statusLbl.Text = if isUnlocked then "UNLOCKED" else "Locked"
-		statusLbl.ZIndex = 51
-		statusLbl.Parent = statusHolder
+			local card = AnimeTheme.CreateInnerCard(
+				grid,
+				UDim2.fromOffset(240, 108),
+				UDim2.fromOffset(0, 0),
+				if isUnlocked then rSpec.Main else AnimeTheme.Colors.Divider,
+				47
+			)
+			card.Name = "IndexCard_" .. def.Id
+			card.LayoutOrder = idx
+
+			-- Left 84x90 AI slot containing either 3D portrait (unlocked) or AI Icon_IndexLocked (locked)
+			local slotHandle = AnimeTheme.CreateSlotCard(
+				card,
+				UDim2.fromOffset(84, 90),
+				UDim2.new(0, 8, 0.5, -45),
+				if isUnlocked then rSpec.Main else AnimeTheme.Colors.MutedBorder,
+				48,
+				if isUnlocked then rSpec.Bg else AnimeTheme.Colors.SlotBg
+			)
+			AnimeTheme.AttachCardHover(card, card:FindFirstChildOfClass("UIStroke"), slotHandle.Inner, 1.02)
+
+			if isUnlocked then
+				local okPort, errPort = pcall(PortraitAndIconRenderer.AttachUnitBustPortrait, slotHandle.Inner, def.Id, false)
+				if not okPort then
+					warn("[IndexModalUI] Failed bust portrait:", def.Id, errPort)
+				end
+			else
+				AnimeIcons.CreateImage(slotHandle.Inner, "Icon_IndexLocked", {
+					Name = "IndexLockedAI",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromScale(0.84, 0.84),
+					ZIndex = 50,
+				})
+			end
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Position = UDim2.fromOffset(100, 12)
+			nameLbl.Size = UDim2.new(1, -108, 0, 34)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Font = Enum.Font.FredokaOne
+			nameLbl.TextSize = 15
+			nameLbl.TextWrapped = true
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextYAlignment = Enum.TextYAlignment.Top
+			nameLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextPrimary else AnimeTheme.Colors.TextMuted
+			nameLbl.Text = if isUnlocked then def.Name else "???"
+			nameLbl.ZIndex = 49
+			nameLbl.Parent = card
+			AnimeTheme.ApplyTextStroke(nameLbl, 1.6)
+
+			local rarLbl = Instance.new("TextLabel")
+			rarLbl.Position = UDim2.fromOffset(100, 50)
+			rarLbl.Size = UDim2.new(1, -108, 0, 18)
+			rarLbl.BackgroundTransparency = 1
+			rarLbl.Font = Enum.Font.GothamBold
+			rarLbl.TextSize = 11
+			rarLbl.TextXAlignment = Enum.TextXAlignment.Left
+			rarLbl.TextColor3 = if isUnlocked then rSpec.Main else AnimeTheme.Colors.TextMuted
+			rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
+			rarLbl.ZIndex = 49
+			rarLbl.Parent = card
+
+			local statusHolder = AnimeTheme.CreateInnerCard(
+				card,
+				UDim2.fromOffset(88, 24),
+				UDim2.fromOffset(100, 74),
+				if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.MutedBorder,
+				49
+			)
+			local statusLbl = Instance.new("TextLabel")
+			statusLbl.Size = UDim2.fromScale(1, 1)
+			statusLbl.BackgroundTransparency = 1
+			statusLbl.Font = Enum.Font.GothamBold
+			statusLbl.TextSize = 10
+			statusLbl.TextColor3 = if isUnlocked then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextMuted
+			statusLbl.Text = if isUnlocked then "UNLOCKED" else "Locked"
+			statusLbl.ZIndex = 51
+			statusLbl.Parent = statusHolder
+
+			activeCardsByUnitId[def.Id] = {
+				Card = card,
+				SlotCard = slotHandle,
+				NameLabel = nameLbl,
+				RarityLabel = rarLbl,
+				StatusHolder = statusHolder,
+				StatusLabel = statusLbl,
+				IsUnlocked = isUnlocked,
+			}
+		end
+	else
+		for _, def in ipairs(units) do
+			local isUnlocked = discoveredMap[def.Id] == true
+			local cached = activeCardsByUnitId[def.Id]
+			if cached and cached.IsUnlocked ~= isUnlocked then
+				applyIndexCardState(cached, def, isUnlocked)
+			end
+		end
 	end
 
 	-- Bottom AI Progress Bar + World Bonus
@@ -206,18 +320,19 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 		bonusLabel.Text = string.format("+15%% Total Squad Damage World Bonus (%d/%d)", discCount, totalCount)
 	end
 
-	local claimedMap = if profile and profile.ClaimedWorldIndexRewards then profile.ClaimedWorldIndexRewards else {}
-	local alreadyClaimed = claimedMap[selectedWorldId] == true
 	if claimBtnHandle then
 		if alreadyClaimed then
 			claimBtnHandle.SetText("BONUS ACTIVE")
 			claimBtnHandle.SetEnabled(false)
+			AnimeTheme.AttachBreathingCTA(claimBtnHandle.Button, false)
 		elseif discCount >= totalCount then
 			claimBtnHandle.SetText("CLAIM BONUS")
 			claimBtnHandle.SetEnabled(true)
+			AnimeTheme.AttachBreathingCTA(claimBtnHandle.Button, true)
 		else
 			claimBtnHandle.SetText(string.format("%d/%d Unlocked", discCount, totalCount))
 			claimBtnHandle.SetEnabled(false)
+			AnimeTheme.AttachBreathingCTA(claimBtnHandle.Button, false)
 		end
 	end
 end
@@ -237,6 +352,9 @@ function IndexModalUI.Init(_controllers: any)
 			refreshUI(UIComponents.GetProfile())
 		end,
 		OnClosed = function()
+			table.clear(activeCardsByUnitId)
+			renderedWorldId = nil
+			lastRenderedKey = ""
 			if gridScroll then
 				clearChildren(gridScroll)
 			end
@@ -279,13 +397,11 @@ function IndexModalUI.Init(_controllers: any)
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Position = UDim2.fromOffset(4, 4)
 	scroll.Size = UDim2.new(1, -8, 1, -8)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.ScrollBarThickness = 5
 	scroll.ZIndex = 47
 	scroll.Parent = gridPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
 	gridScroll = scroll
 
 	local grid = Instance.new("UIGridLayout")
@@ -295,10 +411,10 @@ function IndexModalUI.Init(_controllers: any)
 	grid.Parent = scroll
 
 	local gPad = Instance.new("UIPadding")
-	gPad.PaddingTop = UDim.new(0, 8)
-	gPad.PaddingLeft = UDim.new(0, 8)
-	gPad.PaddingRight = UDim.new(0, 8)
-	gPad.PaddingBottom = UDim.new(0, 8)
+	gPad.PaddingTop = UDim.new(0, 10)
+	gPad.PaddingLeft = UDim.new(0, 10)
+	gPad.PaddingRight = UDim.new(0, 10)
+	gPad.PaddingBottom = UDim.new(0, 10)
 	gPad.Parent = scroll
 
 	-- Bottom AI Progress Bar + World Bonus Claim
@@ -341,6 +457,7 @@ function IndexModalUI.Init(_controllers: any)
 		TextSize = 14,
 		LightColor = AnimeTheme.Colors.ActionGreen.Light,
 		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = function()
 			if isClaiming then

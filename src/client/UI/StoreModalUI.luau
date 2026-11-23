@@ -66,6 +66,15 @@ local GAMEPASS_CARDS: { GamepassCardSpec } = {
 		ArtKey = "Store_MineOre",
 		NeonColor = Color3.fromHex("#F97316"),
 		TintBg = Color3.fromHex("#1E1007"),
+		FallbackRobux = 249,
+	},
+	{
+		Key = "GP_AutoClick",
+		Title = "Auto-Click",
+		TagPill = "Auto Combat Click",
+		ArtKey = "Store_AutoClick",
+		NeonColor = Color3.fromHex("#38BDF8"),
+		TintBg = Color3.fromHex("#081722"),
 		FallbackRobux = 199,
 	},
 }
@@ -135,6 +144,7 @@ local initialized = false
 local started = false
 local activeTab: StoreTab = "Gamepasses"
 local isBusy = false
+local modalShell: UIComponents.ModalShellHandle? = nil
 
 local tabHandles: { [StoreTab]: AnimeTheme.PillTabHandle } = {}
 local gamepassPage: Frame? = nil
@@ -275,7 +285,7 @@ local function buildStoreCard(
 		48,
 		tintBg
 	)
-	AnimeIcons.CreateImage(iconSlot.Inner, artKey, {
+	local storeIcon = AnimeIcons.CreateImage(iconSlot.Inner, artKey, {
 		Name = "StoreCardIconAI",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -283,6 +293,7 @@ local function buildStoreCard(
 		DropShadow = true,
 		ZIndex = 50,
 	})
+	AnimeTheme.AttachCardHover(card, card:FindFirstChildOfClass("UIStroke"), storeIcon, 1.02)
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Position = UDim2.fromOffset(8, 100)
@@ -290,30 +301,41 @@ local function buildStoreCard(
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.FredokaOne
 	titleLbl.TextSize = 16
+	titleLbl.TextScaled = true
 	titleLbl.TextColor3 = neonColor
 	titleLbl.Text = title
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLbl.ZIndex = 49
 	titleLbl.Parent = card
+	local titleConstraint = Instance.new("UITextSizeConstraint")
+	titleConstraint.MinTextSize = 11
+	titleConstraint.MaxTextSize = 16
+	titleConstraint.Parent = titleLbl
 	AnimeTheme.ApplyTextStroke(titleLbl, 1.6)
 
 	local pillBox = AnimeTheme.CreateInnerCard(
 		card,
-		UDim2.new(1, -26, 0, 24),
+		UDim2.new(1, -20, 0, 24),
 		UDim2.new(0.5, 0, 0, 134),
 		AnimeTheme.Colors.MutedBorder,
 		48,
 		Vector2.new(0.5, 0)
 	)
 	local pillLbl = Instance.new("TextLabel")
-	pillLbl.Size = UDim2.fromScale(1, 1)
+	pillLbl.Position = UDim2.fromOffset(4, 0)
+	pillLbl.Size = UDim2.new(1, -8, 1, 0)
 	pillLbl.BackgroundTransparency = 1
 	pillLbl.Font = Enum.Font.GothamBold
 	pillLbl.TextSize = 11
+	pillLbl.TextScaled = true
 	pillLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 	pillLbl.Text = pillText
 	pillLbl.ZIndex = 50
 	pillLbl.Parent = pillBox
+	local pillConstraint = Instance.new("UITextSizeConstraint")
+	pillConstraint.MinTextSize = 8
+	pillConstraint.MaxTextSize = 11
+	pillConstraint.Parent = pillLbl
 
 	local buyBtn = AnimeTheme.CreateJuicyButtonHandle({
 		Parent = card,
@@ -325,6 +347,7 @@ local function buildStoreCard(
 		LightColor = AnimeTheme.Colors.ActionGreen.Light,
 		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
 		IconKey = "Store_RobuxIcon",
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = onBuy,
 	})
@@ -347,6 +370,7 @@ function StoreModalUI.Init(_controllers: any)
 			refreshFromProfile(UIComponents.GetProfile())
 		end,
 	})
+	modalShell = shell
 
 	-- TopBarSlot: 3 Pill Tabs (Gamepasses, Boosts & Items, Codes)
 	local topLayout = Instance.new("UIListLayout")
@@ -360,11 +384,11 @@ function StoreModalUI.Init(_controllers: any)
 		setTab("Gamepasses")
 	end, 1, 56)
 
-	tabHandles.Boosts = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Boosts & Items", UDim2.fromOffset(132, 28), AnimeTheme.Colors.ActionOrange.Dark, function()
+	tabHandles.Boosts = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Boosts & Items", UDim2.fromOffset(132, 28), AnimeTheme.Colors.Achievements.Neon, function()
 		setTab("Boosts")
 	end, 2, 56)
 
-	tabHandles.Codes = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Codes", UDim2.fromOffset(92, 28), AnimeTheme.Colors.Equipment.Dark, function()
+	tabHandles.Codes = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Codes", UDim2.fromOffset(92, 28), AnimeTheme.Colors.Inventory.Neon, function()
 		setTab("Codes")
 	end, 3, 56)
 
@@ -387,11 +411,11 @@ function StoreModalUI.Init(_controllers: any)
 	})
 
 	local introTitle = Instance.new("TextLabel")
-	introTitle.Position = UDim2.fromOffset(44, 3)
-	introTitle.Size = UDim2.new(1, -56, 0, 18)
+	introTitle.Position = UDim2.fromOffset(44, 5)
+	introTitle.Size = UDim2.new(1, -56, 0, 16)
 	introTitle.BackgroundTransparency = 1
 	introTitle.Font = Enum.Font.FredokaOne
-	introTitle.TextSize = 15
+	introTitle.TextSize = 14
 	introTitle.TextXAlignment = Enum.TextXAlignment.Left
 	introTitle.TextColor3 = AnimeTheme.Colors.TextPink
 	introTitle.Text = "Exclusive Multiverse Store"
@@ -401,15 +425,16 @@ function StoreModalUI.Init(_controllers: any)
 
 	local introSub = Instance.new("TextLabel")
 	introSub.Position = UDim2.fromOffset(44, 21)
-	introSub.Size = UDim2.new(1, -56, 0, 15)
+	introSub.Size = UDim2.new(1, -56, 0, 14)
 	introSub.BackgroundTransparency = 1
-	introSub.Font = Enum.Font.Gotham
+	introSub.Font = Enum.Font.GothamBold
 	introSub.TextSize = 11
 	introSub.TextXAlignment = Enum.TextXAlignment.Left
 	introSub.TextColor3 = AnimeTheme.Colors.TextSecondary
 	introSub.Text = "Permanent upgrades & boosts for your squad"
 	introSub.ZIndex = 48
 	introSub.Parent = intro
+	AnimeTheme.ApplyTextConstraint(introSub, 8, 11)
 
 	-- ==================== TAB 1: GAMEPASSES ====================
 	local gpPage = Instance.new("Frame")
@@ -427,8 +452,9 @@ function StoreModalUI.Init(_controllers: any)
 	rowFrame.ZIndex = 46
 	rowFrame.Parent = gpPage
 
-	local gapScale = 0.016
-	local cardScaleW = (1 - gapScale * 3) / 4
+	local gapScale = 0.012
+	local cardCount = math.max(1, #GAMEPASS_CARDS)
+	local cardScaleW = (1 - gapScale * (cardCount - 1)) / cardCount
 	for idx, spec in ipairs(GAMEPASS_CARDS) do
 		local gpCfg = (GameConfig.Monetization.Gamepasses :: { [string]: any })[spec.Key]
 		local robux = if gpCfg and gpCfg.Robux then gpCfg.Robux else spec.FallbackRobux
@@ -497,13 +523,14 @@ function StoreModalUI.Init(_controllers: any)
 	rDesc.Position = UDim2.fromOffset(80, 29)
 	rDesc.Size = UDim2.new(0.56, 0, 0, 16)
 	rDesc.BackgroundTransparency = 1
-	rDesc.Font = Enum.Font.Gotham
+	rDesc.Font = Enum.Font.GothamBold
 	rDesc.TextSize = 11
 	rDesc.TextXAlignment = Enum.TextXAlignment.Left
 	rDesc.TextColor3 = AnimeTheme.Colors.TextPrimary
 	rDesc.Text = "Reroll selected unit potential (Guaranteed B, A, or S)"
 	rDesc.ZIndex = 49
 	rDesc.Parent = goldBanner
+	AnimeTheme.ApplyTextConstraint(rDesc, 8, 11)
 
 	local rTarget = Instance.new("TextLabel")
 	rTarget.Position = UDim2.fromOffset(80, 48)
@@ -631,6 +658,7 @@ function StoreModalUI.Init(_controllers: any)
 		TextSize = 14,
 		LightColor = AnimeTheme.Colors.ActionGreen.Light,
 		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = function()
 			submitCode(pInput.Text)
@@ -641,26 +669,25 @@ function StoreModalUI.Init(_controllers: any)
 	local bPage = Instance.new("ScrollingFrame")
 	bPage.Position = UDim2.fromOffset(0, 48)
 	bPage.Size = UDim2.new(1, 0, 1, -48)
-	bPage.BackgroundTransparency = 1
-	bPage.BorderSizePixel = 0
 	bPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	bPage.CanvasSize = UDim2.new(0, 0, 0, 0)
-	bPage.ScrollBarThickness = 5
 	bPage.Visible = false
 	bPage.ZIndex = 46
 	bPage.Parent = shell.ContentArea
+	AnimeTheme.StyleScrollingFrame(bPage)
 	boostsPage = bPage
 
 	local bGrid = Instance.new("UIGridLayout")
-	bGrid.CellSize = UDim2.fromOffset(186, 218)
-	bGrid.CellPadding = UDim2.fromOffset(12, 12)
+	bGrid.CellSize = UDim2.fromOffset(180, 218)
+	bGrid.CellPadding = UDim2.fromOffset(10, 12)
 	bGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	bGrid.Parent = bPage
 
 	local bPad = Instance.new("UIPadding")
-	bPad.PaddingTop = UDim.new(0, 4)
-	bPad.PaddingLeft = UDim.new(0, 4)
-	bPad.PaddingBottom = UDim.new(0, 8)
+	bPad.PaddingTop = UDim.new(0, 10)
+	bPad.PaddingLeft = UDim.new(0, 10)
+	bPad.PaddingRight = UDim.new(0, 10)
+	bPad.PaddingBottom = UDim.new(0, 10)
 	bPad.Parent = bPage
 
 	for idx, bSpec in ipairs(BOOST_CARDS) do
@@ -671,7 +698,7 @@ function StoreModalUI.Init(_controllers: any)
 			bSpec.Key,
 			idx,
 			nil,
-			UDim2.fromOffset(186, 218),
+			UDim2.fromOffset(180, 218),
 			bSpec.Title,
 			bSpec.TagPill,
 			bSpec.ArtKey,
@@ -759,6 +786,7 @@ function StoreModalUI.Init(_controllers: any)
 		TextSize = 17,
 		LightColor = AnimeTheme.Colors.ActionGreen.Light,
 		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = function()
 			submitCode(cBox.Text)
@@ -809,6 +837,7 @@ function StoreModalUI.Init(_controllers: any)
 		TextSize = 15,
 		LightColor = AnimeTheme.Colors.ActionGold.Light,
 		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = function()
 			invokeRetention({ Action = "ClaimGroupReward" })
@@ -825,7 +854,12 @@ function StoreModalUI.Start()
 	started = true
 
 	UIComponents.EnsureProfileSyncStarted()
-	UIComponents.OnProfileChanged(refreshFromProfile)
+	UIComponents.OnProfileChanged(function(profile: Types.PlayerProfileData)
+		if not modalShell or not modalShell.IsOpen() then
+			return
+		end
+		refreshFromProfile(profile)
+	end)
 end
 
 return StoreModalUI

@@ -50,6 +50,10 @@ ASSET_SPECS: List[Tuple[str, str, str]] = [
     ("hud_coin.png", f"{PREFIX_ICON}, shiny beveled golden anime coin with a star-crest emblem in the center, rich metallic gold highlights, {BG_GREEN}", "1:1"),
     ("hud_skill.png", f"{PREFIX_ICON}, blazing fiery orange and bright yellow anime energy shockwave burst icon with sharp jagged aura spikes, {BG_GREEN}", "1:1"),
     ("hud_sprint.png", f"{PREFIX_ICON}, dynamic stylized anime winged lightning speed bolt in glowing white and neon emerald green with wind streaks, {BG_MAGENTA}", "1:1"),
+    ("hud_teleport.png", f"{PREFIX_ICON}, glowing dimensional anime teleport vortex orb with swirling electric cyan magic rings and radiant core sparks, {BG_GREEN}", "1:1"),
+    ("hud_autoclick.png", f"{PREFIX_ICON}, dynamic stylized anime electric cyan and bright white energy cursor pointer tapping with crisp glowing concentric rapid-tap shockwave rings and kinetic sparks, {BG_MAGENTA}", "1:1"),
+    ("nav_inventory.png", f"{PREFIX_ICON}, sleek anime RPG adventurer treasure satchel backpack in obsidian navy and teal glowing accents with golden buckle, {BG_GREEN}", "1:1"),
+    ("nav_profile.png", f"{PREFIX_ICON}, royal blue and radiant gold anime hero crest emblem shield with crisp glowing star core, {BG_GREEN}", "1:1"),
 
     # Group B
     ("frame_hud_store_banner.png", "2D anime game UI wide horizontal rectangular button frame centered with clean margin, deep obsidian dark plum interior with subtle dark botanical texture, double-layer glowing hot pink neon outer border and thin inner neon line, rounded corners, sleek anime RPG style, no text, no letters, isolated on flat pure neon green #00FF00", "16:9"),

@@ -13,6 +13,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local UITheme = require(script.Parent.UITheme)
+local AnimeTheme = require(script.Parent.AnimeTheme)
 local UIComponents = require(script.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
@@ -89,6 +90,8 @@ local selectedRaidWorld: Types.WorldId = "DragonBall"
 local cachedRaidRooms: { any } = {}
 local cachedLeaderboards: any = nil
 
+local lastStationFingerprints: { [StationType]: string } = {}
+
 local currentCutsceneFrame: Frame? = nil
 
 type ProximityCellHandle = {
@@ -158,11 +161,12 @@ local function makeLabel(
 	lbl.Font = font or UITheme.Fonts.Primary
 	lbl.Text = text
 	lbl.TextSize = textSize
-	lbl.TextColor3 = color or UITheme.Colors.TextWhite
+	lbl.TextColor3 = color or AnimeTheme.Colors.TextPrimary
 	lbl.TextXAlignment = alignX or Enum.TextXAlignment.Left
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.ZIndex = zIndex or 56
 	lbl.Parent = parent
+	AnimeTheme.ApplyTextConstraint(lbl, math.max(7, math.floor(textSize * 0.65)), textSize)
 	UIComponents.ApplyTextStroke(lbl, strokeThick or UITheme.Stroke.SmallThickness)
 	return lbl
 end
@@ -172,49 +176,53 @@ local function makeCardFrame(parent: Instance, name: string, size: UDim2, pos: U
 	f.Name = name
 	f.Size = size
 	f.Position = pos
-	f.BackgroundColor3 = bgColor or UITheme.Colors.CardSurface
+	local baseBg = bgColor or AnimeTheme.Colors.CardBg
+	f.BackgroundColor3 = Color3.new(1, 1, 1)
 	f.BorderSizePixel = 0
 	f.ZIndex = 54
 	f.Parent = parent
 
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UITheme.Corners.RowCard
-	c.Parent = f
+	AnimeTheme.AddCorner(f, UITheme.Corners.RowCard)
+	AnimeTheme.AddGradient(f, baseBg, baseBg:Lerp(AnimeTheme.Colors.ShellBg, 0.25), 90)
 
-	local s = Instance.new("UIStroke")
-	s.Color = strokeColor or UITheme.Colors.RecessedBorder
-	s.Thickness = 2
-	s.Parent = f
+	local hasAccent = (strokeColor ~= nil and strokeColor ~= UITheme.Colors.RecessedBorder)
+	local s = AnimeTheme.AddGlassStroke(
+		f,
+		if hasAccent then strokeColor else AnimeTheme.Colors.GlassEdge,
+		if hasAccent then 1.6 else 1.0,
+		if hasAccent then 0.16 else 0.85
+	)
+	s.Name = "CardStroke"
 
 	return f
 end
 
 local function styleRpgSubPanel(panel: Frame, accentColor: Color3?, cornerRadiusPx: number?)
-	panel.BackgroundColor3 = Color3.fromHex("#0B0F19")
+	panel.BackgroundColor3 = Color3.new(1, 1, 1)
 	panel.BorderSizePixel = 0
 
 	local pCorner = Instance.new("UICorner")
-	pCorner.CornerRadius = UDim.new(0, cornerRadiusPx or 10)
+	pCorner.CornerRadius = UDim.new(0, cornerRadiusPx or 12)
 	pCorner.Parent = panel
 
 	local pGrad = Instance.new("UIGradient")
 	pGrad.Rotation = 90
-	pGrad.Color = ColorSequence.new(Color3.fromHex("#0E1320"), Color3.fromHex("#07090F"))
+	pGrad.Color = ColorSequence.new(AnimeTheme.Colors.PanelBg, AnimeTheme.Colors.ShellBgBottom)
 	pGrad.Parent = panel
 
 	local pStroke = Instance.new("UIStroke")
 	pStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pStroke.Color = accentColor or Color3.fromHex("#38BDF8")
+	pStroke.Color = accentColor or AnimeTheme.Colors.Station.Light
 	pStroke.Thickness = 1.6
-	pStroke.Transparency = 0.25
+	pStroke.Transparency = 0.22
 	pStroke.Parent = panel
 
 	local topHighlight = Instance.new("Frame")
 	topHighlight.Name = "TopInnerHighlight"
 	topHighlight.Position = UDim2.fromOffset(10, 1)
 	topHighlight.Size = UDim2.new(1, -20, 0, 1)
-	topHighlight.BackgroundColor3 = accentColor or Color3.fromHex("#38BDF8")
-	topHighlight.BackgroundTransparency = 0.72
+	topHighlight.BackgroundColor3 = AnimeTheme.Colors.GlassEdge
+	topHighlight.BackgroundTransparency = 0.86
 	topHighlight.BorderSizePixel = 0
 	topHighlight.ZIndex = panel.ZIndex + 1
 	topHighlight.Parent = panel
@@ -243,7 +251,7 @@ local function createRpgBevelButton(cfg: {
 		Size = cfg.Size,
 		Position = cfg.Position,
 		TextSize = cfg.TextSize,
-		CornerRadius = UDim.new(0, 10),
+		CornerRadius = UDim.new(0.14, 0),
 		ZIndex = baseZ,
 		OnActivated = cfg.OnActivated,
 	})
@@ -252,23 +260,22 @@ local function createRpgBevelButton(cfg: {
 		local emblemBadge = Instance.new("Frame")
 		emblemBadge.Name = "EmblemBadge"
 		emblemBadge.AnchorPoint = Vector2.new(0, 0.5)
-		emblemBadge.Position = UDim2.new(0, 12, 0.5, -1)
+		emblemBadge.Position = UDim2.new(0, 10, 0.5, -1)
 		emblemBadge.Size = UDim2.fromOffset(28, 28)
-		emblemBadge.BackgroundColor3 = Color3.fromRGB(12, 16, 28)
-		emblemBadge.BackgroundTransparency = 0.35
+		emblemBadge.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+		emblemBadge.BackgroundTransparency = 0.42
 		emblemBadge.BorderSizePixel = 0
 		emblemBadge.ZIndex = baseZ + 3
 		emblemBadge.Parent = handle.Button
 
-		local emblemCorner = Instance.new("UICorner")
-		emblemCorner.CornerRadius = UITheme.Corners.Pill
-		emblemCorner.Parent = emblemBadge
+		AnimeTheme.AddCorner(emblemBadge, UITheme.Corners.Pill)
+		AnimeTheme.AddGlassStroke(emblemBadge, AnimeTheme.Colors.GlassEdge, 1.0, 0.72)
 
 		local emblemIcon = Instance.new("Frame")
 		emblemIcon.Name = "EmblemIcon"
 		emblemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
 		emblemIcon.Position = UDim2.fromScale(0.5, 0.5)
-		emblemIcon.Size = UDim2.fromOffset(20, 20)
+		emblemIcon.Size = UDim2.fromOffset(22, 22)
 		emblemIcon.BackgroundTransparency = 1
 		emblemIcon.ZIndex = baseZ + 4
 		emblemIcon.Parent = emblemBadge
@@ -283,9 +290,79 @@ local function createRpgBevelButton(cfg: {
 
 	handle.Label.Font = UITheme.Fonts.Primary
 	handle.Label.ZIndex = baseZ + 4
-	UIComponents.ApplyTextStroke(handle.Label, 2.2)
+	AnimeTheme.ApplyTextConstraint(handle.Label, 8, cfg.TextSize)
+	UIComponents.ApplyTextStroke(handle.Label, 2.0)
 
 	return handle
+end
+
+local function attachSparkCTA(handle: UIComponents.GlossyButtonHandle, sparkColor: Color3?, isBreathing: boolean?): UIComponents.GlossyButtonHandle
+	handle.Button.Activated:Connect(function()
+		AnimeTheme.EmitSparkBurst(handle.Button, sparkColor)
+	end)
+	if isBreathing then
+		AnimeTheme.AttachBreathingCTA(handle.Button, true)
+	end
+	return handle
+end
+
+local function resolveStationAccent(station: StationType): { Light: Color3, Dark: Color3, Neon: Color3 }
+	if station == "Egg" then
+		return AnimeTheme.Colors.Index
+	elseif station == "Mine" then
+		return AnimeTheme.Colors.Inventory
+	elseif station == "Trial" or station == "Leaderboards" then
+		return AnimeTheme.Colors.Profile
+	elseif station == "Raid" then
+		return AnimeTheme.Colors.Raid
+	end
+	return AnimeTheme.Colors.Achievements
+end
+
+local function applyStationThemeToShell(station: StationType)
+	local shell = modalShell
+	if not shell then
+		return
+	end
+	local root = shell.WindowHandle.Root
+	local accent = resolveStationAccent(station)
+	local ns = root:FindFirstChild("NeonStroke")
+	if ns and ns:IsA("UIStroke") then
+		local grad = ns:FindFirstChildOfClass("UIGradient")
+		if grad then
+			grad.Color = ColorSequence.new(accent.Light, accent.Dark)
+		end
+	end
+	local obsidian = root:FindFirstChild("ObsidianInterior")
+	if obsidian then
+		local tile = obsidian:FindFirstChild("PatternTile")
+		if tile and tile:IsA("ImageLabel") then
+			tile.ImageColor3 = accent.Neon
+		end
+	end
+	local ribbon = root:FindFirstChild("RibbonHeader")
+	if ribbon and ribbon:IsA("Frame") then
+		ribbon.BackgroundColor3 = accent.Dark:Lerp(AnimeTheme.Colors.ShellBg, 0.42)
+		local rGrad = ribbon:FindFirstChildOfClass("UIGradient")
+		if rGrad then
+			rGrad.Color = ColorSequence.new(accent.Light:Lerp(AnimeTheme.Colors.ShellBgBottom, 0.55), AnimeTheme.Colors.ShellBg)
+		end
+		local rStroke = ribbon:FindFirstChild("NeonStroke")
+		if rStroke and rStroke:IsA("UIStroke") then
+			local rsGrad = rStroke:FindFirstChildOfClass("UIGradient")
+			if rsGrad then
+				rsGrad.Color = ColorSequence.new(accent.Light, accent.Dark)
+			end
+		end
+		local strip = ribbon:FindFirstChild("AccentStrip")
+		if strip and strip:IsA("Frame") then
+			strip.BackgroundColor3 = accent.Light
+			local sGrad = strip:FindFirstChildOfClass("UIGradient")
+			if sGrad then
+				sGrad.Color = ColorSequence.new(accent.Light, accent.Neon)
+			end
+		end
+	end
 end
 
 local function getGearIconType(slot: string): string
@@ -325,8 +402,10 @@ end
 local function getBaseEggPoolForWorld(worldId: Types.WorldId): { { Def: Types.UnitDefinition, ChancePct: number } }
 	local unitsInWorld: { Types.UnitDefinition } = {}
 	local countByRarity: { [string]: number } = {}
+	local seenIds: { [string]: boolean } = {}
 	for _, def in pairs(GameConfig.Units) do
-		if def.WorldId == worldId and def.IsBaseIndexUnit then
+		if def.WorldId == worldId and def.IsBaseIndexUnit and not seenIds[def.Id] then
+			seenIds[def.Id] = true
 			table.insert(unitsInWorld, def)
 			countByRarity[def.Rarity] = (countByRarity[def.Rarity] or 0) + 1
 		end
@@ -387,8 +466,8 @@ function WorldStationModalsUI.PlaySummonCutscene(unitId: string, rarity: string,
 	local overlay = Instance.new("TextButton")
 	overlay.Name = "SummonCutsceneOverlay"
 	overlay.Size = UDim2.fromScale(1, 1)
-	overlay.BackgroundColor3 = Color3.fromRGB(6, 10, 18)
-	overlay.BackgroundTransparency = 0.2
+	overlay.BackgroundColor3 = AnimeTheme.Colors.ShellBg
+	overlay.BackgroundTransparency = 0.16
 	overlay.Text = ""
 	overlay.AutoButtonColor = false
 	overlay.ZIndex = 120
@@ -400,29 +479,28 @@ function WorldStationModalsUI.PlaySummonCutscene(unitId: string, rarity: string,
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
 	card.Size = UDim2.fromOffset(360, 420)
-	card.BackgroundColor3 = UITheme.Colors.ModalBody
+	card.BackgroundColor3 = Color3.new(1, 1, 1)
 	card.BorderSizePixel = 0
 	card.ZIndex = 122
 	card.Parent = overlay
 
-	local cc = Instance.new("UICorner")
-	cc.CornerRadius = UDim.new(0, 22)
-	cc.Parent = card
-
-	local cs = Instance.new("UIStroke")
-	cs.Color = rVis.Stroke
-	cs.Thickness = 4.5
-	cs.Parent = card
+	AnimeTheme.AddCorner(card, UDim.new(0.035, 0))
+	AnimeTheme.AddNeonStroke(card, rVis.Stroke, rVis.BgBottom, 3.6)
 
 	local grad = Instance.new("UIGradient")
 	grad.Rotation = 90
-	grad.Color = ColorSequence.new(rVis.BgTop, rVis.BgBottom)
+	grad.Color = ColorSequence.new(rVis.BgTop:Lerp(AnimeTheme.Colors.DeepSlate, 0.35), AnimeTheme.Colors.ShellBg)
 	grad.Parent = card
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.45
 	scale.Parent = card
 	TweenService:Create(scale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+	task.delay(0.18, function()
+		if card.Parent then
+			AnimeTheme.EmitSparkBurst(card, rVis.Stroke)
+		end
+	end)
 
 	makeLabel(card, "SUMMONED!", UDim2.new(1, -20, 0, 34), UDim2.fromOffset(10, 12), 26, UITheme.Colors.TextGold, Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 3.0)
 
@@ -468,7 +546,7 @@ end
 -- ============================================================================
 -- STATION 1: EGG (SUMMON EGG)
 -- ============================================================================
-local refreshStationContent: (station: StationType) -> ()
+local refreshStationContent: (station: StationType, force: boolean?) -> ()
 
 local function startAutoHatchLoop()
 	if autoHatchLoopRunning then
@@ -770,6 +848,7 @@ local function makePopupLabel(
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.ZIndex = zIndex
 	lbl.Parent = parent
+	AnimeTheme.ApplyTextConstraint(lbl, math.max(7, math.floor(textSize * 0.68)), textSize)
 	return lbl
 end
 
@@ -834,6 +913,7 @@ local function updateProximityDynamicStates(profile: Types.PlayerProfileData?)
 	if proximityAutoBtn then
 		proximityAutoBtn.SetText(if isAutoEnabled then "[T] Auto: ON" else "[T] Auto")
 		proximityAutoBtn.SetPreset(if isAutoEnabled then "Cyan" else "Gold")
+		AnimeTheme.AttachBreathingCTA(proximityAutoBtn.Button, isAutoEnabled)
 	end
 
 	for _, pill in ipairs(proximityFilterPills) do
@@ -845,11 +925,11 @@ local function updateProximityDynamicStates(profile: Types.PlayerProfileData?)
 			pill.Stroke.Color = Color3.fromRGB(239, 68, 68)
 			pill.Stroke.Thickness = 2.0
 			pill.Stroke.Transparency = 0
-			pill.Label.TextColor3 = UITheme.Colors.TextWhite
+			pill.Label.TextColor3 = AnimeTheme.Colors.TextPrimary
 			pill.XBadge.Visible = true
 		else
 			pill.BgFill.BackgroundTransparency = 0.08
-			pill.Gradient.Color = ColorSequence.new(Color3.fromRGB(30, 41, 59), Color3.fromRGB(15, 23, 42))
+			pill.Gradient.Color = ColorSequence.new(AnimeTheme.Colors.CardBg, AnimeTheme.Colors.DeepSlate)
 			pill.Stroke.Color = rVis.Stroke
 			pill.Stroke.Thickness = 1.6
 			pill.Stroke.Transparency = 0.15
@@ -931,7 +1011,7 @@ local function refreshProximityEggPopup()
 	pityBarBg.Name = "SinglePityBar"
 	pityBarBg.Size = UDim2.new(1, -24, 0, 24)
 	pityBarBg.Position = UDim2.fromOffset(12, 38)
-	pityBarBg.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	pityBarBg.BackgroundColor3 = AnimeTheme.Colors.DeepSlate
 	pityBarBg.BorderSizePixel = 0
 	pityBarBg.ClipsDescendants = true
 	pityBarBg.ZIndex = 33
@@ -1062,7 +1142,7 @@ local function refreshProximityEggPopup()
 
 		local pillGrad = Instance.new("UIGradient")
 		pillGrad.Rotation = 90
-		pillGrad.Color = ColorSequence.new(Color3.fromRGB(30, 41, 59), Color3.fromRGB(15, 23, 42))
+		pillGrad.Color = ColorSequence.new(AnimeTheme.Colors.CardBg, AnimeTheme.Colors.DeepSlate)
 		pillGrad.Parent = bgFill
 
 		local pillStroke = Instance.new("UIStroke")
@@ -1075,8 +1155,8 @@ local function refreshProximityEggPopup()
 		local pillLbl = makePopupLabel(
 			pillBtn,
 			rar,
-			UDim2.new(1, -6, 1, 0),
-			UDim2.fromOffset(3, 0),
+			UDim2.new(1, -8, 1, 0),
+			UDim2.fromOffset(4, 0),
 			10,
 			rVis.TextColor,
 			Enum.TextXAlignment.Center,
@@ -1084,7 +1164,12 @@ local function refreshProximityEggPopup()
 			35
 		)
 		pillLbl.TextYAlignment = Enum.TextYAlignment.Center
+		pillLbl.TextScaled = true
 		pillLbl.TextTruncate = Enum.TextTruncate.None
+		local pillTextConstraint = Instance.new("UITextSizeConstraint")
+		pillTextConstraint.MinTextSize = 7
+		pillTextConstraint.MaxTextSize = 10
+		pillTextConstraint.Parent = pillLbl
 		UIComponents.ApplyTextStroke(pillLbl, 1.4)
 
 		local pxBadge = Instance.new("Frame")
@@ -1213,9 +1298,7 @@ local function refreshProximityEggPopup()
 			cardGrad.Parent = cardBtn
 		end
 
-		local cardScale = Instance.new("UIScale")
-		cardScale.Scale = 1
-		cardScale.Parent = cardBtn
+		AnimeTheme.AttachCardHover(cardBtn, cardStroke, nil, 1.02)
 
 		local portHolder = Instance.new("Frame")
 		portHolder.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1244,7 +1327,7 @@ local function refreshProximityEggPopup()
 			local dimCover = Instance.new("Frame")
 			dimCover.Name = "AutoDeleteDim"
 			dimCover.Size = UDim2.fromScale(1, 1)
-			dimCover.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+			dimCover.BackgroundColor3 = AnimeTheme.Colors.DeepSlate
 			dimCover.BackgroundTransparency = 0.52
 			dimCover.BorderSizePixel = 0
 			dimCover.Visible = false
@@ -1296,12 +1379,7 @@ local function refreshProximityEggPopup()
 			})
 
 			cardBtn.Activated:Connect(function()
-				TweenService:Create(cardScale, TweenInfo.new(0.08), { Scale = 0.92 }):Play()
-				task.delay(0.08, function()
-					if cardScale.Parent then
-						TweenService:Create(cardScale, TweenInfo.new(0.1), { Scale = 1.0 }):Play()
-					end
-				end)
+				AnimeTheme.EmitSparkBurst(cardBtn, rVis.Stroke)
 				toggleAutoDeleteRarity(rarKey)
 			end)
 		end
@@ -1325,7 +1403,7 @@ local function refreshProximityEggPopup()
 	actionsLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	actionsLayout.Parent = actionsRow
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = actionsRow,
 		Name = "Hatch1Btn",
 		Text = "[E] x1",
@@ -1338,9 +1416,9 @@ local function refreshProximityEggPopup()
 		OnActivated = function()
 			executeEggRoll(worldId, 1)
 		end,
-	})
+	}), AnimeTheme.Colors.ActionGreen.Light, false)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = actionsRow,
 		Name = "Hatch3Btn",
 		Text = "[R] x3",
@@ -1353,9 +1431,9 @@ local function refreshProximityEggPopup()
 		OnActivated = function()
 			executeEggRoll(worldId, 3)
 		end,
-	})
+	}), AnimeTheme.Colors.Index.Neon, false)
 
-	proximityAutoBtn = UIComponents.CreateGlossyButton({
+	proximityAutoBtn = attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = actionsRow,
 		Name = "AutoHatchBtn",
 		Text = "[T] Auto",
@@ -1368,7 +1446,7 @@ local function refreshProximityEggPopup()
 		OnActivated = function()
 			toggleEggAutoHatch(worldId, UIComponents.GetProfile())
 		end,
-	})
+	}), AnimeTheme.Colors.Achievements.Neon, false)
 
 	updateProximityDynamicStates(profile)
 end
@@ -1399,29 +1477,15 @@ local function ensureProximityEggPopup()
 	popup.AnchorPoint = Vector2.new(0.5, 0.5)
 	popup.Position = UDim2.fromScale(0.68, 0.50)
 	popup.Size = UDim2.fromOffset(PROXIMITY_POPUP_W, PROXIMITY_POPUP_H)
-	popup.BackgroundColor3 = Color3.fromHex("#07090F")
+	popup.BackgroundColor3 = Color3.new(1, 1, 1)
 	popup.BorderSizePixel = 0
 	popup.Visible = false
 	popup.ZIndex = 30
 	popup.Parent = hudLayer
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 16)
-	corner.Parent = popup
-
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = Color3.fromHex("#FBBF24")
-	stroke.Thickness = 2.8
-	stroke.Parent = popup
-
-	local bgGrad = Instance.new("UIGradient")
-	bgGrad.Rotation = 90
-	bgGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromHex("#0D111C")),
-		ColorSequenceKeypoint.new(1, Color3.fromHex("#07090F")),
-	})
-	bgGrad.Parent = popup
+	AnimeTheme.AddCorner(popup, UDim.new(0.035, 0))
+	AnimeTheme.AddNeonStroke(popup, AnimeTheme.Colors.Index.Light, AnimeTheme.Colors.Index.Dark, 2.6)
+	AnimeTheme.AddGradient(popup, AnimeTheme.Colors.DeepSlate, AnimeTheme.Colors.ShellBg, 90)
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.72
@@ -1607,7 +1671,7 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 	local pityBg = Instance.new("Frame")
 	pityBg.Size = UDim2.new(1, -20, 0, 20)
 	pityBg.Position = UDim2.fromOffset(10, 222)
-	pityBg.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	pityBg.BackgroundColor3 = AnimeTheme.Colors.DeepSlate
 	pityBg.BorderSizePixel = 0
 	pityBg.ClipsDescendants = true
 	pityBg.ZIndex = 55
@@ -1660,7 +1724,7 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 	)
 
 	-- 3 Hatch Buttons
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "Hatch x1",
 		Size = UDim2.new(0.48, -12, 0, 44),
@@ -1670,9 +1734,9 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 		OnActivated = function()
 			executeEggRoll(selectedEggWorld, 1)
 		end,
-	})
+	}), AnimeTheme.Colors.ActionGreen.Light, false)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "Hatch x3",
 		Size = UDim2.new(0.48, -12, 0, 44),
@@ -1682,10 +1746,10 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 		OnActivated = function()
 			executeEggRoll(selectedEggWorld, 3)
 		end,
-	})
+	}), AnimeTheme.Colors.Index.Neon, false)
 
 	local isAutoEnabled = if profile and profile.AutoGacha then profile.AutoGacha.AutoOpenEnabled else false
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = if isAutoEnabled then "Auto Hatch: ON (FREE)" else "Auto Hatch (FREE)",
 		Size = UDim2.new(1, -20, 0, 44),
@@ -1695,7 +1759,7 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 		OnActivated = function()
 			toggleEggAutoHatch(selectedEggWorld, profile)
 		end,
-	})
+	}), AnimeTheme.Colors.Achievements.Neon, isAutoEnabled)
 
 	-- Right Panel: 9 Unit Pool Grid + Auto-Delete / Auto-Fuse Filters
 	local eggCfg = GameConfig.Gacha.Eggs[selectedEggWorld]
@@ -1730,6 +1794,7 @@ local function buildEggStation(container: Frame, profile: Types.PlayerProfileDat
 		local rVis = UITheme.GetRarityVisual(def.Rarity)
 		local card = makeCardFrame(gridFrame, def.Id, UDim2.fromOffset(152, 80), UDim2.new(), rVis.BgTop, rVis.Stroke)
 		card.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(card, nil, nil, 1.02)
 
 		local portHolder = Instance.new("Frame")
 		portHolder.Size = UDim2.fromOffset(60, 68)
@@ -1791,8 +1856,8 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	makeLabel(leftPanel, "Evolvable Units", UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 8), 15, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -40)
-	scroll.Position = UDim2.fromOffset(8, 34)
+	scroll.Size = UDim2.new(1, -12, 1, -40)
+	scroll.Position = UDim2.fromOffset(6, 34)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
@@ -1800,6 +1865,13 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
 	scroll.Parent = leftPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
+	local sPad = Instance.new("UIPadding")
+	sPad.PaddingTop = UDim.new(0, 6)
+	sPad.PaddingLeft = UDim.new(0, 10)
+	sPad.PaddingRight = UDim.new(0, 10)
+	sPad.PaddingBottom = UDim.new(0, 8)
+	sPad.Parent = scroll
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1810,7 +1882,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	if profile then
 		for _, u in pairs(profile.Units) do
 			local def = GameConfig.Units[u.UnitId]
-			if def and def.EvolvesTo and not u.IsEvolved then
+			if def and def.EvolvesTo then
 				table.insert(unitsList, u)
 			end
 		end
@@ -1836,8 +1908,9 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 		local def = GameConfig.Units[u.UnitId]
 		local rVis = UITheme.GetRarityVisual(def.Rarity)
 		local isSel = (selectedEvoUnitGUID == u.GUID)
-		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 54), UDim2.new(), if isSel then Color3.fromRGB(30, 58, 95) else UITheme.Colors.CardSurface, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
+		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 54), UDim2.new(), if isSel then AnimeTheme.Colors.DeepSlate else AnimeTheme.Colors.CardBg, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
 		row.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
 
 		local pFrame = Instance.new("Frame")
 		pFrame.Size = UDim2.fromOffset(42, 42)
@@ -1916,7 +1989,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 	makeLabel(reqBox, string.format("4. Gold: %s / %s", UIComponents.FormatCompact(goldHave), UIComponents.FormatCompact(goldNeed)), UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 80), 13, if okGold then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
 	local canEvo = okLv and okPot and okMat and okGold
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = rightPanel,
 		Text = "EVOLVE UNIT",
 		Size = UDim2.new(1, -40, 0, 46),
@@ -1933,7 +2006,7 @@ local function buildEvolutionStation(container: Frame, profile: Types.PlayerProf
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Achievements.Neon, canEvo)
 end
 
 -- ============================================================================
@@ -1948,8 +2021,8 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	makeLabel(leftPanel, "1. Select Source & Target Heroes", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -40)
-	scroll.Position = UDim2.fromOffset(8, 34)
+	scroll.Size = UDim2.new(1, -12, 1, -40)
+	scroll.Position = UDim2.fromOffset(6, 34)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
@@ -1957,6 +2030,13 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
 	scroll.Parent = leftPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
+	local sPad = Instance.new("UIPadding")
+	sPad.PaddingTop = UDim.new(0, 6)
+	sPad.PaddingLeft = UDim.new(0, 10)
+	sPad.PaddingRight = UDim.new(0, 10)
+	sPad.PaddingBottom = UDim.new(0, 8)
+	sPad.Parent = scroll
 
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1981,8 +2061,9 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 			local rVis = UITheme.GetRarityVisual(def.Rarity)
 			local isSrc = (selectedTransferSourceGUID == u.GUID)
 			local isTgt = (selectedTransferTargetGUID == u.GUID)
-			local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), UITheme.Colors.CardSurface, if isSrc then Color3.fromRGB(250, 204, 21) elseif isTgt then Color3.fromRGB(34, 211, 238) else rVis.Stroke)
+			local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), AnimeTheme.Colors.CardBg, if isSrc then Color3.fromRGB(250, 204, 21) elseif isTgt then Color3.fromRGB(34, 211, 238) else rVis.Stroke)
 			row.LayoutOrder = idx
+			AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
 
 			makeLabel(row, string.format("%s [%s]", def.Name, def.Rarity), UDim2.new(1, -155, 0, 20), UDim2.fromOffset(8, 4), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
 			makeLabel(row, string.format("Lv.%d | Potential: %s", u.Level, u.Potential), UDim2.new(1, -155, 0, 16), UDim2.fromOffset(8, 26), 11, UITheme.PotentialColors[u.Potential] or UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
@@ -2068,7 +2149,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 	local costText = if costCfg then string.format("Cost: %s Gold + %d %s", UIComponents.FormatCompact(costCfg.Gold), costCfg.MaterialCount, costCfg.MaterialId) else "Select 2 Heroes of the same rarity"
 	makeLabel(rightPanel, costText, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 268), 13, if sameRarity then UITheme.Colors.TextGold else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Center, UITheme.Fonts.Secondary, 1.5)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = rightPanel,
 		Text = "TRANSFER POTENTIAL",
 		Size = UDim2.new(1, -40, 0, 46),
@@ -2091,7 +2172,7 @@ local function buildPotentialTransferStation(container: Frame, profile: Types.Pl
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Index.Neon, sameRarity)
 end
 
 -- ============================================================================
@@ -2106,8 +2187,8 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	makeLabel(leftPanel, "Select 4 Unlocked Mythical Heroes:", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 8), 14, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -40)
-	scroll.Position = UDim2.fromOffset(8, 34)
+	scroll.Size = UDim2.new(1, -12, 1, -40)
+	scroll.Position = UDim2.fromOffset(6, 34)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
@@ -2115,6 +2196,13 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
 	scroll.Parent = leftPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
+	local sPad = Instance.new("UIPadding")
+	sPad.PaddingTop = UDim.new(0, 6)
+	sPad.PaddingLeft = UDim.new(0, 10)
+	sPad.PaddingRight = UDim.new(0, 10)
+	sPad.PaddingBottom = UDim.new(0, 8)
+	sPad.Parent = scroll
 
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -2147,8 +2235,9 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	for idx, u in ipairs(mythicals) do
 		local def = GameConfig.Units[u.UnitId]
 		local isPicked = selectedCraftFodders[u.GUID] == true
-		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), UITheme.Colors.CardSurface, if isPicked then Color3.fromRGB(74, 222, 128) else UITheme.RarityColors.Mythical.Stroke)
+		local row = makeCardFrame(scroll, u.GUID, UDim2.new(1, -6, 0, 48), UDim2.new(), AnimeTheme.Colors.CardBg, if isPicked then Color3.fromRGB(74, 222, 128) else UITheme.RarityColors.Mythical.Stroke)
 		row.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
 		makeLabel(row, def.Name, UDim2.new(1, -90, 0, 20), UDim2.fromOffset(8, 4), 13, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.6)
 		makeLabel(row, string.format("Lv.%d | Pot: %s", u.Level, u.Potential), UDim2.new(1, -90, 0, 16), UDim2.fromOffset(8, 26), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
@@ -2230,7 +2319,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 	makeLabel(reqBox, string.format("%s: %d / %d", recipe.RequiredMaterialId, curMat, recipe.RequiredMaterialCount), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 54), 12, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 	makeLabel(reqBox, string.format("Gold: %s / %s", UIComponents.FormatCompact(curGold), UIComponents.FormatCompact(recipe.GoldCost)), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 78), 12, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = rightPanel,
 		Text = "CRAFT MYTHICAL",
 		Size = UDim2.new(1, -40, 0, 44),
@@ -2256,7 +2345,7 @@ local function buildCraftStation(container: Frame, profile: Types.PlayerProfileD
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Achievements.Neon, #selectedList == 4)
 end
 
 -- ============================================================================
@@ -2298,13 +2387,19 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 		})
 	end
 	addSlotBtn("Rand", nil, 1)
+	local slotTabLabels: { [Types.EquipmentSlot]: string } = {
+		Weapon = "Weap",
+		Armor = "Armor",
+		Boots = "Boots",
+		Necklace = "Neck",
+	}
 	for idx, sl in ipairs(FORGE_SLOTS) do
-		addSlotBtn(string.sub(sl, 1, 4), sl, idx + 1)
+		addSlotBtn(slotTabLabels[sl] or string.sub(sl, 1, 4), sl, idx + 1)
 	end
 
 	makeLabel(leftPanel, "Cost: 15K Gold | 6 Copper, 4 Iron, 1 SaiyanCore", UDim2.new(1, -16, 0, 18), UDim2.fromOffset(8, 70), 11, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "FORGE GEAR",
 		Size = UDim2.new(1, -16, 0, 38),
@@ -2321,13 +2416,13 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Achievements.Neon, false)
 
 	makeLabel(leftPanel, "Select Gear to Enhance:", UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 138), 14, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 
 	local eqScroll = Instance.new("ScrollingFrame")
-	eqScroll.Size = UDim2.new(1, -16, 1, -168)
-	eqScroll.Position = UDim2.fromOffset(8, 162)
+	eqScroll.Size = UDim2.new(1, -12, 1, -168)
+	eqScroll.Position = UDim2.fromOffset(6, 162)
 	eqScroll.BackgroundTransparency = 1
 	eqScroll.BorderSizePixel = 0
 	eqScroll.ScrollBarThickness = 5
@@ -2335,6 +2430,13 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	eqScroll.CanvasSize = UDim2.new()
 	eqScroll.ZIndex = 55
 	eqScroll.Parent = leftPanel
+	AnimeTheme.StyleScrollingFrame(eqScroll)
+	local eqPad = Instance.new("UIPadding")
+	eqPad.PaddingTop = UDim.new(0, 6)
+	eqPad.PaddingLeft = UDim.new(0, 10)
+	eqPad.PaddingRight = UDim.new(0, 10)
+	eqPad.PaddingBottom = UDim.new(0, 8)
+	eqPad.Parent = eqScroll
 	local eqLayout = Instance.new("UIListLayout")
 	eqLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	eqLayout.Padding = UDim.new(0, 6)
@@ -2360,8 +2462,9 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	for idx, eq in ipairs(equips) do
 		local rVis = UITheme.GetRarityVisual(eq.Rarity)
 		local isSel = (selectedEnhanceEquipGUID == eq.GUID)
-		local row = makeCardFrame(eqScroll, eq.GUID, UDim2.new(1, -6, 0, 46), UDim2.new(), UITheme.Colors.CardSurface, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
+		local row = makeCardFrame(eqScroll, eq.GUID, UDim2.new(1, -6, 0, 46), UDim2.new(), if isSel then AnimeTheme.Colors.DeepSlate else AnimeTheme.Colors.CardBg, if isSel then UITheme.Colors.ActiveCyanUnderline else rVis.Stroke)
 		row.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
 
 		local ic = Instance.new("Frame")
 		ic.Size = UDim2.fromOffset(36, 36)
@@ -2488,7 +2591,7 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 	makeLabel(oddsBox, string.format("Destroyed: %.1f%% %s", odds.Destroyed, if useProtectionHammer then "(PROTECTED!)" else ""), UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 78), 13, if useProtectionHammer then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(248, 113, 113), Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.5)
 
 	local isMax = selEq.EnhanceLevel >= GameConfig.ServerLimits.MaxEnhanceLevel
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = rightPanel,
 		Text = if isMax then "MAX (+10)" else string.format("ENHANCE (+%d -> +%d)", selEq.EnhanceLevel, nextLvl),
 		Size = UDim2.new(1, -40, 0, 44),
@@ -2511,7 +2614,7 @@ local function buildForgeStation(container: Frame, profile: Types.PlayerProfileD
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Inventory.Neon, not isMax)
 end
 
 -- ============================================================================
@@ -2550,7 +2653,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 		makeLabel(leftPanel, "MAX PICKAXE LEVEL!", UDim2.new(1, -20, 0, 22), UDim2.fromOffset(10, 236), 15, Color3.fromRGB(56, 189, 248), Enum.TextXAlignment.Center, UITheme.Fonts.Primary, 1.8)
 	end
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = if nextPick then "UPGRADE PICKAXE" else "MAXED",
 		Size = UDim2.new(1, -32, 0, 44),
@@ -2566,9 +2669,9 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 				UIComponents.ShowToast(res.Message or (if res.Success then "Pickaxe upgraded!" else "Upgrade failed."), if res.Success then "Success" else "Error")
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.ActionGreen.Light, false)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "TELEPORT TO MINING ZONE",
 		Size = UDim2.new(1, -32, 0, 40),
@@ -2584,7 +2687,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Inventory.Neon, false)
 
 	-- Right: 4 Mine Zones
 	makeLabel(rightPanel, "MINE ZONES (1 - 4)", UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 10), 16, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
@@ -2593,12 +2696,13 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 		local zCfg = GameConfig.Mining.Zones[zIdx]
 		if zCfg then
 			local isUnlocked = profile and profile.UnlockedMineZones and profile.UnlockedMineZones[zIdx] == true
-			local card = makeCardFrame(rightPanel, "Zone" .. tostring(zIdx), UDim2.new(1, -20, 0, 82), UDim2.fromOffset(10, 40 + (zIdx - 1) * 90), UITheme.Colors.CardSurface, if isUnlocked then Color3.fromRGB(74, 222, 128) else UITheme.Colors.RecessedBorder)
+			local card = makeCardFrame(rightPanel, "Zone" .. tostring(zIdx), UDim2.new(1, -20, 0, 82), UDim2.fromOffset(10, 40 + (zIdx - 1) * 90), AnimeTheme.Colors.CardBg, if isUnlocked then Color3.fromRGB(74, 222, 128) else UITheme.Colors.RecessedBorder)
+			AnimeTheme.AttachCardHover(card, nil, nil, 1.0)
 
 			makeLabel(card, string.format("Zone %d: %s", zIdx, zCfg.Name), UDim2.new(1, -140, 0, 22), UDim2.fromOffset(10, 8), 15, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
 			makeLabel(card, string.format("Req Pickaxe Lv.%d | Cost: %s Gold", zCfg.RequiredPickaxeLevel, UIComponents.FormatCompact(zCfg.UnlockGold)), UDim2.new(1, -140, 0, 20), UDim2.fromOffset(10, 34), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
-			UIComponents.CreateGlossyButton({
+			attachSparkCTA(UIComponents.CreateGlossyButton({
 				Parent = card,
 				Text = if isUnlocked then "UNLOCKED" else "UNLOCK",
 				Size = UDim2.fromOffset(116, 40),
@@ -2615,7 +2719,7 @@ local function buildMineStation(container: Frame, profile: Types.PlayerProfileDa
 						UIComponents.ShowToast(res.Message or (if res.Success then "Mine Zone unlocked!" else "Unlock failed."), if res.Success then "Success" else "Error")
 					end
 				end,
-			})
+			}), AnimeTheme.Colors.Achievements.Neon, false)
 		end
 	end
 end
@@ -2712,7 +2816,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 	timePill.AnchorPoint = Vector2.new(0.5, 0)
 	timePill.Position = UDim2.new(0.5, 0, 0, 168)
 	timePill.Size = UDim2.fromOffset(224, 26)
-	timePill.BackgroundColor3 = Color3.fromRGB(22, 31, 48)
+	timePill.BackgroundColor3 = AnimeTheme.Colors.DeepSlate
 	timePill.BorderSizePixel = 0
 	timePill.ZIndex = 55
 	timePill.Parent = leftPanel
@@ -2759,12 +2863,13 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 		card.ZIndex = 55
 		card.Parent = leftPanel
 		styleRpgSubPanel(card, accentColor, 10)
+		AnimeTheme.AttachCardHover(card, nil, nil, 1.0)
 
 		local iconBox = Instance.new("Frame")
 		iconBox.Name = "IconBox"
 		iconBox.Position = UDim2.fromOffset(12, 12)
 		iconBox.Size = UDim2.fromOffset(52, 52)
-		iconBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+		iconBox.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
 		iconBox.BorderSizePixel = 0
 		iconBox.ZIndex = 56
 		iconBox.Parent = card
@@ -2852,7 +2957,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 	rulesBox.Name = "RulesOverviewBox"
 	rulesBox.Position = UDim2.fromOffset(14, 42)
 	rulesBox.Size = UDim2.new(1, -28, 0, 52)
-	rulesBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+	rulesBox.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
 	rulesBox.BorderSizePixel = 0
 	rulesBox.ZIndex = 55
 	rulesBox.Parent = rightPanel
@@ -2863,8 +2968,9 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 
 	local rbStroke = Instance.new("UIStroke")
 	rbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rbStroke.Color = Color3.fromRGB(68, 84, 114)
-	rbStroke.Thickness = 1.5
+	rbStroke.Color = AnimeTheme.Colors.Profile.Light
+	rbStroke.Thickness = 1.4
+	rbStroke.Transparency = 0.45
 	rbStroke.Parent = rulesBox
 
 	local rulesLbl = makeLabel(
@@ -2934,23 +3040,24 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 		local rowGrad = Instance.new("UIGradient")
 		rowGrad.Rotation = 90
 		if isUnlocked then
-			rowGrad.Color = ColorSequence.new(Color3.fromRGB(22, 48, 42), Color3.fromRGB(14, 30, 28))
+			rowGrad.Color = ColorSequence.new(Color3.fromRGB(22, 48, 42), AnimeTheme.Colors.ShellBgBottom)
 		else
-			rowGrad.Color = ColorSequence.new(Color3.fromRGB(24, 32, 48), Color3.fromRGB(16, 21, 34))
+			rowGrad.Color = ColorSequence.new(AnimeTheme.Colors.CardBg, AnimeTheme.Colors.DeepSlate)
 		end
 		rowGrad.Parent = row
 
 		local rowStroke = Instance.new("UIStroke")
 		rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		rowStroke.Color = if isUnlocked then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(132, 102, 54)
-		rowStroke.Thickness = if isUnlocked then 1.9 else 1.6
+		rowStroke.Thickness = if isUnlocked then 1.9 else 1.5
 		rowStroke.Parent = row
+		AnimeTheme.AttachCardHover(row, rowStroke, nil, 1.0)
 
 		local emblemBox = Instance.new("Frame")
 		emblemBox.Name = "TierEmblemBox"
 		emblemBox.Position = UDim2.fromOffset(10, 12)
 		emblemBox.Size = UDim2.fromOffset(54, 54)
-		emblemBox.BackgroundColor3 = if isUnlocked then Color3.fromRGB(20, 62, 46) else Color3.fromRGB(36, 28, 18)
+		emblemBox.BackgroundColor3 = if isUnlocked then Color3.fromRGB(20, 62, 46) else AnimeTheme.Colors.ShellBgBottom
 		emblemBox.BorderSizePixel = 0
 		emblemBox.ZIndex = 56
 		emblemBox.Parent = row
@@ -3063,14 +3170,12 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 	actionDock.Name = "TrialActionDock"
 	actionDock.Position = UDim2.fromOffset(0, 400)
 	actionDock.Size = UDim2.new(1, 0, 0, 74)
-	actionDock.BackgroundColor3 = Color3.fromRGB(18, 23, 35)
+	actionDock.BackgroundColor3 = AnimeTheme.Colors.PanelBg
 	actionDock.BorderSizePixel = 0
 	actionDock.ZIndex = 54
 	actionDock.Parent = container
-
-	local dockCorner = Instance.new("UICorner")
-	dockCorner.CornerRadius = UDim.new(0, 12)
-	dockCorner.Parent = actionDock
+	AnimeTheme.AddCorner(actionDock, UDim.new(0, 12))
+	AnimeTheme.AddGradient(actionDock, AnimeTheme.Colors.PanelBg, AnimeTheme.Colors.ShellBgBottom, 90)
 
 	local dockStroke = Instance.new("UIStroke")
 	dockStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -3082,8 +3187,8 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 	dockTopLine.Name = "TopInnerHighlight"
 	dockTopLine.Position = UDim2.fromOffset(12, 1)
 	dockTopLine.Size = UDim2.new(1, -24, 0, 1)
-	dockTopLine.BackgroundColor3 = Color3.fromRGB(253, 224, 71)
-	dockTopLine.BackgroundTransparency = 0.58
+	dockTopLine.BackgroundColor3 = AnimeTheme.Colors.GlassEdge
+	dockTopLine.BackgroundTransparency = 0.85
 	dockTopLine.BorderSizePixel = 0
 	dockTopLine.ZIndex = 55
 	dockTopLine.Parent = actionDock
@@ -3104,7 +3209,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 	actionLayout.Padding = UDim.new(0, 18)
 	actionLayout.Parent = actionRow
 
-	createRpgBevelButton({
+	attachSparkCTA(createRpgBevelButton({
 		Parent = actionRow,
 		Name = "EnterTrialButton",
 		Text = "ENTER TRIAL (25M)",
@@ -3126,9 +3231,9 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.ActionGreen.Light, true)
 
-	createRpgBevelButton({
+	attachSparkCTA(createRpgBevelButton({
 		Parent = actionRow,
 		Name = "LeaveDungeonButton",
 		Text = "LEAVE DUNGEON",
@@ -3150,7 +3255,7 @@ local function buildTrialStation(container: Frame, profile: Types.PlayerProfileD
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.ActionRed.Light, false)
 end
 
 -- ============================================================================
@@ -3199,7 +3304,7 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 	local shardIconBox = Instance.new("Frame")
 	shardIconBox.Position = UDim2.fromOffset(14, 12)
 	shardIconBox.Size = UDim2.fromOffset(50, 50)
-	shardIconBox.BackgroundColor3 = Color3.fromRGB(12, 17, 27)
+	shardIconBox.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
 	shardIconBox.BorderSizePixel = 0
 	shardIconBox.ZIndex = 55
 	shardIconBox.Parent = headerPanel
@@ -3249,8 +3354,8 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 	styleRpgSubPanel(listPanel, Color3.fromRGB(186, 138, 62), 14)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -20, 1, -20)
-	scroll.Position = UDim2.fromOffset(10, 10)
+	scroll.Size = UDim2.new(1, -12, 1, -16)
+	scroll.Position = UDim2.fromOffset(6, 8)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
@@ -3258,6 +3363,13 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
 	scroll.Parent = listPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
+	local tsPad = Instance.new("UIPadding")
+	tsPad.PaddingTop = UDim.new(0, 6)
+	tsPad.PaddingLeft = UDim.new(0, 10)
+	tsPad.PaddingRight = UDim.new(0, 10)
+	tsPad.PaddingBottom = UDim.new(0, 8)
+	tsPad.Parent = scroll
 
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -3276,13 +3388,14 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 	end)
 
 	for idx, item in ipairs(sortedItems) do
-		local card = makeCardFrame(scroll, item.Id, UDim2.new(1, -8, 0, 66), UDim2.new(), UITheme.Colors.CardSurface, Color3.fromRGB(128, 98, 54))
+		local card = makeCardFrame(scroll, item.Id, UDim2.new(1, -8, 0, 66), UDim2.new(), AnimeTheme.Colors.CardBg, Color3.fromRGB(128, 98, 54))
 		card.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(card, nil, nil, 1.0)
 
 		local itemIconBox = Instance.new("Frame")
 		itemIconBox.Position = UDim2.fromOffset(10, 9)
 		itemIconBox.Size = UDim2.fromOffset(48, 48)
-		itemIconBox.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
+		itemIconBox.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
 		itemIconBox.BorderSizePixel = 0
 		itemIconBox.ZIndex = 55
 		itemIconBox.Parent = card
@@ -3322,7 +3435,7 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 		)
 
 		local canAfford = trialShards >= item.CostTrialShards
-		local buyBtn = createRpgBevelButton({
+		local buyBtn = attachSparkCTA(createRpgBevelButton({
 			Parent = card,
 			Name = "Buy_" .. item.Id,
 			Text = "BUY",
@@ -3344,7 +3457,7 @@ local function buildTrialShopStation(container: Frame, profile: Types.PlayerProf
 					)
 				end
 			end,
-		})
+		}), AnimeTheme.Colors.Achievements.Neon, false)
 		buyBtn.Button.AnchorPoint = Vector2.new(0, 0)
 	end
 end
@@ -3390,7 +3503,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 		})
 	end
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "CREATE RAID ROOM",
 		Size = UDim2.new(1, -24, 0, 42),
@@ -3408,12 +3521,12 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 				if okR and resR and resR.Success and resR.Data and resR.Data.Rooms then
 					cachedRaidRooms = resR.Data.Rooms
 				end
-				refreshStationContent("Raid")
+				refreshStationContent("Raid", true)
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.ActionGreen.Light, false)
 
-	UIComponents.CreateGlossyButton({
+	attachSparkCTA(UIComponents.CreateGlossyButton({
 		Parent = leftPanel,
 		Text = "START MY RAID",
 		Size = UDim2.new(1, -24, 0, 38),
@@ -3429,7 +3542,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 				end
 			end
 		end,
-	})
+	}), AnimeTheme.Colors.Raid.Neon, false)
 
 	-- Right: Active Raid Rooms (res.Data.Rooms)
 	makeLabel(rightPanel, "ACTIVE RAID ROOMS", UDim2.new(1, -130, 0, 26), UDim2.fromOffset(10, 10), 17, UITheme.Colors.TextGold, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.8)
@@ -3444,14 +3557,14 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 			local ok, res = safeInvoke(Remotes.FunctionNames.DungeonAction, { Action = "GetRaidRooms" })
 			if ok and res and res.Success and res.Data and res.Data.Rooms then
 				cachedRaidRooms = res.Data.Rooms
-				refreshStationContent("Raid")
+				refreshStationContent("Raid", true)
 			end
 		end,
 	})
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1, -16, 1, -46)
-	scroll.Position = UDim2.fromOffset(8, 42)
+	scroll.Size = UDim2.new(1, -12, 1, -46)
+	scroll.Position = UDim2.fromOffset(6, 42)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 5
@@ -3459,6 +3572,13 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 55
 	scroll.Parent = rightPanel
+	AnimeTheme.StyleScrollingFrame(scroll)
+	local rPad = Instance.new("UIPadding")
+	rPad.PaddingTop = UDim.new(0, 6)
+	rPad.PaddingLeft = UDim.new(0, 10)
+	rPad.PaddingRight = UDim.new(0, 10)
+	rPad.PaddingBottom = UDim.new(0, 8)
+	rPad.Parent = scroll
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 8)
@@ -3471,12 +3591,13 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 	end
 
 	for idx, room in ipairs(cachedRaidRooms) do
-		local card = makeCardFrame(scroll, tostring(room.RoomId), UDim2.new(1, -6, 0, 62), UDim2.new(), UITheme.Colors.CardSurface, UITheme.Colors.RecessedBorder)
+		local card = makeCardFrame(scroll, tostring(room.RoomId), UDim2.new(1, -6, 0, 62), UDim2.new(), AnimeTheme.Colors.CardBg, AnimeTheme.Colors.Raid.Light)
 		card.LayoutOrder = idx
+		AnimeTheme.AttachCardHover(card, nil, nil, 1.0)
 		makeLabel(card, string.format("%s (%s)", tostring(room.BossName or room.WorldId), tostring(room.WorldId)), UDim2.new(1, -160, 0, 22), UDim2.fromOffset(10, 8), 14, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.7)
 		makeLabel(card, string.format("Host: %s | %d/%d", tostring(room.HostName or "?"), tonumber(room.MemberCount) or 1, tonumber(room.MaxMembers) or 4), UDim2.new(1, -160, 0, 18), UDim2.fromOffset(10, 34), 12, UITheme.Colors.TextMuted, Enum.TextXAlignment.Left, UITheme.Fonts.Secondary, 1.4)
 
-		UIComponents.CreateGlossyButton({
+		attachSparkCTA(UIComponents.CreateGlossyButton({
 			Parent = card,
 			Text = "JOIN",
 			Size = UDim2.fromOffset(66, 34),
@@ -3492,9 +3613,9 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 					UIComponents.ShowToast(res.Message or (if res.Success then "Joined Raid room!" else "Failed to join room."), if res.Success then "Success" else "Error")
 				end
 			end,
-		})
+		}), AnimeTheme.Colors.ActionGreen.Light, false)
 
-		UIComponents.CreateGlossyButton({
+		attachSparkCTA(UIComponents.CreateGlossyButton({
 			Parent = card,
 			Text = "START",
 			Size = UDim2.fromOffset(66, 34),
@@ -3513,7 +3634,7 @@ local function buildRaidStation(container: Frame, profile: Types.PlayerProfileDa
 					end
 				end
 			end,
-		})
+		}), AnimeTheme.Colors.Achievements.Neon, false)
 	end
 end
 
@@ -3540,7 +3661,7 @@ local function buildLeaderboardsStation(container: Frame)
 			local ok, res = safeInvoke(Remotes.FunctionNames.GetLeaderboards)
 			if ok and res then
 				cachedLeaderboards = res
-				refreshStationContent("Leaderboards")
+				refreshStationContent("Leaderboards", true)
 			end
 		end,
 	})
@@ -3561,7 +3682,13 @@ local function buildLeaderboardsStation(container: Frame)
 		else
 			for rIdx = 1, math.min(10, #entries) do
 				local entry = entries[rIdx]
-				local row = makeCardFrame(col, "R" .. tostring(rIdx), UDim2.new(1, -12, 0, 28), UDim2.fromOffset(6, 36 + (rIdx - 1) * 32), UITheme.Colors.CardSurface, if rIdx == 1 then UITheme.Colors.TextGold else UITheme.Colors.RecessedBorder)
+				local medalStroke: Color3? = if rIdx == 1
+					then Color3.fromHex("#FACC15")
+					elseif rIdx == 2 then Color3.fromHex("#CBD5E1")
+					elseif rIdx == 3 then Color3.fromHex("#D97706")
+					else nil
+				local row = makeCardFrame(col, "R" .. tostring(rIdx), UDim2.new(1, -12, 0, 28), UDim2.fromOffset(6, 36 + (rIdx - 1) * 32), AnimeTheme.Colors.CardBg, medalStroke)
+				AnimeTheme.AttachCardHover(row, nil, nil, 1.0)
 				makeLabel(row, string.format("#%d %s", entry.Rank or rIdx, tostring(entry.Name)), UDim2.new(0.62, 0, 1, 0), UDim2.fromOffset(6, 0), 12, UITheme.Colors.TextWhite, Enum.TextXAlignment.Left, UITheme.Fonts.Primary, 1.5)
 				makeLabel(row, b.Format(entry.Value or 0), UDim2.new(0.38, -8, 1, 0), UDim2.new(0.62, 0, 0, 0), 12, b.Color, Enum.TextXAlignment.Right, UITheme.Fonts.Primary, 1.5)
 			end
@@ -3572,13 +3699,146 @@ end
 -- ============================================================================
 -- STATION ROUTING & SHELL
 -- ============================================================================
-refreshStationContent = function(station: StationType)
+local function serializeMaterialsSig(profile: Types.PlayerProfileData?): string
+	if not profile or not profile.Materials then
+		return ""
+	end
+	local keys: { string } = {}
+	for k in pairs(profile.Materials :: { [string]: number }) do
+		table.insert(keys, k)
+	end
+	table.sort(keys)
+	local parts: { string } = {}
+	for _, k in ipairs(keys) do
+		table.insert(parts, k .. "=" .. tostring((profile.Materials :: { [string]: number })[k] or 0))
+	end
+	return table.concat(parts, ",")
+end
+
+local function serializeUnitsSig(profile: Types.PlayerProfileData?): string
+	if not profile or not profile.Units then
+		return ""
+	end
+	local keys: { string } = {}
+	for guid in pairs(profile.Units) do
+		table.insert(keys, guid)
+	end
+	table.sort(keys)
+	local parts: { string } = {}
+	for _, guid in ipairs(keys) do
+		local u = profile.Units[guid]
+		table.insert(parts, string.format("%s:%s:%d:%s:%s", guid, u.UnitId, u.Level, u.Potential, if u.IsLocked then "L" else "U"))
+	end
+	return table.concat(parts, ";")
+end
+
+local function serializeEquipsSig(profile: Types.PlayerProfileData?): string
+	if not profile or not profile.Equipments then
+		return ""
+	end
+	local keys: { string } = {}
+	for guid in pairs(profile.Equipments) do
+		table.insert(keys, guid)
+	end
+	table.sort(keys)
+	local parts: { string } = {}
+	for _, guid in ipairs(keys) do
+		local eq = profile.Equipments[guid]
+		table.insert(parts, string.format("%s:%s:%s:%d:%s:%s", guid, eq.Slot, eq.Rarity, eq.EnhanceLevel, if eq.IsLocked then "L" else "U", eq.EquippedByUnitGUID or ""))
+	end
+	return table.concat(parts, ";")
+end
+
+local function computeStationFingerprint(station: StationType, profile: Types.PlayerProfileData?): string
+	local curr = if profile then profile.Currencies else nil
+	local gold = if curr then math.floor(curr.Gold or 0) else 0
+	local gems = if curr then math.floor(curr.Gems or 0) else 0
+
+	if station == "Egg" then
+		local pity = if profile and profile.PityCounters then (profile.PityCounters[selectedEggWorld] or 0) else 0
+		local auto = if profile then profile.AutoGacha else nil
+		local autoOpen = if auto and auto.AutoOpenEnabled then "1" else "0"
+		local delParts: { string } = {}
+		if auto and auto.DeletedRarities then
+			for _, r in ipairs(AUTO_FILTER_RARITIES) do
+				if auto.DeletedRarities[r] then
+					table.insert(delParts, r)
+				end
+			end
+		end
+		local unitCount = 0
+		if profile and profile.Units then
+			for _ in pairs(profile.Units) do
+				unitCount += 1
+			end
+		end
+		return string.format("Egg|%s|%d|%d|%s|%s|%d|%d", selectedEggWorld, gold, pity, autoOpen, table.concat(delParts, ","), unitCount, gems)
+	elseif station == "Evolution" then
+		return string.format("Evo|%s|%d|%s|%s", selectedEvoUnitGUID or "", gold, serializeMaterialsSig(profile), serializeUnitsSig(profile))
+	elseif station == "PotentialTransfer" then
+		return string.format("Trans|%s|%s|%d|%s|%s", selectedTransferSourceGUID or "", selectedTransferTargetGUID or "", gold, serializeMaterialsSig(profile), serializeUnitsSig(profile))
+	elseif station == "Craft" then
+		local fKeys: { string } = {}
+		for guid, sel in pairs(selectedCraftFodders) do
+			if sel then
+				table.insert(fKeys, guid)
+			end
+		end
+		table.sort(fKeys)
+		return string.format("Craft|%s|%s|%d|%s|%s", selectedCraftWorld, table.concat(fKeys, ","), gold, serializeMaterialsSig(profile), serializeUnitsSig(profile))
+	elseif station == "Forge" then
+		return string.format(
+			"Forge|%s|%s|%s|%s|%d|%s|%s",
+			selectedForgeSlot or "",
+			selectedEnhanceEquipGUID or "",
+			selectedHammerId or "",
+			if useProtectionHammer then "1" else "0",
+			gold,
+			serializeMaterialsSig(profile),
+			serializeEquipsSig(profile)
+		)
+	elseif station == "Mine" then
+		local zParts: { string } = {}
+		if profile and profile.UnlockedMineZones then
+			for k, v in pairs(profile.UnlockedMineZones) do
+				if v then
+					table.insert(zParts, k)
+				end
+			end
+			table.sort(zParts)
+		end
+		local pickLv = if profile then (profile.PickaxeLevel or 1) else 1
+		return string.format("Mine|%d|%d|%s|%s", gold, pickLv, table.concat(zParts, ","), serializeMaterialsSig(profile))
+	elseif station == "Trial" then
+		local shards = if curr then math.floor(curr.TrialShards or 0) else 0
+		local highest = if profile and profile.Achievements then (profile.Achievements.HighestTrialWave or 0) else 0
+		return string.format("Trial|%d|%d|%d", shards, highest, gold)
+	elseif station == "TrialShop" then
+		local shards = if curr then math.floor(curr.TrialShards or 0) else 0
+		return string.format("TrialShop|%d|%d|%d|%s", shards, gems, gold, serializeMaterialsSig(profile))
+	elseif station == "Raid" then
+		local tickets = if curr then math.floor(curr.RaidTickets or 0) else 0
+		local rShards = if curr then math.floor(curr.RaidShards or 0) else 0
+		local rParts: { string } = {}
+		for _, room in ipairs(cachedRaidRooms) do
+			if type(room) == "table" then
+				table.insert(rParts, tostring(room.RoomId or room.HostName or "") .. ":" .. tostring(room.PlayerCount or 0))
+			end
+		end
+		return string.format("Raid|%s|%d|%d|%s|%s", selectedRaidWorld, tickets, rShards, serializeMaterialsSig(profile), table.concat(rParts, ","))
+	else
+		return "Leaderboards|" .. tostring(#cachedRaidRooms) .. "|" .. (if cachedLeaderboards then "ok" else "nil")
+	end
+end
+
+refreshStationContent = function(station: StationType, force: boolean?)
 	local shell = modalShell
 	if not shell then
 		return
 	end
 
 	currentStation = station
+	applyStationThemeToShell(station)
 	for _, tabInfo in ipairs(STATION_TABS) do
 		if tabInfo.Id == station then
 			shell.SetTitle(tabInfo.Title)
@@ -3593,6 +3853,22 @@ refreshStationContent = function(station: StationType)
 	local targetCont = stationContainers[station]
 	if not targetCont then
 		return
+	end
+
+	local fp = computeStationFingerprint(station, profile)
+	if not force and lastStationFingerprints[station] == fp and #targetCont:GetChildren() > 0 then
+		return
+	end
+	lastStationFingerprints[station] = fp
+
+	local savedScrollPositions: { [string]: Vector2 } = {}
+	local scrollIdx = 0
+	for _, desc in ipairs(targetCont:GetDescendants()) do
+		if desc:IsA("ScrollingFrame") then
+			scrollIdx += 1
+			local sKey = desc.Name .. "#" .. tostring(scrollIdx)
+			savedScrollPositions[sKey] = desc.CanvasPosition
+		end
 	end
 
 	if station == "Egg" then
@@ -3615,6 +3891,18 @@ refreshStationContent = function(station: StationType)
 		buildRaidStation(targetCont, profile)
 	elseif station == "Leaderboards" then
 		buildLeaderboardsStation(targetCont)
+	end
+
+	local restoreIdx = 0
+	for _, desc in ipairs(targetCont:GetDescendants()) do
+		if desc:IsA("ScrollingFrame") then
+			restoreIdx += 1
+			local sKey = desc.Name .. "#" .. tostring(restoreIdx)
+			local prevPos = savedScrollPositions[sKey]
+			if prevPos then
+				desc.CanvasPosition = prevPos
+			end
+		end
 	end
 end
 
@@ -3643,7 +3931,7 @@ local function applyOpenContext(context: any?)
 			if ok and res and res.Success and res.Data and res.Data.Rooms then
 				cachedRaidRooms = res.Data.Rooms
 				if modalShell and modalShell.IsOpen() and currentStation == "Raid" then
-					refreshStationContent("Raid")
+					refreshStationContent("Raid", true)
 				end
 			end
 		end)
@@ -3653,7 +3941,7 @@ local function applyOpenContext(context: any?)
 			if ok and res then
 				cachedLeaderboards = res
 				if modalShell and modalShell.IsOpen() and currentStation == "Leaderboards" then
-					refreshStationContent("Leaderboards")
+					refreshStationContent("Leaderboards", true)
 				end
 			end
 		end)
@@ -3721,7 +4009,7 @@ function WorldStationModalsUI.Start()
 			refreshProximityEggPopup()
 		end
 		if modalShell and modalShell.IsOpen() then
-			refreshStationContent(currentStation)
+			refreshStationContent(currentStation, false)
 		end
 	end)
 end

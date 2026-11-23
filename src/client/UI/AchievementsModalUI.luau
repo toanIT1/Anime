@@ -122,6 +122,8 @@ local isInitialized = false
 local isStarted = false
 local isClaiming = false
 local selectedBranch: Types.AchievementBranch = "Playtime"
+local modalShell: UIComponents.ModalShellHandle? = nil
+local lastDetailArtKey: string = ""
 
 local leftCards: { [Types.AchievementBranch]: LeftCardRef } = {}
 
@@ -197,7 +199,8 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 	end
 	local snap = getBranchSnapshot(selMeta, profile)
 
-	if detailRewardIcon then
+	if detailRewardIcon and lastDetailArtKey ~= selMeta.ArtKey then
+		lastDetailArtKey = selMeta.ArtKey
 		AnimeIcons.SetImageKey(detailRewardIcon, selMeta.ArtKey, false)
 	end
 	if detailCategoryLabel then
@@ -239,14 +242,17 @@ local function refreshUI(profile: Types.PlayerProfileData?)
 			detailClaimBtn.SetText("CLAIMED")
 			detailClaimBtn.SetColors(AnimeTheme.Colors.ActionGreen.Dark, AnimeTheme.Colors.ShellBg)
 			detailClaimBtn.SetEnabled(false)
+			AnimeTheme.AttachBreathingCTA(detailClaimBtn.Button, false)
 		elseif snap.IsReady then
 			detailClaimBtn.SetText("CLAIM REWARD")
 			detailClaimBtn.SetColors(AnimeTheme.Colors.ActionGreen.Light, AnimeTheme.Colors.ActionGreen.Dark)
 			detailClaimBtn.SetEnabled(not isClaiming)
+			AnimeTheme.AttachBreathingCTA(detailClaimBtn.Button, not isClaiming)
 		else
 			detailClaimBtn.SetText("In Progress")
 			detailClaimBtn.SetColors(AnimeTheme.Colors.ActionSlate.Light, AnimeTheme.Colors.ActionSlate.Dark)
 			detailClaimBtn.SetEnabled(false)
+			AnimeTheme.AttachBreathingCTA(detailClaimBtn.Button, false)
 		end
 	end
 end
@@ -266,6 +272,7 @@ function AchievementsModalUI.Init(_controllers: any)
 			refreshUI(UIComponents.GetProfile())
 		end,
 	})
+	modalShell = shell
 
 	-- Left Column (54%): 5 AI Achievement Cards
 	local leftPanel = AnimeTheme.CreateInnerCard(
@@ -279,13 +286,11 @@ function AchievementsModalUI.Init(_controllers: any)
 	local leftList = Instance.new("ScrollingFrame")
 	leftList.Position = UDim2.fromOffset(4, 4)
 	leftList.Size = UDim2.new(1, -8, 1, -8)
-	leftList.BackgroundTransparency = 1
-	leftList.BorderSizePixel = 0
 	leftList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	leftList.CanvasSize = UDim2.new(0, 0, 0, 0)
-	leftList.ScrollBarThickness = 5
 	leftList.ZIndex = 47
 	leftList.Parent = leftPanel
+	AnimeTheme.StyleScrollingFrame(leftList)
 
 	local lLayout = Instance.new("UIListLayout")
 	lLayout.FillDirection = Enum.FillDirection.Vertical
@@ -294,10 +299,10 @@ function AchievementsModalUI.Init(_controllers: any)
 	lLayout.Parent = leftList
 
 	local lPad = Instance.new("UIPadding")
-	lPad.PaddingTop = UDim.new(0, 6)
-	lPad.PaddingLeft = UDim.new(0, 6)
-	lPad.PaddingRight = UDim.new(0, 6)
-	lPad.PaddingBottom = UDim.new(0, 6)
+	lPad.PaddingTop = UDim.new(0, 10)
+	lPad.PaddingLeft = UDim.new(0, 10)
+	lPad.PaddingRight = UDim.new(0, 10)
+	lPad.PaddingBottom = UDim.new(0, 10)
 	lPad.Parent = leftList
 
 	for idx, meta in ipairs(BRANCH_ORDER) do
@@ -328,7 +333,7 @@ function AchievementsModalUI.Init(_controllers: any)
 			48,
 			AnimeTheme.Colors.Achievements.TintBg
 		)
-		AnimeIcons.CreateImage(iconSlot.Inner, meta.ArtKey, {
+		local branchIcon = AnimeIcons.CreateImage(iconSlot.Inner, meta.ArtKey, {
 			Name = "BranchIconAI",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
@@ -336,6 +341,7 @@ function AchievementsModalUI.Init(_controllers: any)
 			DropShadow = true,
 			ZIndex = 50,
 		})
+		AnimeTheme.AttachCardHover(card, cardFrame:FindFirstChildOfClass("UIStroke"), branchIcon, 1.0)
 
 		local titleLbl = Instance.new("TextLabel")
 		titleLbl.Position = UDim2.fromOffset(72, 7)
@@ -348,13 +354,14 @@ function AchievementsModalUI.Init(_controllers: any)
 		titleLbl.Text = meta.DisplayName
 		titleLbl.ZIndex = 49
 		titleLbl.Parent = cardFrame
+		AnimeTheme.ApplyTextConstraint(titleLbl, 10, 15)
 		AnimeTheme.ApplyTextStroke(titleLbl, 1.6)
 
 		local descLbl = Instance.new("TextLabel")
 		descLbl.Position = UDim2.fromOffset(72, 28)
 		descLbl.Size = UDim2.new(1, -84, 0, 15)
 		descLbl.BackgroundTransparency = 1
-		descLbl.Font = Enum.Font.Gotham
+		descLbl.Font = Enum.Font.GothamBold
 		descLbl.TextSize = 11
 		descLbl.TextXAlignment = Enum.TextXAlignment.Left
 		descLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
@@ -372,19 +379,21 @@ function AchievementsModalUI.Init(_controllers: any)
 			Vector2.new(1, 0)
 		)
 		local rPill = Instance.new("TextLabel")
-		rPill.Size = UDim2.fromScale(1, 1)
+		rPill.Position = UDim2.fromOffset(4, 0)
+		rPill.Size = UDim2.new(1, -8, 1, 0)
 		rPill.BackgroundTransparency = 1
-		rPill.Font = Enum.Font.GothamBold
+		rPill.Font = Enum.Font.GothamBlack
 		rPill.TextSize = 10
 		rPill.TextColor3 = AnimeTheme.Colors.TextGold
 		rPill.Text = "+0%"
 		rPill.ZIndex = 51
 		rPill.Parent = rPillBox
+		AnimeTheme.ApplyTextConstraint(rPill, 7, 10)
 
 		local progBar = AnimeTheme.CreateProgressBar(
 			cardFrame,
 			UDim2.new(0, 72, 1, -21),
-			UDim2.new(1, -172, 0, 12),
+			UDim2.new(1, -182, 0, 12),
 			AnimeTheme.Colors.Achievements.Neon,
 			49
 		)
@@ -456,7 +465,7 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailDescLabel.Position = UDim2.fromOffset(18, 68)
 	detailDescLabel.Size = UDim2.new(1, -36, 0, 36)
 	detailDescLabel.BackgroundTransparency = 1
-	detailDescLabel.Font = Enum.Font.Gotham
+	detailDescLabel.Font = Enum.Font.GothamBold
 	detailDescLabel.TextSize = 13
 	detailDescLabel.TextWrapped = true
 	detailDescLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -510,7 +519,7 @@ function AchievementsModalUI.Init(_controllers: any)
 	detailRemainLabel.Position = UDim2.fromOffset(12, 53)
 	detailRemainLabel.Size = UDim2.new(1, -24, 0, 16)
 	detailRemainLabel.BackgroundTransparency = 1
-	detailRemainLabel.Font = Enum.Font.Gotham
+	detailRemainLabel.Font = Enum.Font.GothamBold
 	detailRemainLabel.TextSize = 11
 	detailRemainLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailRemainLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
@@ -579,6 +588,7 @@ function AchievementsModalUI.Init(_controllers: any)
 		TextSize = 17,
 		LightColor = AnimeTheme.Colors.ActionGreen.Light,
 		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
+		SparkOnClick = true,
 		ZIndex = 49,
 		OnClick = function()
 			if isClaiming then
@@ -610,7 +620,12 @@ function AchievementsModalUI.Start()
 	isStarted = true
 
 	UIComponents.EnsureProfileSyncStarted()
-	UIComponents.OnProfileChanged(refreshUI)
+	UIComponents.OnProfileChanged(function(profile: Types.PlayerProfileData)
+		if not modalShell or not modalShell.IsOpen() then
+			return
+		end
+		refreshUI(profile)
+	end)
 end
 
 return AchievementsModalUI

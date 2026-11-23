@@ -548,6 +548,93 @@ local function handleUnequipUnit(player: Player, svc: Types.ServiceRegistry, pay
 	return { Success = true, Message = "Unit removed from Active Squad." }
 end
 
+local function handleUnequipAllUnits(player: Player, svc: Types.ServiceRegistry): InventoryActionResult
+	local wasAlreadyEmpty = false
+	local ok = svc.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
+		if not data.ActiveSquad or #data.ActiveSquad == 0 then
+			data.ActiveSquad = {}
+			wasAlreadyEmpty = true
+			return false
+		end
+		data.ActiveSquad = {}
+		return true
+	end, "Squad")
+
+	if wasAlreadyEmpty then
+		return { Success = true, Message = "Active Squad is already empty." }
+	end
+	if not ok then
+		return { Success = false, Message = "Failed to unequip squad." }
+	end
+
+	InventoryService.RefreshActiveSquadStats(player)
+	return { Success = true, Message = "Unequipped all units." }
+end
+
+local function handleEquipBestUnits(player: Player, svc: Types.ServiceRegistry): InventoryActionResult
+	local failMessage: string? = nil
+	local equippedCount = 0
+
+	local ok = svc.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
+		if not data.Units or next(data.Units) == nil then
+			failMessage = "No units found in inventory."
+			return false
+		end
+
+		local maxSlots = getMaxSquadSlotsFromProfile(data)
+		type Candidate = { GUID: string, CharKey: string, Power: number }
+		local candidates: { Candidate } = {}
+		for guid, unit in pairs(data.Units) do
+			local charKey = getUnitCharacterKey(unit.UnitId)
+			if charKey then
+				local stats = StatCalculator.CalculateUnitFinalStats(unit, data, 0)
+				local critFactor = 1 + stats.CritRate * (stats.CritDamage - 1)
+				local power = (stats.Damage * critFactor * 4.0) + (stats.MaxHP * 0.45) + (stats.Speed * 8.0)
+				table.insert(candidates, {
+					GUID = guid,
+					CharKey = charKey,
+					Power = power,
+				})
+			end
+		end
+
+		if #candidates == 0 then
+			failMessage = "No valid units available to equip."
+			return false
+		end
+
+		table.sort(candidates, function(a, b)
+			if math.abs(a.Power - b.Power) > 0.01 then
+				return a.Power > b.Power
+			end
+			return a.GUID < b.GUID
+		end)
+
+		local bestGUIDs: { string } = {}
+		local usedCharKeys: { [string]: boolean } = {}
+		for _, cand in ipairs(candidates) do
+			if #bestGUIDs >= maxSlots then
+				break
+			end
+			if not usedCharKeys[cand.CharKey] then
+				usedCharKeys[cand.CharKey] = true
+				table.insert(bestGUIDs, cand.GUID)
+			end
+		end
+
+		equippedCount = #bestGUIDs
+		data.ActiveSquad = bestGUIDs
+		return true
+	end, "Squad")
+
+	if not ok then
+		return { Success = false, Message = failMessage or "Failed to equip best squad." }
+	end
+
+	InventoryService.RefreshActiveSquadStats(player)
+	return { Success = true, Message = string.format("Equipped best squad (%d units)!", equippedCount) }
+end
+
 local function handleToggleLock(
 	player: Player,
 	svc: Types.ServiceRegistry,
@@ -559,6 +646,7 @@ local function handleToggleLock(
 	end
 	local guid = rawGUID :: string
 	local newLockState = false
+	local targetDisplayName = ""
 	local failMessage: string? = nil
 	local syncCategory = if isUnit then "Units" else "Equipments"
 
@@ -571,6 +659,8 @@ local function handleToggleLock(
 			end
 			unit.IsLocked = not unit.IsLocked
 			newLockState = unit.IsLocked
+			local unitDef = GameConfig.Units[unit.UnitId]
+			targetDisplayName = if unitDef then unitDef.Name else unit.UnitId
 			return true
 		end
 
@@ -589,7 +679,10 @@ local function handleToggleLock(
 	end
 
 	if isUnit then
-		return { Success = true, Message = if newLockState then "Unit locked." else "Unit unlocked." }
+		return {
+			Success = true,
+			Message = if newLockState then ("Locked " .. targetDisplayName) else ("Unlocked " .. targetDisplayName),
+		}
 	end
 	return { Success = true, Message = if newLockState then "Equipment locked." else "Equipment unlocked." }
 end
@@ -1028,6 +1121,10 @@ local function handleInventoryAction(player: Player, ...: any): InventoryActionR
 		return handleEquipUnit(player, svc, payload)
 	elseif action == "UnequipUnit" then
 		return handleUnequipUnit(player, svc, payload)
+	elseif action == "UnequipAllUnits" then
+		return handleUnequipAllUnits(player, svc)
+	elseif action == "EquipBestUnits" then
+		return handleEquipBestUnits(player, svc)
 	elseif action == "ToggleLockUnit" then
 		return handleToggleLock(player, svc, true, payload.UnitGUID)
 	elseif action == "ToggleLockEquip" then
