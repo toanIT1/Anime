@@ -15,6 +15,7 @@ Remotes.EventNames = {
 	GlobalSummonAnnounce = "GlobalSummonAnnounce",
 	MineStateSync = "MineStateSync",
 	DungeonStateSync = "DungeonStateSync",
+	PlayUnitSkill = "PlayUnitSkill",
 }
 
 Remotes.FunctionNames = {

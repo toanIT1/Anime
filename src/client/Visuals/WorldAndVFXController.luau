@@ -12,8 +12,12 @@ local Workspace = game:GetService("Workspace")
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local SkillRegistry = require(ReplicatedStorage.Shared.SkillRegistry)
 
 local ClientRoot = script.Parent.Parent
+local R15RigController = require(ClientRoot.Combat.R15RigController)
+local VFXEngine = require(ClientRoot.Combat.VFXEngine)
+local CombatAnimator = require(ClientRoot.Combat.CombatAnimator)
 local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
@@ -1938,6 +1942,192 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 	return entry
 end
 
+local function resolveNearestEnemyTargetPos(originPos: Vector3, fallbackForward: Vector3?): Vector3
+	local bestPos: Vector3? = nil
+	local bestDist = 110
+	for _, enemy in pairs(enemyVisuals) do
+		if enemy.LastHP > 0 then
+			local d = (enemy.CurrentPos - originPos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestPos = enemy.CurrentPos
+			end
+		end
+	end
+	if bestPos then
+		return bestPos
+	end
+	local fwd = if fallbackForward and fallbackForward.Magnitude > 0.01 then fallbackForward.Unit else Vector3.new(0, 0, -1)
+	return originPos + Vector3.new(fwd.X, 0, fwd.Z).Unit * 28
+end
+
+local function setEntryLocomotionWeight(entry: UnitVisualEntry, locked: boolean)
+	local tracks = entry.AnimTracks
+	if not tracks then
+		return
+	end
+	local w = if locked then 0.05 else 1.0
+	local fade = if locked then 0.08 else 0.12
+	for _, tr in ipairs({ tracks.Idle, tracks.Walk, tracks.Run }) do
+		if tr and tr.IsPlaying then
+			pcall(function()
+				tr:AdjustWeight(w, fade)
+			end)
+		end
+	end
+end
+
+local function playRegisteredUnitSkill(entry: UnitVisualEntry, overrideUnitId: string?, targetPos: Vector3?)
+	local unitId = overrideUnitId or entry.UnitId
+	if not SkillRegistry.Get(unitId) then
+		return
+	end
+	local lookForward = if entry.RootPart then entry.RootPart.CFrame.LookVector else Vector3.new(math.sin(-entry.FacingYaw), 0, math.cos(-entry.FacingYaw))
+	local resolvedTarget = targetPos or resolveNearestEnemyTargetPos(entry.CurrentPos, lookForward)
+	entry.AttackTargetPos = resolvedTarget
+	entry.AttackStartClock = os.clock()
+
+	local toTarget = resolvedTarget - entry.CurrentPos
+	if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.05 then
+		entry.FacingYaw = math.atan2(-toTarget.X, -toTarget.Z)
+		local floorY = resolveCachedFloorY(entry, entry.CurrentPos, os.clock())
+		local rotCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY, entry.CurrentPos.Z) * CFrame.Angles(0, entry.FacingYaw, 0)
+		local unitRoot = entry.RootPart or entry.Model.PrimaryPart
+		if unitRoot then
+			unitRoot.CFrame = rotCF
+		end
+	end
+
+	CombatAnimator.PlayUnitSkill(entry.Model, unitId, resolvedTarget, function(locked: boolean)
+		setEntryLocomotionWeight(entry, locked)
+	end)
+end
+
+local previewGokuModel: Model? = nil
+local lastGokuPreviewClock = 0
+
+local function triggerGokuPreviewSkill()
+	local now = os.clock()
+	if (now - lastGokuPreviewClock) < 0.25 then
+		return
+	end
+	lastGokuPreviewClock = now
+
+	local char = LocalPlayer.Character
+	local charRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local lookFwd = if charRoot then charRoot.CFrame.LookVector else Vector3.new(0, 0, -1)
+
+	-- Prefer an existing local DB_Goku unit, otherwise first local active squad unit
+	local chosenEntry: UnitVisualEntry? = nil
+	for _, entry in pairs(unitVisuals) do
+		if entry.IsLocal and not entry.IsKnockedOut then
+			if entry.UnitId == "DB_Goku" then
+				chosenEntry = entry
+				break
+			elseif not chosenEntry then
+				chosenEntry = entry
+			end
+		end
+	end
+
+	if chosenEntry then
+		local realEntry = chosenEntry :: UnitVisualEntry
+		local targetPos = resolveNearestEnemyTargetPos(realEntry.CurrentPos, lookFwd)
+		playRegisteredUnitSkill(realEntry, "DB_Goku", targetPos)
+		WorldAndVFXController.PlayLocalSFX("Skill")
+		UIComponents.ShowToast("Preview: Son Goku — Super Kamehameha [G]", "Info")
+		return
+	end
+
+	-- No active squad unit spawned: spawn/reuse a temporary DB_Goku preview rig 6 studs beside the player
+	if not charRoot then
+		return
+	end
+	ensureVisualContainers()
+
+	local rightVec = Vector3.new(charRoot.CFrame.RightVector.X, 0, charRoot.CFrame.RightVector.Z)
+	if rightVec.Magnitude < 0.01 then
+		rightVec = Vector3.new(1, 0, 0)
+	else
+		rightVec = rightVec.Unit
+	end
+	local spawnXZ = charRoot.Position + rightVec * 6.0
+	local floorY = resolveFloorY(spawnXZ)
+	local flatLook = Vector3.new(lookFwd.X, 0, lookFwd.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, -1)
+	else
+		flatLook = flatLook.Unit
+	end
+	local previewYaw = math.atan2(-flatLook.X, -flatLook.Z)
+
+	if not previewGokuModel or not previewGokuModel.Parent then
+		local unitDef = GameConfig.Units["DB_Goku"]
+		local targetScale = computeUnitWorldScale(unitDef)
+		local template = findUnitAssetTemplate("DB_Goku")
+		local cloned: Model
+		if template then
+			cloned = template:Clone()
+		else
+			local pColor = if unitDef then unitDef.PrimaryColor else Color3.fromRGB(255, 118, 42)
+			local aColor = if unitDef then unitDef.AccentColor else Color3.fromRGB(48, 128, 224)
+			cloned = createFallbackBlockyRig("Preview_DB_Goku", pColor, aColor, 1.0, false)
+		end
+		cloned.Name = "Preview_DB_Goku"
+		local preRoot = cloned.PrimaryPart or cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChildWhichIsA("BasePart")
+		if preRoot and preRoot:IsA("BasePart") then
+			cloned.PrimaryPart = preRoot
+			preRoot.Anchored = true
+		end
+		cloned:PivotTo(CFrame.new(spawnXZ.X, floorY + 2.5, spawnXZ.Z))
+		cloned.Parent = unitsFolder
+		prepareUnitModelForWorld(cloned, spawnXZ, previewYaw, targetScale)
+		previewGokuModel = cloned
+	else
+		local realPreview = previewGokuModel :: Model
+		local _, soleY = measureRigVerticalOffsets(realPreview, computeUnitWorldScale(GameConfig.Units["DB_Goku"]))
+		local rootPart = realPreview.PrimaryPart or realPreview:FindFirstChild("HumanoidRootPart")
+		local targetCF = CFrame.new(spawnXZ.X, floorY + soleY, spawnXZ.Z) * CFrame.Angles(0, previewYaw, 0)
+		if rootPart and rootPart:IsA("BasePart") then
+			rootPart.CFrame = targetCF
+		else
+			realPreview:PivotTo(targetCF)
+		end
+	end
+
+	local previewModel = previewGokuModel :: Model
+	local originPos = previewModel:GetPivot().Position
+	local targetPos = resolveNearestEnemyTargetPos(originPos, flatLook)
+	local toTarget = targetPos - originPos
+	if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.05 then
+		local rootPart = previewModel.PrimaryPart or previewModel:FindFirstChild("HumanoidRootPart")
+		local yaw = math.atan2(-toTarget.X, -toTarget.Z)
+		if rootPart and rootPart:IsA("BasePart") then
+			rootPart.CFrame = CFrame.new(rootPart.Position) * CFrame.Angles(0, yaw, 0)
+		end
+	end
+
+	CombatAnimator.PlayUnitSkill(previewModel, "DB_Goku", targetPos, nil)
+	WorldAndVFXController.PlayLocalSFX("Skill")
+	UIComponents.ShowToast("Preview: Son Goku — Super Kamehameha [G]", "Info")
+end
+
+local function onPlayUnitSkillEvent(payload: any)
+	if type(payload) ~= "table" or type(payload.CasterGUID) ~= "string" then
+		return
+	end
+	local entry = unitVisuals[payload.CasterGUID]
+	if not entry or entry.IsKnockedOut then
+		return
+	end
+	local unitId = if type(payload.UnitId) == "string" then payload.UnitId else entry.UnitId
+	if not SkillRegistry.Get(unitId) then
+		return
+	end
+	local targetPos = if typeof(payload.TargetPos) == "Vector3" then payload.TargetPos else nil
+	playRegisteredUnitSkill(entry, unitId, targetPos)
+end
+
 local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 	local entry = getOrCreateUnitVisual(guid, rawState, ownerUserId)
 	if typeof(rawState.Position) == "Vector3" then
@@ -1965,11 +2155,15 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 			triggerUnitAttackVisual(entry, nil)
 		end
 	elseif clickCharge < entry.LastClickCharge and entry.LastClickCharge >= reqClicks - 1 and not entry.IsKnockedOut then
-		local skillColor = if def then def.AccentColor else Color3.fromRGB(120, 210, 255)
-		local targetType: Types.SkillTargetType = if def then def.SkillTarget else "Single"
-		local radius = if def then def.SkillAoERadius else 12
-		playSkillExplosionVFX(entry.CurrentPos, targetType, radius, skillColor, entry.IsLocal)
-		triggerUnitAttackVisual(entry, nil)
+		if SkillRegistry.Get(entry.UnitId) then
+			playRegisteredUnitSkill(entry, entry.UnitId, entry.AttackTargetPos)
+		else
+			local skillColor = if def then def.AccentColor else Color3.fromRGB(120, 210, 255)
+			local targetType: Types.SkillTargetType = if def then def.SkillTarget else "Single"
+			local radius = if def then def.SkillAoERadius else 12
+			playSkillExplosionVFX(entry.CurrentPos, targetType, radius, skillColor, entry.IsLocal)
+			triggerUnitAttackVisual(entry, nil)
+		end
 		if entry.IsLocal then
 			WorldAndVFXController.PlayLocalSFX("Skill")
 		end
@@ -2745,6 +2939,9 @@ end
 
 function WorldAndVFXController.ApplySettings(settings: Types.PlayerSettings)
 	currentSettings = settings
+	if type((settings :: any).VFXQuality) == "string" then
+		VFXEngine.SetVFXQuality((settings :: any).VFXQuality)
+	end
 
 	if bgmSound then
 		bgmSound.Volume = math.clamp(settings.BGMVolume, 0, 1) * 0.4
@@ -2819,6 +3016,9 @@ local function applyJointTransform(handle: R15JointHandle?, offsetCF: CFrame, al
 end
 
 local function updateUnitAnimatorLocomotion(entry: UnitVisualEntry)
+	if CombatAnimator.IsUnitCasting(entry.Model) then
+		return
+	end
 	local tracks = entry.AnimTracks
 	if not tracks then
 		return
@@ -3020,6 +3220,11 @@ end
 
 -- PreAnimation Motor6D.Transform driver (serves as Attack Slash enhancer & zero-delay fallback while Animator clips stream)
 local function stepUnitPreAnimation(entry: UnitVisualEntry, dt: number, elapsed: number, nowClock: number)
+	if CombatAnimator.IsUnitCasting(entry.Model) then
+		R15RigController.ResetTransforms(entry.Model)
+		return
+	end
+
 	local joints = entry.Joints
 	if not joints then
 		return
@@ -3164,6 +3369,7 @@ function WorldAndVFXController.Start()
 
 	Remotes.GetEvent(Remotes.EventNames.CombatStateSync).OnClientEvent:Connect(onCombatStateSync)
 	Remotes.GetEvent(Remotes.EventNames.MineStateSync).OnClientEvent:Connect(onMineStateSync)
+	Remotes.GetEvent(Remotes.EventNames.PlayUnitSkill).OnClientEvent:Connect(onPlayUnitSkillEvent)
 
 	-- Sync profile via central UIComponents bus
 	UIComponents.EnsureProfileSyncStarted()
@@ -3173,9 +3379,13 @@ function WorldAndVFXController.Start()
 	end
 	UIComponents.OnProfileChanged(applyProfileData)
 
-	-- Track click-to-attack for Tutorial Step 3
+	-- Track click-to-attack for Tutorial Step 3 & [G] Skill Preview keybind
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.G then
+			triggerGokuPreviewSkill()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then

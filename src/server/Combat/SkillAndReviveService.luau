@@ -7,6 +7,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
+local CombatVFXReplicator = require(script.Parent.CombatVFXReplicator)
 
 local SkillAndReviveService = {}
 
@@ -159,6 +160,16 @@ local function triggerUnitSkill(
 			applyBleedOverTime(player, enemyUID, bleedTickDamage, def.SkillBleedSec)
 		end
 	end
+
+	-- Broadcast R15 Procedural Skill VFX event to nearby clients
+	CombatVFXReplicator.BroadcastUnitSkill({
+		OwnerUserId = player.UserId,
+		CasterGUID = state.GUID,
+		UnitId = def.Id,
+		OriginPos = state.Position,
+		TargetPos = effectCenter,
+		SkillName = def.SkillName,
+	})
 end
 
 function SkillAndReviveService.OnPlayerValidClickCharge(player: Player, targetEnemyUID: string?)
