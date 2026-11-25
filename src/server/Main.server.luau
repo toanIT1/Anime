@@ -8,12 +8,15 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local _GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local _StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
+local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
 
 local ServerRoot = script.Parent
 
 -- 2. Build Non-Destructive Mock World & Assets before Services start
 local MockWorldBuilder = require(ServerRoot.Bootstrap.MockWorldBuilder)
 MockWorldBuilder.BuildIfMissing()
+
+task.spawn(VFXAssets.EnsureReplicatedTemplatesAsync)
 
 local UnitModelFactory = require(ServerRoot.Bootstrap.UnitModelFactory)
 UnitModelFactory.BuildAll()

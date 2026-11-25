@@ -3113,12 +3113,52 @@ VFXAssets.Meshes = {
 	Mesh_StrawDoll = "rbxassetid://134412616839286",
 } :: VFXMeshMap
 
+export type MeshTemplateMeta = {
+	TextureId: string?,
+	Material: Enum.Material?,
+	Color: Color3?,
+}
+
+VFXAssets.MeshMetadata = {
+	Mesh_SwirlSphere = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_DomainSphere_Inverted = {
+		TextureId = "rbxassetid://121594632277494",
+		Material = Enum.Material.SmoothPlastic,
+		Color = Color3.fromRGB(255, 255, 255),
+	},
+	Mesh_WindCone = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_FlameArrow = { TextureId = "rbxassetid://71562118309758" },
+	Mesh_GiantPalm = { TextureId = "rbxassetid://107255043722823" },
+	Mesh_HalfDome = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_DragonHead = { TextureId = "rbxassetid://92443624110882" },
+	Mesh_EnergyTube = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_ShrineTorii = { TextureId = "rbxassetid://114201400300937" },
+	Mesh_EnergyBlade = { TextureId = "rbxassetid://74002095405288" },
+	Mesh_DharmaWheel = { TextureId = "rbxassetid://124879208562151" },
+	Mesh_GiantFist = { TextureId = "rbxassetid://117604951554436" },
+	Mesh_FlameBow = { TextureId = "rbxassetid://70553533058449" },
+	Mesh_VortexTornado = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_InvertedSpear = { TextureId = "rbxassetid://134101324343276" },
+	Mesh_StrawDoll = { TextureId = "rbxassetid://124511980404157" },
+} :: { [string]: MeshTemplateMeta }
+
 local preloadList: { string } = {}
+local preloadSeen: { [string]: boolean } = {}
+local function addPreloadId(assetId: string?)
+	if assetId and assetId ~= "" and not preloadSeen[assetId] then
+		preloadSeen[assetId] = true
+		table.insert(preloadList, assetId)
+	end
+end
+
 for _, assetId in pairs(VFXAssets.Textures :: { [string]: string }) do
-	table.insert(preloadList, assetId)
+	addPreloadId(assetId)
 end
 for _, assetId in pairs(VFXAssets.Meshes :: { [string]: string }) do
-	table.insert(preloadList, assetId)
+	addPreloadId(assetId)
+end
+for _, meta in pairs(VFXAssets.MeshMetadata) do
+	addPreloadId(meta.TextureId)
 end
 VFXAssets.PreloadList = preloadList
 
@@ -3132,28 +3172,47 @@ local function normalizeMeshTemplate(meshPart: MeshPart, meshName: string)
 	meshPart.CanQuery = false
 	meshPart.CastShadow = false
 	meshPart.Massless = true
+
+	local meta = VFXAssets.MeshMetadata[meshName]
+	if meta then
+		if meta.TextureId and meta.TextureId ~= "" then
+			pcall(function()
+				meshPart.TextureID = meta.TextureId :: string
+			end)
+		end
+		if meta.Material then
+			meshPart.Material = meta.Material
+		end
+		if meta.Color then
+			meshPart.Color = meta.Color
+		end
+	end
 end
 
 function VFXAssets.GetMeshId(meshName: string): string?
 	return (VFXAssets.Meshes :: { [string]: string })[meshName]
 end
 
+local function isValidMeshTemplate(inst: Instance?): MeshPart?
+	if inst and inst:IsA("MeshPart") and inst.MeshId ~= "" and inst.MeshSize.Magnitude > 0.01 then
+		return inst
+	end
+	return nil
+end
+
 function VFXAssets.GetMeshTemplate(meshName: string): MeshPart?
 	local assetsFolder = ReplicatedStorage:FindFirstChild("Assets")
 	local vfxMeshes = if assetsFolder then assetsFolder:FindFirstChild("VFXMeshes") else nil
 	if vfxMeshes then
-		local tmpl = vfxMeshes:FindFirstChild(meshName)
-		if tmpl and tmpl:IsA("MeshPart") then
+		local tmpl = isValidMeshTemplate(vfxMeshes:FindFirstChild(meshName))
+		if tmpl then
 			return tmpl
 		end
 	end
 	return fallbackMeshCache[meshName]
 end
 
-local function createFallbackMeshViaAsync(meshName: string): MeshPart?
-	if fallbackMeshCache[meshName] then
-		return fallbackMeshCache[meshName]
-	end
+local function createMeshFromIdAsync(meshName: string): MeshPart?
 	local meshId = VFXAssets.GetMeshId(meshName)
 	if not meshId then
 		return nil
@@ -3164,10 +3223,56 @@ local function createFallbackMeshViaAsync(meshName: string): MeshPart?
 	end)
 	if ok and created and created:IsA("MeshPart") then
 		normalizeMeshTemplate(created, meshName)
+		return created
+	end
+	return nil
+end
+
+local function createFallbackMeshViaAsync(meshName: string): MeshPart?
+	if fallbackMeshCache[meshName] then
+		return fallbackMeshCache[meshName]
+	end
+	local created = createMeshFromIdAsync(meshName)
+	if created then
 		fallbackMeshCache[meshName] = created
 		return created
 	end
 	return nil
+end
+
+function VFXAssets.EnsureReplicatedTemplatesAsync()
+	local assetsFolder = ReplicatedStorage:FindFirstChild("Assets")
+	if not assetsFolder then
+		local createdAssets = Instance.new("Folder")
+		createdAssets.Name = "Assets"
+		createdAssets.Parent = ReplicatedStorage
+		assetsFolder = createdAssets
+	end
+	local vfxMeshes = (assetsFolder :: Instance):FindFirstChild("VFXMeshes")
+	if not vfxMeshes then
+		local createdMeshes = Instance.new("Folder")
+		createdMeshes.Name = "VFXMeshes"
+		createdMeshes.Parent = assetsFolder
+		vfxMeshes = createdMeshes
+	end
+
+	for meshName, _ in pairs(VFXAssets.Meshes :: { [string]: string }) do
+		local existing = (vfxMeshes :: Instance):FindFirstChild(meshName)
+		if not isValidMeshTemplate(existing) then
+			local created = createMeshFromIdAsync(meshName)
+			if created then
+				local raceCheck = (vfxMeshes :: Instance):FindFirstChild(meshName)
+				if not isValidMeshTemplate(raceCheck) then
+					if raceCheck then
+						raceCheck:Destroy()
+					end
+					created.Parent = vfxMeshes
+				else
+					created:Destroy()
+				end
+			end
+		end
+	end
 end
 
 function VFXAssets.WarmupMeshesAsync()
@@ -21555,12 +21660,15 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local _GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local _StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
+local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
 
 local ServerRoot = script.Parent
 
 -- 2. Build Non-Destructive Mock World & Assets before Services start
 local MockWorldBuilder = require(ServerRoot.Bootstrap.MockWorldBuilder)
 MockWorldBuilder.BuildIfMissing()
+
+task.spawn(VFXAssets.EnsureReplicatedTemplatesAsync)
 
 local UnitModelFactory = require(ServerRoot.Bootstrap.UnitModelFactory)
 UnitModelFactory.BuildAll()
