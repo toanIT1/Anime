@@ -616,7 +616,7 @@ end
 -- ============================================================================
 -- 3. COMBAT ACTIONS: CLICK ATTACK + BOTTOM-RIGHT 2 SQUARE BUTTONS (SKILL, SPRINT)
 -- ============================================================================
-local function tryFireClickAttack(targetEnemyUID: string?)
+local function tryFireClickAttack(payload: any)
 	local now = os.clock()
 	if (now - lastClickClock) < CLICK_DEBOUNCE_SECONDS then
 		return
@@ -641,7 +641,7 @@ local function tryFireClickAttack(targetEnemyUID: string?)
 
 	lastClickClock = now
 	table.insert(clickHistory, now)
-	Remotes.GetEvent(Remotes.EventNames.PlayerClickAttack):FireServer(targetEnemyUID)
+	Remotes.GetEvent(Remotes.EventNames.PlayerClickAttack):FireServer(payload)
 end
 
 local function raycastEnemyUIDAtScreenPos(screenPos: Vector2): string?
@@ -719,6 +719,10 @@ local function triggerToggleAutoClick()
 	if autoClickEnabled then
 		lastAutoClickFireClock = 0
 	end
+	Remotes.GetEvent(Remotes.EventNames.PlayerClickAttack):FireServer({
+		ToggleOnly = true,
+		AutoClickEnabled = autoClickEnabled,
+	})
 	playSFX("Button")
 	updateAutoClickVisual()
 	UIComponents.ShowToast(
@@ -1368,7 +1372,11 @@ function HUDAndSidebarUI.Start()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			if UIComponents.GetActiveModal() == nil then
 				local targetUID = raycastEnemyUIDAtScreenPos(Vector2.new(input.Position.X, input.Position.Y))
-				tryFireClickAttack(targetUID)
+				tryFireClickAttack({
+					TargetEnemyUID = targetUID,
+					ClearIfEmpty = true,
+					AutoClickEnabled = autoClickEnabled and hasAutoClickPass,
+				})
 			end
 			return
 		end
@@ -1418,11 +1426,6 @@ function HUDAndSidebarUI.Start()
 
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
-
-		if autoClickEnabled and hasAutoClickPass and (now - lastAutoClickFireClock) >= AUTO_CLICK_INTERVAL then
-			lastAutoClickFireClock = now
-			tryFireClickAttack(nil)
-		end
 
 		if coinValueLabel and math.abs(coinDisplayValue - coinTargetValue) >= 0.5 then
 			local t = math.clamp((now - coinTweenStartClock) / coinTweenDuration, 0, 1)

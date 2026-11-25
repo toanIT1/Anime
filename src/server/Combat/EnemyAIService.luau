@@ -2,8 +2,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService = game:GetService("HttpService")
-local Workspace = game:GetService("Workspace")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
@@ -24,26 +22,32 @@ type InternalEnemyData = {
 	DropChance: number?,
 	DropMin: number?,
 	DropMax: number?,
+	IsTrainingDummy: boolean?,
+	LastDamagedClock: number?,
 }
 
-local OPEN_WORLD_IDS: { Types.WorldId } = { "DragonBall", "OnePiece", "JujutsuKaisen" }
+local DUMMY_MAX_HP = 100000000
+local DUMMY_REFILL_IDLE_SECONDS = 3.5
+local LOBBY_DUMMY_SPAWNS: { { UID: string, Position: Vector3 } } = {
+	-- 2 Dummies near Lobby Spawn / South Plaza edge (off the main road)
+	{ UID = "Lobby_Dummy_Plaza_1", Position = Vector3.new(-22, 5, 96) },
+	{ UID = "Lobby_Dummy_Plaza_2", Position = Vector3.new(-30, 5, 96) },
+	-- 3 clustered Dummies in SW Training Yard (for AoE & Domain testing)
+	{ UID = "Lobby_Dummy_Yard_1", Position = Vector3.new(-72, 5, 90) },
+	{ UID = "Lobby_Dummy_Yard_2", Position = Vector3.new(-79, 5, 88) },
+	{ UID = "Lobby_Dummy_Yard_3", Position = Vector3.new(-66, 5, 90) },
+}
+
 local AGGRO_RANGE = 45
 local ARENA_AGGRO_RANGE = 160
 local ATTACK_RANGE = 4.5
 local AI_TICK_SECONDS = 0.25
-local DEFAULT_MOVE_SPEED = 14
-local BOSS_MOVE_SPEED = 16
-local DEFAULT_ATTACK_COOLDOWN = 1.5
 
 local EnemyAIService = {}
 
 local servicesRef: Types.ServiceRegistry? = nil
 local activeEnemies: { [string]: InternalEnemyData } = {}
 local aiLoopRunning = false
-
-local function generateUID(): string
-	return HttpService:GenerateGUID(false)
-end
 
 local function matchesScope(enemy: InternalEnemyData, worldOrArenaId: string): boolean
 	if enemy.ArenaId ~= nil then
@@ -62,129 +66,6 @@ local function getPlayerPosition(player: Player): Vector3?
 		return nil
 	end
 	return root.Position
-end
-
-local function resolveEnemyTemplate(enemyId: string): (Types.WorldId, boolean, number, number)
-	for worldId, raidBoss in pairs(GameConfig.Dungeon.Raid.WorldBosses) do
-		if raidBoss.BossId == enemyId then
-			return worldId :: Types.WorldId, true, raidBoss.BaseHP, raidBoss.BaseDamage
-		end
-	end
-
-	for _, worldId in ipairs(OPEN_WORLD_IDS) do
-		local worldCfg = GameConfig.Worlds[worldId]
-		if worldCfg then
-			if worldCfg.Boss and worldCfg.Boss.EnemyId == enemyId then
-				return worldId, true, worldCfg.Boss.MaxHP, worldCfg.Boss.Damage
-			end
-			if worldCfg.RegularEnemy and worldCfg.RegularEnemy.EnemyId == enemyId then
-				return worldId, false, worldCfg.RegularEnemy.MaxHP, worldCfg.RegularEnemy.Damage
-			end
-		end
-	end
-
-	local isBoss = string.find(enemyId, "Boss") ~= nil or string.find(enemyId, "Raid") ~= nil
-	return "DragonBall", isBoss, GameConfig.Dungeon.Trial.BaseWaveEnemyHP, GameConfig.Dungeon.Trial.BaseWaveEnemyDamage
-end
-
-local function spawnOpenWorldRegular(worldId: Types.WorldId, spawnPos: Vector3)
-	local worldCfg = GameConfig.Worlds[worldId]
-	if not worldCfg or not worldCfg.RegularEnemy then
-		return
-	end
-	local cfg = worldCfg.RegularEnemy
-	local uid = generateUID()
-	activeEnemies[uid] = {
-		State = {
-			EnemyUID = uid,
-			EnemyId = cfg.EnemyId,
-			WorldId = worldId,
-			IsBoss = false,
-			CurrentHP = cfg.MaxHP,
-			MaxHP = cfg.MaxHP,
-			Position = spawnPos,
-			StunUntilClock = 0,
-			SlowUntilClock = 0,
-			DamageContributors = {},
-		},
-		ArenaId = nil,
-		SpawnPosition = spawnPos,
-		Damage = cfg.Damage,
-		GoldReward = cfg.GoldReward,
-		ExpReward = cfg.ExpReward,
-		RespawnSeconds = cfg.RespawnSeconds or 4,
-		MoveSpeed = DEFAULT_MOVE_SPEED,
-		AttackCooldown = DEFAULT_ATTACK_COOLDOWN,
-		LastAttackClock = 0,
-		DropMaterial = nil,
-		DropChance = nil,
-		DropMin = nil,
-		DropMax = nil,
-	}
-end
-
-local function spawnOpenWorldBoss(worldId: Types.WorldId)
-	local worldCfg = GameConfig.Worlds[worldId]
-	if not worldCfg or not worldCfg.Boss or not worldCfg.BossPosition then
-		return
-	end
-	local cfg = worldCfg.Boss
-	local uid = generateUID()
-	activeEnemies[uid] = {
-		State = {
-			EnemyUID = uid,
-			EnemyId = cfg.EnemyId,
-			WorldId = worldId,
-			IsBoss = true,
-			CurrentHP = cfg.MaxHP,
-			MaxHP = cfg.MaxHP,
-			Position = worldCfg.BossPosition,
-			StunUntilClock = 0,
-			SlowUntilClock = 0,
-			DamageContributors = {},
-		},
-		ArenaId = nil,
-		SpawnPosition = worldCfg.BossPosition,
-		Damage = cfg.Damage,
-		GoldReward = cfg.GoldReward,
-		ExpReward = cfg.ExpReward,
-		RespawnSeconds = GameConfig.ServerLimits.BossRespawnSeconds,
-		MoveSpeed = BOSS_MOVE_SPEED,
-		AttackCooldown = DEFAULT_ATTACK_COOLDOWN,
-		LastAttackClock = 0,
-		DropMaterial = cfg.DropMaterial,
-		DropChance = cfg.DropChance,
-		DropMin = cfg.DropMin,
-		DropMax = cfg.DropMax,
-	}
-end
-
-local function isOpenWorldBuilt(worldId: Types.WorldId): boolean
-	return Workspace:FindFirstChild(worldId) ~= nil
-end
-
-local function spawnInitialOpenWorldEnemies()
-	for _, worldId in ipairs(OPEN_WORLD_IDS) do
-		if not isOpenWorldBuilt(worldId) then
-			continue
-		end
-		local worldCfg = GameConfig.Worlds[worldId]
-		if worldCfg then
-			if worldCfg.MobZones and worldCfg.RegularEnemy then
-				local countPerZone = worldCfg.RegularEnemy.CountPerZone or 4
-				for _, zoneCenter in ipairs(worldCfg.MobZones) do
-					for i = 1, countPerZone do
-						local angle = ((i - 1) / countPerZone) * math.pi * 2
-						local offset = Vector3.new(math.cos(angle) * 7, 0, math.sin(angle) * 7)
-						spawnOpenWorldRegular(worldId, zoneCenter + offset)
-					end
-				end
-			end
-			if worldCfg.Boss and worldCfg.BossPosition then
-				spawnOpenWorldBoss(worldId)
-			end
-		end
-	end
 end
 
 local function getNamiGoldBonusPct(profile: Types.PlayerProfileData): number
@@ -277,31 +158,6 @@ local function distributeKillRewards(enemy: InternalEnemyData)
 	end
 end
 
-local function scheduleOpenWorldRespawn(enemy: InternalEnemyData)
-	if enemy.ArenaId ~= nil then
-		return
-	end
-
-	local worldId = enemy.State.WorldId
-	if not isOpenWorldBuilt(worldId) then
-		return
-	end
-	local isBoss = enemy.State.IsBoss
-	local spawnPos = enemy.SpawnPosition
-	local delaySec = if isBoss then GameConfig.ServerLimits.BossRespawnSeconds else enemy.RespawnSeconds
-
-	task.delay(delaySec, function()
-		if not isOpenWorldBuilt(worldId) then
-			return
-		end
-		if isBoss then
-			spawnOpenWorldBoss(worldId)
-		else
-			spawnOpenWorldRegular(worldId, spawnPos)
-		end
-	end)
-end
-
 local function attackPlayerSquad(enemy: InternalEnemyData, player: Player)
 	local services = servicesRef
 	if not services then
@@ -340,6 +196,17 @@ local function attackPlayerSquad(enemy: InternalEnemyData, player: Player)
 end
 
 local function stepEnemyAI(enemy: InternalEnemyData, now: number, dt: number)
+	if enemy.IsTrainingDummy or enemy.State.IsTrainingDummy then
+		if
+			enemy.State.CurrentHP <= 1
+			or (enemy.State.CurrentHP < enemy.State.MaxHP and (now - (enemy.LastDamagedClock or 0)) >= DUMMY_REFILL_IDLE_SECONDS)
+		then
+			enemy.State.CurrentHP = enemy.State.MaxHP
+			table.clear(enemy.State.DamageContributors)
+		end
+		return
+	end
+
 	local services = servicesRef
 	if not services then
 		return
@@ -406,8 +273,41 @@ function EnemyAIService.Init(services: Types.ServiceRegistry)
 	servicesRef = services
 end
 
+local function spawnTrainingDummy(uid: string, pos: Vector3)
+	activeEnemies[uid] = {
+		State = {
+			EnemyUID = uid,
+			EnemyId = "Lobby_TrainingDummy",
+			WorldId = "Lobby",
+			IsBoss = false,
+			IsTrainingDummy = true,
+			CurrentHP = DUMMY_MAX_HP,
+			MaxHP = DUMMY_MAX_HP,
+			Position = pos,
+			StunUntilClock = 0,
+			SlowUntilClock = 0,
+			DamageContributors = {},
+		},
+		ArenaId = nil,
+		SpawnPosition = pos,
+		Damage = 0,
+		GoldReward = 0,
+		ExpReward = 0,
+		RespawnSeconds = 0,
+		MoveSpeed = 0,
+		AttackCooldown = 999,
+		LastAttackClock = 0,
+		IsTrainingDummy = true,
+		LastDamagedClock = 0,
+	}
+end
+
 function EnemyAIService.Start()
-	spawnInitialOpenWorldEnemies()
+	table.clear(activeEnemies)
+
+	for _, dummyCfg in ipairs(LOBBY_DUMMY_SPAWNS) do
+		spawnTrainingDummy(dummyCfg.UID, dummyCfg.Position)
+	end
 
 	if aiLoopRunning then
 		return
@@ -467,6 +367,12 @@ function EnemyAIService.ApplyDamageToEnemy(attacker: Player, enemyUID: string, d
 		return false
 	end
 
+	if enemy.IsTrainingDummy or enemy.State.IsTrainingDummy then
+		enemy.LastDamagedClock = os.clock()
+		enemy.State.CurrentHP = math.max(1, enemy.State.CurrentHP - damage)
+		return true
+	end
+
 	local dealt = math.min(enemy.State.CurrentHP, damage)
 	enemy.State.DamageContributors[attacker] = (enemy.State.DamageContributors[attacker] or 0) + dealt
 	enemy.State.CurrentHP = math.max(0, enemy.State.CurrentHP - damage)
@@ -474,53 +380,20 @@ function EnemyAIService.ApplyDamageToEnemy(attacker: Player, enemyUID: string, d
 	if enemy.State.CurrentHP <= 0 then
 		activeEnemies[enemyUID] = nil
 		distributeKillRewards(enemy)
-		scheduleOpenWorldRespawn(enemy)
 	end
 
 	return true
 end
 
 function EnemyAIService.SpawnCustomEnemy(
-	arenaId: string,
-	enemyId: string,
-	position: Vector3,
-	hpMultiplier: number,
-	dmgMultiplier: number
+	_arenaId: string,
+	_enemyId: string,
+	_position: Vector3,
+	_hpMultiplier: number,
+	_dmgMultiplier: number
 ): string
-	local worldId, isBoss, baseHP, baseDamage = resolveEnemyTemplate(enemyId)
-	local scaledHP = math.max(1, math.floor(baseHP * math.max(0.01, hpMultiplier) + 0.5))
-	local scaledDamage = math.max(1, math.floor(baseDamage * math.max(0.01, dmgMultiplier) + 0.5))
-	local uid = generateUID()
-
-	activeEnemies[uid] = {
-		State = {
-			EnemyUID = uid,
-			EnemyId = enemyId,
-			WorldId = worldId,
-			IsBoss = isBoss,
-			CurrentHP = scaledHP,
-			MaxHP = scaledHP,
-			Position = position,
-			StunUntilClock = 0,
-			SlowUntilClock = 0,
-			DamageContributors = {},
-		},
-		ArenaId = arenaId,
-		SpawnPosition = position,
-		Damage = scaledDamage,
-		GoldReward = 0,
-		ExpReward = 0,
-		RespawnSeconds = 0,
-		MoveSpeed = if isBoss then BOSS_MOVE_SPEED else DEFAULT_MOVE_SPEED,
-		AttackCooldown = DEFAULT_ATTACK_COOLDOWN,
-		LastAttackClock = 0,
-		DropMaterial = nil,
-		DropChance = nil,
-		DropMin = nil,
-		DropMax = nil,
-	}
-
-	return uid
+	-- All existing enemy templates/spawns are cleared; return "" until new enemies are added.
+	return ""
 end
 
 function EnemyAIService.ClearArenaEnemies(arenaId: string)
@@ -558,6 +431,7 @@ function EnemyAIService.GetAllActiveEnemiesSnapshot(): { [string]: any }
 				WorldId = enemy.State.WorldId,
 				ArenaId = enemy.ArenaId,
 				IsBoss = enemy.State.IsBoss,
+				IsTrainingDummy = enemy.State.IsTrainingDummy == true,
 				CurrentHP = enemy.State.CurrentHP,
 				MaxHP = enemy.State.MaxHP,
 				Position = enemy.State.Position,

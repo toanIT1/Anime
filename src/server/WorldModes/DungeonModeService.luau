@@ -585,12 +585,16 @@ local function handleStartTrial(player: Player): DungeonActionResponse
 		WaveSpawnSucceeded = false,
 	}
 	activeTrials[player] = session
+	spawnTrialWave(reg, session)
+	if not session.WaveSpawnSucceeded then
+		activeTrials[player] = nil
+		return makeResponse(false, "All existing enemies have been removed and will be rebuilt later.")
+	end
 
 	ensureSafetyPad("TrialArenaSafetyPad", GameConfig.DungeonArenas.Trial)
 	reg.CombatService.SetPlayerMode(player, "Trial", arenaId)
 	reg.SkillAndReviveService.InstantReviveAllUnits(player)
 	teleportPlayerTo(player, GameConfig.DungeonArenas.Trial)
-	spawnTrialWave(reg, session)
 
 	local aliveCount = countAliveEnemies(reg, arenaId, GameConfig.DungeonArenas.Trial)
 	fireDungeonSync(player, getTrialSyncPayload(reg, session, "InProgress", aliveCount))
@@ -814,6 +818,13 @@ local function handleStartRaidRoom(player: Player, payload: DungeonActionPayload
 
 	room.Starting = true
 	local reg = getServices()
+	local probeUID = reg.EnemyAIService.SpawnCustomEnemy("__raid_probe__", bossCfg.BossId, GameConfig.DungeonArenas.Raid, 1, 1)
+	if probeUID == "" then
+		room.Starting = false
+		return makeResponse(false, "All existing enemies have been removed and will be rebuilt later.")
+	end
+	reg.EnemyAIService.ClearArenaEnemies("__raid_probe__")
+
 	local ticketCost = GameConfig.Dungeon.Raid.TicketCost
 
 	if not player:IsDescendantOf(Players) or reg.CombatService.GetPlayerMode(player) ~= "OpenWorld" then

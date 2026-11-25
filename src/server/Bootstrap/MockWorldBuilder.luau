@@ -22,14 +22,14 @@ local createPart = VillageBuildUtils.CreatePart
 -- ============================================================================
 local function setupDarkFantasyLighting()
 	Lighting.ClockTime = 17.95
-	Lighting.Brightness = 1.95
-	Lighting.ExposureCompensation = 0.08
+	Lighting.Brightness = 1.35
+	Lighting.ExposureCompensation = -0.10
 	Lighting.Ambient = Color3.fromRGB(70, 76, 96)
 	Lighting.OutdoorAmbient = Color3.fromRGB(112, 126, 158)
 	Lighting.ColorShift_Top = Color3.fromRGB(168, 188, 232)
 	Lighting.ColorShift_Bottom = Color3.fromRGB(48, 54, 76)
-	Lighting.EnvironmentDiffuseScale = 0.88
-	Lighting.EnvironmentSpecularScale = 0.58
+	Lighting.EnvironmentDiffuseScale = 0.72
+	Lighting.EnvironmentSpecularScale = 0.30
 	Lighting.GlobalShadows = true
 	Lighting.ShadowSoftness = 0.28
 
@@ -86,9 +86,9 @@ local function setupDarkFantasyLighting()
 	end
 	local realCC = cc :: ColorCorrectionEffect
 	realCC.Enabled = true
-	realCC.Saturation = 0.10
-	realCC.Contrast = 0.06
-	realCC.Brightness = 0.07
+	realCC.Saturation = 0.08
+	realCC.Contrast = 0.05
+	realCC.Brightness = 0
 	realCC.TintColor = Color3.fromRGB(240, 244, 255)
 
 	local bloom = Lighting:FindFirstChild("SimulatorBloom") or Lighting:FindFirstChildOfClass("BloomEffect")
@@ -100,9 +100,9 @@ local function setupDarkFantasyLighting()
 	end
 	local realBloom = bloom :: BloomEffect
 	realBloom.Enabled = true
-	realBloom.Intensity = 0.34
-	realBloom.Size = 20
-	realBloom.Threshold = 0.88
+	realBloom.Intensity = 0.12
+	realBloom.Size = 12
+	realBloom.Threshold = 2.40
 
 	local dof = Lighting:FindFirstChild("SimulatorDOF") or Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 	if not dof or not dof:IsA("DepthOfFieldEffect") then
@@ -852,20 +852,29 @@ function MockWorldBuilder.BuildIfMissing()
 	isBuilt = true
 
 	if Workspace:GetAttribute("WorldLayoutVersion") ~= WORLD_LAYOUT_VERSION then
-		for _, folderName in ipairs({ "Lobby", "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "DungeonArenas" }) do
+		for _, folderName in ipairs({ "Lobby", "DungeonArenas" }) do
 			local oldFolder = Workspace:FindFirstChild(folderName)
 			if oldFolder then
 				oldFolder:Destroy()
 			end
 		end
 		Workspace:SetAttribute("WorldLayoutVersion", WORLD_LAYOUT_VERSION)
-	else
-		-- Always ensure deprecated open-world/mining folders are purged
-		for _, removedName in ipairs({ "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone" }) do
-			local stale = Workspace:FindFirstChild(removedName)
-			if stale then
-				stale:Destroy()
-			end
+	end
+
+	-- Always ensure deprecated open-world/mining/enemy folders are purged
+	for _, removedName in ipairs({ "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "Enemies", "Mobs", "Bosses", "ClientEnemyVisuals" }) do
+		local stale = Workspace:FindFirstChild(removedName)
+		if stale then
+			stale:Destroy()
+		end
+	end
+
+	-- Remove any legacy EnemyModels container in ReplicatedStorage.Assets until rebuilt
+	local existingAssets = ReplicatedStorage:FindFirstChild("Assets")
+	if existingAssets then
+		local oldEnemyModels = existingAssets:FindFirstChild("EnemyModels")
+		if oldEnemyModels then
+			oldEnemyModels:Destroy()
 		end
 	end
 

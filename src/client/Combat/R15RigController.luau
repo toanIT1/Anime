@@ -8,6 +8,7 @@ export type RigRecord = {
 	Model: Model,
 	Motors: { [string]: Motor6D },
 	DefaultC0: { [string]: CFrame },
+	AnimConstraints: { [string]: AnimationConstraint },
 	Attachments: { [string]: Attachment },
 	ActiveTweens: { Tween },
 	ActiveToken: number,
@@ -75,6 +76,7 @@ function R15RigController.InspectRig(model: Model): RigRecord?
 
 	local motors: { [string]: Motor6D } = {}
 	local defaultC0: { [string]: CFrame } = {}
+	local animConstraints: { [string]: AnimationConstraint } = {}
 	local attachments: { [string]: Attachment } = {}
 
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -99,6 +101,13 @@ function R15RigController.InspectRig(model: Model): RigRecord?
 				motors.RightHip = desc
 				defaultC0.RightHip = desc.C0
 			end
+		elseif desc:IsA("AnimationConstraint") then
+			local acName = desc.Name
+			if isValidR15JointName(acName) and not animConstraints[acName] then
+				desc.IsKinematic = true
+				desc.Enabled = true
+				animConstraints[acName] = desc
+			end
 		elseif desc:IsA("Attachment") then
 			if isValidAttachmentName(desc.Name) and not attachments[desc.Name] then
 				attachments[desc.Name] = desc
@@ -110,6 +119,7 @@ function R15RigController.InspectRig(model: Model): RigRecord?
 		Model = model,
 		Motors = motors,
 		DefaultC0 = defaultC0,
+		AnimConstraints = animConstraints,
 		Attachments = attachments,
 		ActiveTweens = {},
 		ActiveToken = 0,
@@ -204,6 +214,11 @@ function R15RigController.ResetTransforms(model: Model)
 			motor.Transform = CFrame.identity
 		end
 	end
+	for _, ac in pairs(rec.AnimConstraints) do
+		if ac and ac.Parent then
+			ac.Transform = CFrame.identity
+		end
+	end
 end
 
 local function cancelTweens(rec: RigRecord)
@@ -243,8 +258,10 @@ function R15RigController.TweenPose(
 	for jointName, offsetCF in pairs(pose) do
 		local motor = rec.Motors[jointName]
 		local baseC0 = rec.DefaultC0[jointName]
+		local ac = rec.AnimConstraints[jointName]
+		local scaledOffset = scaleOffsetCF(offsetCF, scale)
 		if motor and motor.Parent and baseC0 then
-			local targetC0 = baseC0 * scaleOffsetCF(offsetCF, scale)
+			local targetC0 = baseC0 * scaledOffset
 			local ok, tw = pcall(function()
 				return TweenService:Create(motor, tweenInfo, { C0 = targetC0 })
 			end)
@@ -253,6 +270,18 @@ function R15RigController.TweenPose(
 				tw:Play()
 			else
 				motor.C0 = targetC0
+			end
+		elseif ac and ac.Parent then
+			ac.IsKinematic = true
+			ac.Enabled = true
+			local ok, tw = pcall(function()
+				return TweenService:Create(ac, tweenInfo, { Transform = scaledOffset })
+			end)
+			if ok and tw then
+				table.insert(rec.ActiveTweens, tw)
+				tw:Play()
+			else
+				ac.Transform = scaledOffset
 			end
 		end
 	end
@@ -271,8 +300,14 @@ function R15RigController.ApplyPoseInstant(model: Model, pose: { [string]: CFram
 	for jointName, offsetCF in pairs(pose) do
 		local motor = rec.Motors[jointName]
 		local baseC0 = rec.DefaultC0[jointName]
+		local ac = rec.AnimConstraints[jointName]
+		local scaledOffset = scaleOffsetCF(offsetCF, scale)
 		if motor and motor.Parent and baseC0 then
-			motor.C0 = baseC0 * scaleOffsetCF(offsetCF, scale)
+			motor.C0 = baseC0 * scaledOffset
+		elseif ac and ac.Parent then
+			ac.IsKinematic = true
+			ac.Enabled = true
+			ac.Transform = scaledOffset
 		end
 	end
 end
@@ -284,10 +319,10 @@ function R15RigController.RestoreDefaultC0(model: Model, tweenDuration: number?)
 	end
 
 	cancelTweens(rec)
-	R15RigController.ResetTransforms(model)
 
 	local dur = tweenDuration or 0
 	if dur <= 0.01 then
+		R15RigController.ResetTransforms(model)
 		for jointName, baseC0 in pairs(rec.DefaultC0) do
 			local motor = rec.Motors[jointName]
 			if motor and motor.Parent then
@@ -301,6 +336,7 @@ function R15RigController.RestoreDefaultC0(model: Model, tweenDuration: number?)
 	for jointName, baseC0 in pairs(rec.DefaultC0) do
 		local motor = rec.Motors[jointName]
 		if motor and motor.Parent then
+			motor.Transform = CFrame.identity
 			local ok, tw = pcall(function()
 				return TweenService:Create(motor, tweenInfo, { C0 = baseC0 })
 			end)
@@ -309,6 +345,19 @@ function R15RigController.RestoreDefaultC0(model: Model, tweenDuration: number?)
 				tw:Play()
 			else
 				motor.C0 = baseC0
+			end
+		end
+	end
+	for _, ac in pairs(rec.AnimConstraints) do
+		if ac and ac.Parent then
+			local ok, tw = pcall(function()
+				return TweenService:Create(ac, tweenInfo, { Transform = CFrame.identity })
+			end)
+			if ok and tw then
+				table.insert(rec.ActiveTweens, tw)
+				tw:Play()
+			else
+				ac.Transform = CFrame.identity
 			end
 		end
 	end

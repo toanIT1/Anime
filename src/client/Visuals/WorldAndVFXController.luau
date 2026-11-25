@@ -1,6 +1,7 @@
 --!strict
 
 local CollectionService = game:GetService("CollectionService")
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,11 +14,15 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local SkillRegistry = require(ReplicatedStorage.Shared.SkillRegistry)
+local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
 
 local ClientRoot = script.Parent.Parent
 local R15RigController = require(ClientRoot.Combat.R15RigController)
 local VFXEngine = require(ClientRoot.Combat.VFXEngine)
 local CombatAnimator = require(ClientRoot.Combat.CombatAnimator)
+local UnitSkillVFXEngine = require(ClientRoot.Visuals.UnitSkillVFXEngine)
+local UnitCombatMotion = require(ClientRoot.Visuals.UnitCombatMotion)
+local VFXToolkit = require(ClientRoot.Visuals.VFXToolkit)
 local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
@@ -28,8 +33,9 @@ local WorldAndVFXController = {}
 local LocalPlayer = Players.LocalPlayer
 
 type R15JointHandle = {
-	Motor: Motor6D,
+	Motor: Motor6D?,
 	OrigC0: CFrame,
+	AnimConstraint: AnimationConstraint?,
 }
 
 type R15JointMap = {
@@ -50,10 +56,10 @@ type R15JointMap = {
 	RightAnkle: R15JointHandle?,
 }
 
-local UNIT_WORLD_SCALE = 0.36
-local UNIT_SECRET_WORLD_SCALE = 0.40
-local ENEMY_WORLD_SCALE = 0.20
-local BOSS_WORLD_SCALE = 0.35
+local UNIT_WORLD_SCALE = 1.0
+local UNIT_SECRET_WORLD_SCALE = 1.0
+local ENEMY_WORLD_SCALE = 1.0
+local BOSS_WORLD_SCALE = 1.4
 
 type UnitAnimTracks = {
 	Animator: Animator,
@@ -104,13 +110,24 @@ type UnitVisualEntry = {
 	AccessoryCount: number,
 	Joints: R15JointMap?,
 	AnimTracks: UnitAnimTracks?,
+	SmoothedJointOffsets: { [string]: CFrame },
 	CurrentPos: Vector3,
 	TargetPos: Vector3,
 	SmoothedSpeed: number,
 	FacingYaw: number,
+	LastYaw: number,
+	SmoothedYawVel: number,
 	PhaseOffset: number,
+	StridePhase: number,
 	AttackStartClock: number,
 	AttackTargetPos: Vector3?,
+	ComboStep: number,
+	IsBlackFlashAttack: boolean,
+	AttackVFXFired: boolean,
+	CurrentMotionHoverY: number,
+	CurrentMotionLungeZ: number,
+	SkillStartClock: number,
+	SkillTargetPos: Vector3?,
 	IsKnockedOut: boolean,
 	ReviveAtClock: number,
 	LastClickCharge: number,
@@ -142,6 +159,7 @@ type EnemyVisualEntry = {
 	PhaseOffset: number,
 	LastHP: number,
 	MaxHP: number,
+	HitFlinchClock: number,
 	Billboard: BillboardGui,
 	HPFill: Frame,
 	HPLabel: TextLabel,
@@ -207,6 +225,12 @@ local tutorialBannerLabel: TextLabel? = nil
 local ZONE_BGM_IDS: { [string]: string } = {}
 local SFX_IDS: { [string]: string } = {}
 
+local focusedEnemyUID: string? = nil
+local focusApproachOrigin: Vector3? = nil
+local focusRingHub: Part? = nil
+local focusRingDisc: Part? = nil
+local focusTargetHighlight: Highlight? = nil
+
 local function formatCompact(n: number): string
 	return UIComponents.FormatCompact(n)
 end
@@ -226,6 +250,7 @@ local function ensureVisualContainers()
 	if not enemiesFolder then
 		local existing = Workspace:FindFirstChild("ClientEnemyVisuals")
 		if existing and existing:IsA("Folder") then
+			existing:ClearAllChildren()
 			enemiesFolder = existing
 		else
 			local f = Instance.new("Folder")
@@ -247,32 +272,8 @@ local function ensureVisualContainers()
 	end
 end
 
-local floorRaycastParams = RaycastParams.new()
-floorRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
-floorRaycastParams.RespectCanCollide = true
-
 local function resolveFloorY(worldPos: Vector3): number
-	local excludeList: { Instance } = {}
-	if LocalPlayer.Character then
-		table.insert(excludeList, LocalPlayer.Character)
-	end
-	if unitsFolder then
-		table.insert(excludeList, unitsFolder)
-	end
-	if enemiesFolder then
-		table.insert(excludeList, enemiesFolder)
-	end
-	if vfxFolder then
-		table.insert(excludeList, vfxFolder)
-	end
-	floorRaycastParams.FilterDescendantsInstances = excludeList
-
-	local origin = Vector3.new(worldPos.X, worldPos.Y + 3.5, worldPos.Z)
-	local result = Workspace:Raycast(origin, Vector3.new(0, -14, 0), floorRaycastParams)
-	if result then
-		return result.Position.Y
-	end
-	return worldPos.Y - 3.0
+	return VFXToolkit.ResolveFloorY(worldPos)
 end
 
 local function resolveCachedFloorY(
@@ -445,14 +446,14 @@ local function createThienMenhChiTuAura(
 	local s = unitScale or UNIT_WORLD_SCALE
 	local headTop = headTopOffsetY or (2.2 * s)
 	local soleOff = soleOffsetY or (3.0 * s)
-	-- Keep the sculpted golden cloud cleanly above the tallest crown/hair/horns (0.90 studs clear)
-	local cloudBaseY = headTop + 0.90
-	local sideCloudY = cloudBaseY - 0.16 * s
+	-- Keep the sleek warm-gold cloud cleanly above the tallest crown/hair/horns with zero blinding glare
+	local cloudBaseY = headTop + 1.15
+	local sideCloudY = cloudBaseY - 0.12 * s
 
 	local cloudOffsets = {
-		{ Offset = Vector3.new(0, cloudBaseY, 0), Size = Vector3.new(2.5, 0.95, 2.1) * s, Color = Color3.fromRGB(255, 250, 224) },
-		{ Offset = Vector3.new(-1.05 * s, sideCloudY, 0.18 * s), Size = Vector3.new(1.75, 0.80, 1.65) * s, Color = Color3.fromRGB(255, 232, 145) },
-		{ Offset = Vector3.new(1.05 * s, sideCloudY, -0.18 * s), Size = Vector3.new(1.75, 0.80, 1.65) * s, Color = Color3.fromRGB(255, 232, 145) },
+		{ Offset = Vector3.new(0, cloudBaseY, 0), Size = Vector3.new(1.61, 0.62, 1.37) * s, Color = Color3.fromRGB(186, 142, 62) },
+		{ Offset = Vector3.new(-0.72 * s, sideCloudY, 0.12 * s), Size = Vector3.new(1.16, 0.52, 1.08) * s, Color = Color3.fromRGB(172, 130, 54) },
+		{ Offset = Vector3.new(0.72 * s, sideCloudY, -0.12 * s), Size = Vector3.new(1.16, 0.52, 1.08) * s, Color = Color3.fromRGB(172, 130, 54) },
 	}
 
 	local mainCloud: Part? = nil
@@ -463,8 +464,10 @@ local function createThienMenhChiTuAura(
 		puff.Shape = Enum.PartType.Ball
 		puff.Size = cfg.Size
 		puff.Color = cfg.Color
-		puff.Material = Enum.Material.Neon
-		puff.Transparency = 0.15
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Transparency = 0.45
+		puff.Reflectance = 0.08
+		puff.CastShadow = false
 		puff.Anchored = false
 		puff.CanCollide = false
 		puff.CanTouch = false
@@ -504,39 +507,49 @@ local function createThienMenhChiTuAura(
 	bottomAttach.Position = Vector3.new(0, groundLocalY, 0)
 	bottomAttach.Parent = root
 
-	local outerW0 = 2.6 * s
-	local outerW1 = 4.5 * s
+	local outerW0 = 2.0 * s
+	local outerW1 = 3.4 * s
 	local outerBeam = Instance.new("Beam")
 	outerBeam.Name = "OuterGoldenShaft"
 	outerBeam.Attachment0 = topAttach
 	outerBeam.Attachment1 = bottomAttach
+	outerBeam.Texture = VFXAssets.Textures.FX_AuraVerticalFlow
+	outerBeam.TextureMode = Enum.TextureMode.Wrap
+	outerBeam.TextureLength = 8 * s
+	outerBeam.TextureSpeed = 1.35
 	outerBeam.Width0 = outerW0
 	outerBeam.Width1 = outerW1
 	outerBeam.FaceCamera = true
-	outerBeam.LightEmission = 1
-	outerBeam.Color = ColorSequence.new(Color3.fromRGB(255, 232, 125), Color3.fromRGB(255, 178, 45))
+	outerBeam.LightEmission = 0.42
+	outerBeam.LightInfluence = 0
+	outerBeam.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
 	outerBeam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
-		NumberSequenceKeypoint.new(0.55, 0.62),
-		NumberSequenceKeypoint.new(1, 0.92),
+		NumberSequenceKeypoint.new(0, 0.64),
+		NumberSequenceKeypoint.new(0.55, 0.80),
+		NumberSequenceKeypoint.new(1, 0.96),
 	})
 	outerBeam.Parent = auraFolder
 
-	local innerW0 = 1.15 * s
-	local innerW1 = 2.0 * s
+	local innerW0 = 0.85 * s
+	local innerW1 = 1.45 * s
 	local innerBeam = Instance.new("Beam")
 	innerBeam.Name = "InnerDivineRay"
 	innerBeam.Attachment0 = topAttach
 	innerBeam.Attachment1 = bottomAttach
+	innerBeam.Texture = VFXAssets.Textures.FX_AuraVerticalFlow
+	innerBeam.TextureMode = Enum.TextureMode.Wrap
+	innerBeam.TextureLength = 6 * s
+	innerBeam.TextureSpeed = 1.80
 	innerBeam.Width0 = innerW0
 	innerBeam.Width1 = innerW1
 	innerBeam.FaceCamera = true
-	innerBeam.LightEmission = 1
-	innerBeam.Color = ColorSequence.new(Color3.fromRGB(255, 252, 205), Color3.fromRGB(255, 222, 85))
+	innerBeam.LightEmission = 0.46
+	innerBeam.LightInfluence = 0
+	innerBeam.Color = ColorSequence.new(Color3.fromRGB(238, 192, 82), Color3.fromRGB(178, 124, 30))
 	innerBeam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.20),
-		NumberSequenceKeypoint.new(0.6, 0.40),
-		NumberSequenceKeypoint.new(1, 0.85),
+		NumberSequenceKeypoint.new(0, 0.56),
+		NumberSequenceKeypoint.new(0.6, 0.78),
+		NumberSequenceKeypoint.new(1, 0.94),
 	})
 	innerBeam.Parent = auraFolder
 
@@ -564,10 +577,11 @@ local function createThienMenhChiTuAura(
 	local floorDisc = Instance.new("Part")
 	floorDisc.Name = "GroundHaloDisc"
 	floorDisc.Shape = Enum.PartType.Cylinder
-	floorDisc.Size = Vector3.new(0.02, 4.1 * s, 4.1 * s)
-	floorDisc.Color = Color3.fromRGB(255, 212, 72)
-	floorDisc.Material = Enum.Material.Neon
-	floorDisc.Transparency = 0.70
+	floorDisc.Size = Vector3.new(0.02, 3.6 * s, 3.6 * s)
+	floorDisc.Color = Color3.fromRGB(196, 148, 56)
+	floorDisc.Material = Enum.Material.SmoothPlastic
+	floorDisc.Transparency = 0.78
+	floorDisc.CastShadow = false
 	floorDisc.Anchored = false
 	floorDisc.CanCollide = false
 	floorDisc.CanTouch = false
@@ -582,7 +596,7 @@ local function createThienMenhChiTuAura(
 	discWeld.C0 = CFrame.Angles(0, 0, math.rad(90))
 	discWeld.Parent = floorDisc
 
-	local ringRadius = 2.35 * s
+	local ringRadius = 2.15 * s
 	local ringCurve = ringRadius * 1.333
 	local ringAttFront = Instance.new("Attachment")
 	ringAttFront.Name = "RingFront"
@@ -594,7 +608,7 @@ local function createThienMenhChiTuAura(
 	ringAttBack.CFrame = CFrame.new(0, 0, ringRadius) * CFrame.Angles(math.rad(90), 0, 0)
 	ringAttBack.Parent = haloHub
 
-	local ringWidth = 0.34 * s
+	local ringWidth = 0.24 * s
 	local ringBeams: { Beam } = {}
 	for _, curveSign in ipairs({ 1, -1 }) do
 		local rb = Instance.new("Beam")
@@ -608,9 +622,9 @@ local function createThienMenhChiTuAura(
 		rb.FaceCamera = false
 		rb.Width0 = ringWidth
 		rb.Width1 = ringWidth
-		rb.LightEmission = 1
-		rb.Color = ColorSequence.new(Color3.fromRGB(255, 240, 140), Color3.fromRGB(255, 190, 45))
-		rb.Transparency = NumberSequence.new(0.08)
+		rb.LightEmission = 0.40
+		rb.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
+		rb.Transparency = NumberSequence.new(0.32)
 		rb.Parent = auraFolder
 		table.insert(ringBeams, rb)
 	end
@@ -622,10 +636,11 @@ local function createThienMenhChiTuAura(
 		local orb = Instance.new("Part")
 		orb.Name = "HaloOrb_" .. tostring(k + 1)
 		orb.Shape = Enum.PartType.Ball
-		orb.Size = Vector3.new(0.26, 0.26, 0.26) * s
-		orb.Color = Color3.fromRGB(255, 245, 175)
-		orb.Material = Enum.Material.Neon
-		orb.Transparency = 0.1
+		orb.Size = Vector3.new(0.20, 0.20, 0.20) * s
+		orb.Color = Color3.fromRGB(214, 162, 52)
+		orb.Material = Enum.Material.SmoothPlastic
+		orb.Transparency = 0.25
+		orb.CastShadow = false
 		orb.Anchored = false
 		orb.CanCollide = false
 		orb.CanTouch = false
@@ -643,31 +658,35 @@ local function createThienMenhChiTuAura(
 
 	local sparkles = Instance.new("ParticleEmitter")
 	sparkles.Name = "S_RankSparkles"
-	sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 240, 140), Color3.fromRGB(255, 190, 40))
+	sparkles.Texture = VFXAssets.Textures.Ptc_SparkleStar
+	sparkles.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
 	sparkles.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.22 * s),
+		NumberSequenceKeypoint.new(0, 0.24 * s),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	sparkles.Lifetime = NumberRange.new(0.8, 1.4)
-	sparkles.Rate = 10
-	sparkles.Speed = NumberRange.new(1.5 * s, 3.0 * s)
+	sparkles.Lifetime = NumberRange.new(0.8, 1.3)
+	sparkles.Rate = 8
+	sparkles.Speed = NumberRange.new(1.3 * s, 2.6 * s)
 	sparkles.EmissionDirection = Enum.NormalId.Bottom
-	sparkles.LightEmission = 1
+	sparkles.LightEmission = 0.45
+	sparkles.LightInfluence = 0
 	sparkles.Parent = cloudPart
 
 	local risingSparks = Instance.new("ParticleEmitter")
 	risingSparks.Name = "GroundRisingSparks"
-	risingSparks.Color = ColorSequence.new(Color3.fromRGB(255, 244, 155), Color3.fromRGB(255, 195, 50))
+	risingSparks.Texture = VFXAssets.Textures.Ptc_SparkleStar
+	risingSparks.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
 	risingSparks.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.20 * s),
+		NumberSequenceKeypoint.new(0, 0.22 * s),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	risingSparks.Lifetime = NumberRange.new(0.75, 1.35)
-	risingSparks.Rate = 12
-	risingSparks.Speed = NumberRange.new(1.8 * s, 3.4 * s)
-	risingSparks.SpreadAngle = Vector2.new(18, 18)
+	risingSparks.Lifetime = NumberRange.new(0.7, 1.25)
+	risingSparks.Rate = 8
+	risingSparks.Speed = NumberRange.new(1.5 * s, 2.9 * s)
+	risingSparks.SpreadAngle = Vector2.new(16, 16)
 	risingSparks.EmissionDirection = Enum.NormalId.Top
-	risingSparks.LightEmission = 1
+	risingSparks.LightEmission = 0.45
+	risingSparks.LightInfluence = 0
 	risingSparks.Parent = floorDisc
 
 	local animHandle: SRankAuraAnimHandle = {
@@ -836,18 +855,19 @@ local function createOverheadHUD(
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "OverheadHUD"
 	gui.Size = if isUnit
-		then UDim2.fromScale(2.15, 0.68)
-		elseif bossFlag then UDim2.fromScale(3.20, 0.88)
-		else UDim2.fromScale(2.25, 0.64)
+		then UDim2.fromScale(2.55, 0.78)
+		elseif bossFlag then UDim2.fromScale(3.40, 0.94)
+		else UDim2.fromScale(2.45, 0.72)
 	-- S-Rank units float a glowing cloud at headTopOffsetY + 0.90; keep full BillboardGui height cleanly above cloud
 	local verticalClearance = if isUnit and isSRank
-		then 2.05
-		elseif bossFlag then 0.55
-		else 0.36
+		then 2.10
+		elseif isUnit then 0.48
+		elseif bossFlag then 0.60
+		else 0.42
 	gui.StudsOffset = Vector3.new(0, headTopOffsetY + verticalClearance, 0)
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = if bossFlag then 75 else 42
+	gui.MaxDistance = if bossFlag then 85 else 52
 	gui.Adornee = anchor
 	gui.Parent = model
 
@@ -929,7 +949,14 @@ local function createOverheadHUD(
 	return gui, hpFill, shieldFill, statusLabel
 end
 
-local function spawnDamageNumber(position: Vector3, amount: number, isCrit: boolean?, isSkill: boolean?, customColor: Color3?)
+local function spawnDamageNumber(
+	position: Vector3,
+	amount: number,
+	isCrit: boolean?,
+	isSkill: boolean?,
+	customColor: Color3?,
+	isBlackFlash: boolean?
+)
 	if not currentSettings.ShowDamageNumbers then
 		return
 	end
@@ -947,10 +974,13 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 	anchor.Parent = vfxFolder
 
 	local gui = Instance.new("BillboardGui")
-	gui.Size = if isCrit or isSkill then UDim2.fromScale(2.0, 0.65) else UDim2.fromScale(1.45, 0.48)
+	gui.Size = if isBlackFlash
+		then UDim2.fromScale(2.55, 0.82)
+		elseif isCrit or isSkill then UDim2.fromScale(2.0, 0.65)
+		else UDim2.fromScale(1.45, 0.48)
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = true
-	gui.MaxDistance = 55
+	gui.MaxDistance = 65
 	gui.Parent = anchor
 
 	local label = Instance.new("TextLabel")
@@ -959,11 +989,16 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 	label.Font = UITheme.Fonts.Primary
 	label.TextScaled = true
 
-	local stroke = UIComponents.ApplyTextStroke(label, if isCrit or isSkill then 2.4 else 1.9)
+	local stroke = UIComponents.ApplyTextStroke(label, if isBlackFlash then 3.0 elseif isCrit or isSkill then 2.4 else 1.9)
+	if isBlackFlash then
+		stroke.Color = Color3.fromRGB(16, 4, 8)
+	end
 
 	local textColor = customColor
 	if not textColor then
-		if isCrit then
+		if isBlackFlash then
+			textColor = Color3.fromHex("#EF4444")
+		elseif isCrit then
 			textColor = UITheme.Colors.TextGold
 		elseif isSkill then
 			textColor = Color3.fromRGB(192, 132, 252)
@@ -972,7 +1007,11 @@ local function spawnDamageNumber(position: Vector3, amount: number, isCrit: bool
 		end
 	end
 	label.TextColor3 = textColor :: Color3
-	label.Text = (if isCrit then "CRIT! " else "") .. "-" .. formatCompact(amount)
+	if isBlackFlash then
+		label.Text = "BLACK FLASH! -" .. formatCompact(amount)
+	else
+		label.Text = (if isCrit then "CRIT! " else "") .. "-" .. formatCompact(amount)
+	end
 	label.Parent = gui
 
 	local endPos = anchor.Position + Vector3.new(0, 1.4, 0)
@@ -1122,32 +1161,48 @@ local R15_JOINT_SPECS: { { Key: string, MotorName: string, LimbName: string } } 
 	{ Key = "RightAnkle", MotorName = "RightAnkle", LimbName = "RightFoot" },
 }
 
+local function wrapR15Joint(inst: Instance?): R15JointHandle?
+	if not inst then
+		return nil
+	end
+	if inst:IsA("Motor6D") then
+		return {
+			Motor = inst,
+			OrigC0 = inst.C0,
+			AnimConstraint = nil,
+		}
+	elseif inst:IsA("AnimationConstraint") then
+		inst.IsKinematic = true
+		inst.Enabled = true
+		return {
+			Motor = nil,
+			OrigC0 = CFrame.identity,
+			AnimConstraint = inst,
+		}
+	end
+	return nil
+end
+
 local function findR15Motor(model: Model, motorName: string, expectedLimbName: string): R15JointHandle?
 	local limb = model:FindFirstChild(expectedLimbName, true)
 	if limb then
-		local directMotor = limb:FindFirstChild(motorName)
-		if directMotor and directMotor:IsA("Motor6D") then
-			return {
-				Motor = directMotor,
-				OrigC0 = directMotor.C0,
-			}
+		local directHandle = wrapR15Joint(limb:FindFirstChild(motorName))
+		if directHandle then
+			return directHandle
 		end
 	end
 
-	local recursiveFound = model:FindFirstChild(motorName, true)
-	if recursiveFound and recursiveFound:IsA("Motor6D") then
-		return {
-			Motor = recursiveFound,
-			OrigC0 = recursiveFound.C0,
-		}
+	local recursiveHandle = wrapR15Joint(model:FindFirstChild(motorName, true))
+	if recursiveHandle then
+		return recursiveHandle
 	end
 
 	for _, desc in ipairs(model:GetDescendants()) do
-		if desc:IsA("Motor6D") and desc.Name == motorName then
-			return {
-				Motor = desc,
-				OrigC0 = desc.C0,
-			}
+		if desc.Name == motorName then
+			local descHandle = wrapR15Joint(desc)
+			if descHandle then
+				return descHandle
+			end
 		end
 	end
 
@@ -1343,6 +1398,7 @@ local function makeR6Motor(motorName: string, part0: BasePart, part1: BasePart, 
 	return {
 		Motor = motor,
 		OrigC0 = c0,
+		AnimConstraint = nil,
 	}
 end
 
@@ -1437,9 +1493,13 @@ local function prepareUnitModelForWorld(
 
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
-		if not hum:FindFirstChildOfClass("Animator") then
-			local animator = Instance.new("Animator")
-			animator.Parent = hum
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if animator then
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+				pcall(function()
+					tr:Stop(0)
+				end)
+			end
 		end
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
@@ -1455,7 +1515,7 @@ local function prepareUnitModelForWorld(
 	model:PivotTo(CFrame.new(startPos))
 	model:ScaleTo(targetScale)
 
-	-- Extract joints and measure sole/head offsets AFTER ScaleTo so C0 and stud offsets reflect 0.20x/0.22x scale
+	-- Extract joints and measure sole/head offsets AFTER ScaleTo so C0 and stud offsets match the active world scale
 	local joints = extractR15Joints(model)
 	if not joints and root then
 		joints = setupR6BlockyJoints(model, root)
@@ -1473,6 +1533,10 @@ local function prepareUnitModelForWorld(
 			desc.Massless = not isPrimary
 		elseif desc:IsA("Motor6D") then
 			desc.Transform = CFrame.identity
+		elseif desc:IsA("AnimationConstraint") then
+			desc.IsKinematic = true
+			desc.Enabled = true
+			desc.Transform = CFrame.identity
 		elseif desc:IsA("Script") or desc:IsA("LocalScript") then
 			desc:Destroy()
 		end
@@ -1488,75 +1552,46 @@ local function prepareUnitModelForWorld(
 	return root, soleOffsetY, headTopOffsetY, joints
 end
 
-local function loadUnitAnimatorTracks(model: Model): UnitAnimTracks?
+local function stopAllAnimatorTracksOnModel(model: Model)
 	local hum = model:FindFirstChildOfClass("Humanoid")
-	if not hum then
-		return nil
-	end
-	local animator = hum:FindFirstChildOfClass("Animator")
-	if not animator then
-		animator = Instance.new("Animator")
-		animator.Parent = hum
-	end
-	local realAnimator = animator :: Animator
-	local animFolder = model:FindFirstChild("R15Anims")
-
-	local function loadNamedTrack(animName: string, priority: Enum.AnimationPriority, looped: boolean): AnimationTrack?
-		if not animFolder then
-			return nil
+	local animator = if hum then hum:FindFirstChildOfClass("Animator") else nil
+	if animator then
+		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+			pcall(function()
+				tr:Stop(0)
+			end)
 		end
-		local animInst = animFolder:FindFirstChild(animName)
-		if not animInst or not animInst:IsA("Animation") or animInst.AnimationId == "" then
-			return nil
-		end
-		local ok, track = pcall(function()
-			return realAnimator:LoadAnimation(animInst)
-		end)
-		if ok and track then
-			track.Priority = priority
-			track.Looped = looped
-			return track
-		end
-		return nil
 	end
-
-	local idleTrack = loadNamedTrack("Idle", Enum.AnimationPriority.Idle, true)
-	local walkTrack = loadNamedTrack("Walk", Enum.AnimationPriority.Movement, true)
-	local runTrack = loadNamedTrack("Run", Enum.AnimationPriority.Movement, true) or walkTrack
-	local attackTrack = loadNamedTrack("Attack", Enum.AnimationPriority.Action, false)
-
-	local locState: "None" | "Idle" | "Run" = "None"
-	if idleTrack then
-		pcall(function()
-			idleTrack:Play(0.1)
-		end)
-		locState = "Idle"
-	end
-
-	return {
-		Animator = realAnimator,
-		Idle = idleTrack,
-		Walk = walkTrack,
-		Run = runTrack,
-		Attack = attackTrack,
-		CurrentLocomotion = locState,
-	}
 end
 
-local function triggerUnitAttackVisual(entry: UnitVisualEntry, targetPos: any)
-	entry.AttackStartClock = os.clock()
+local function createEmptyJointOffsetMap(): { [string]: CFrame }
+	local map: { [string]: CFrame } = {}
+	for _, jName in ipairs(UnitCombatMotion.JOINT_NAMES) do
+		map[jName] = CFrame.identity
+	end
+	return map
+end
+
+local function triggerUnitAttackVisual(entry: UnitVisualEntry, targetPos: any, forcedComboStep: number?, isBlackFlash: boolean?)
+	local nowClk = os.clock()
+	if (nowClk - entry.AttackStartClock) < 0.20 and not forcedComboStep then
+		if typeof(targetPos) == "Vector3" then
+			entry.AttackTargetPos = targetPos
+		end
+		return
+	end
+	if forcedComboStep then
+		entry.ComboStep = math.clamp(forcedComboStep, 1, 4)
+	elseif entry.AttackStartClock > 0 and (nowClk - entry.AttackStartClock) <= UnitCombatMotion.COMBO_RESET_SECONDS then
+		entry.ComboStep = (entry.ComboStep % 4) + 1
+	else
+		entry.ComboStep = 1
+	end
+	entry.IsBlackFlashAttack = (isBlackFlash == true)
+	entry.AttackStartClock = nowClk
+	entry.AttackVFXFired = false
 	if typeof(targetPos) == "Vector3" then
 		entry.AttackTargetPos = targetPos
-	end
-	local tracks = entry.AnimTracks
-	if tracks and tracks.Attack then
-		local atkTrack = tracks.Attack
-		pcall(function()
-			if atkTrack.IsPlaying then
-				atkTrack:Stop(0.03)
-			end
-			atkTrack:Play(0.05, 1.0, 1.65)
-		end)
 	end
 end
 
@@ -1615,8 +1650,9 @@ local function buildUnitVisualInstance(
 
 	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareUnitModelForWorld(clonedModel, startPos, facingYaw, targetScale)
 
-	-- Must load AnimationTracks AFTER parenting clonedModel inside Workspace
-	local animTracks = if isR15 then loadUnitAnimatorTracks(clonedModel) else nil
+	-- Stop any bundled AnimationTracks so Motor6D.C0 procedural 15-joint combat motion has 100% deterministic control
+	stopAllAnimatorTracksOnModel(clonedModel)
+	local animTracks: UnitAnimTracks? = nil
 
 	local isSRank = (potential == "S")
 	local titlePrefix = if isSRank then "[S] " else ""
@@ -1683,13 +1719,24 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 		AccessoryCount = accCount,
 		Joints = joints,
 		AnimTracks = animTracks,
+		SmoothedJointOffsets = createEmptyJointOffsetMap(),
 		CurrentPos = startPos,
 		TargetPos = startPos,
 		SmoothedSpeed = 0,
 		FacingYaw = 0,
+		LastYaw = 0,
+		SmoothedYawVel = 0,
 		PhaseOffset = computePhaseOffset(guid),
+		StridePhase = computePhaseOffset(guid),
 		AttackStartClock = -10,
 		AttackTargetPos = nil,
+		ComboStep = 1,
+		IsBlackFlashAttack = false,
+		AttackVFXFired = false,
+		CurrentMotionHoverY = 0,
+		CurrentMotionLungeZ = 0,
+		SkillStartClock = -10,
+		SkillTargetPos = nil,
 		IsKnockedOut = false,
 		ReviveAtClock = 0,
 		LastClickCharge = tonumber(rawState.ClickCharge) or 0,
@@ -1750,6 +1797,7 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 				entry.AccessoryCount = accCount
 				entry.Joints = joints
 				entry.AnimTracks = animTracks
+				entry.SmoothedJointOffsets = createEmptyJointOffsetMap()
 				entry.Billboard = billboard
 				entry.HPFill = hpFill
 				entry.ShieldFill = shieldFill
@@ -1766,6 +1814,9 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 end
 
 local function findEnemyDisplayInfo(enemyId: string, worldId: Types.WorldId, isBoss: boolean): (string, Color3)
+	if enemyId == "Lobby_TrainingDummy" then
+		return "Training Dummy", Color3.fromRGB(228, 178, 92)
+	end
 	local wCfg = (GameConfig.Worlds :: any)[worldId]
 	if wCfg then
 		if isBoss and wCfg.Boss and wCfg.Boss.EnemyId == enemyId then
@@ -1829,6 +1880,10 @@ local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, ta
 			end
 		elseif desc:IsA("Motor6D") then
 			desc.Transform = CFrame.identity
+		elseif desc:IsA("AnimationConstraint") then
+			desc.IsKinematic = true
+			desc.Enabled = true
+			desc.Transform = CFrame.identity
 		elseif desc:IsA("Script") or desc:IsA("LocalScript") then
 			desc:Destroy()
 		end
@@ -1864,6 +1919,75 @@ local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, ta
 	return root, soleOffsetY, headTopOffsetY, joints
 end
 
+local function buildTrainingDummyModel(name: string): Model
+	local model = Instance.new("Model")
+	model.Name = name
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2.6, 5.4, 2.2)
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanTouch = false
+	root.CanQuery = true
+	root.CFrame = CFrame.new(0, 2.7, 0)
+	root.Parent = model
+
+	local function addPiece(
+		pieceName: string,
+		shape: Enum.PartType,
+		size: Vector3,
+		offsetCF: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		canQuery: boolean?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = pieceName
+		p.Shape = shape
+		p.Size = size
+		p.Color = color
+		p.Material = material
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = false
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = canQuery == true
+		p.Massless = true
+		p.CFrame = root.CFrame * offsetCF
+		p.Parent = model
+
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = root
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	-- Stone/Iron pedestal + oak sparring post + iron armor bands + glowing rune core
+	addPiece("StoneBase", Enum.PartType.Cylinder, Vector3.new(0.45, 3.2, 3.2), CFrame.new(0, -2.48, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(58, 64, 78), Enum.Material.Slate, true)
+	addPiece("IronBaseRim", Enum.PartType.Cylinder, Vector3.new(0.24, 3.55, 3.55), CFrame.new(0, -2.58, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(36, 42, 52), Enum.Material.Metal, false)
+	addPiece("WoodenPost", Enum.PartType.Cylinder, Vector3.new(2.8, 0.72, 0.72), CFrame.new(0, -1.35, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(124, 82, 46), Enum.Material.Wood, true)
+
+	addPiece("DummyTorso", Enum.PartType.Cylinder, Vector3.new(2.15, 1.85, 1.85), CFrame.new(0, 0.45, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(146, 98, 54), Enum.Material.WoodPlanks, true)
+	addPiece("IronBandLower", Enum.PartType.Cylinder, Vector3.new(0.24, 1.98, 1.98), CFrame.new(0, -0.30, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(62, 70, 86), Enum.Material.Metal, true)
+	addPiece("IronBandUpper", Enum.PartType.Cylinder, Vector3.new(0.28, 2.02, 2.02), CFrame.new(0, 1.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(62, 70, 86), Enum.Material.Metal, true)
+
+	-- Rune crest & shoulder crossbar + iron helm
+	addPiece("RuneCorePlate", Enum.PartType.Ball, Vector3.new(0.62, 0.62, 0.24), CFrame.new(0, 0.48, -0.92), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false)
+	addPiece("ArmCrossbar", Enum.PartType.Cylinder, Vector3.new(3.75, 0.36, 0.36), CFrame.new(0, 0.85, 0), Color3.fromRGB(112, 74, 40), Enum.Material.Wood, true)
+	addPiece("PauldronL", Enum.PartType.Ball, Vector3.new(0.92, 0.72, 0.92), CFrame.new(-1.25, 1.05, 0), Color3.fromRGB(72, 82, 102), Enum.Material.Metal, true)
+	addPiece("PauldronR", Enum.PartType.Ball, Vector3.new(0.92, 0.72, 0.92), CFrame.new(1.25, 1.05, 0), Color3.fromRGB(72, 82, 102), Enum.Material.Metal, true)
+	addPiece("DummyHead", Enum.PartType.Ball, Vector3.new(1.38, 1.45, 1.38), CFrame.new(0, 2.10, 0), Color3.fromRGB(164, 114, 66), Enum.Material.WoodPlanks, true)
+	addPiece("IronHelm", Enum.PartType.Cylinder, Vector3.new(0.75, 1.48, 1.48), CFrame.new(0, 2.28, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(58, 66, 82), Enum.Material.Metal, true)
+	addPiece("HelmVisorRune", Enum.PartType.Cylinder, Vector3.new(0.85, 0.14, 0.14), CFrame.new(0, 2.08, -0.68), Color3.fromRGB(250, 204, 21), Enum.Material.Neon, false)
+
+	model.PrimaryPart = root
+	return model
+end
+
 local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVisualEntry
 	local existing = enemyVisuals[enemyUID]
 	if existing then
@@ -1872,25 +1996,58 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 	ensureVisualContainers()
 
 	local enemyId = tostring(rawEnemy.EnemyId or "Enemy")
+	local isDummy = (enemyId == "Lobby_TrainingDummy") or (rawEnemy.IsTrainingDummy == true)
 	local worldId: Types.WorldId = (rawEnemy.WorldId or "DragonBall") :: Types.WorldId
 	local isBoss = rawEnemy.IsBoss == true
 	local displayName, color = findEnemyDisplayInfo(enemyId, worldId, isBoss)
-	local targetScale = if isBoss then BOSS_WORLD_SCALE else ENEMY_WORLD_SCALE
+	local targetScale = if isDummy then 1.0 elseif isBoss then BOSS_WORLD_SCALE else ENEMY_WORLD_SCALE
 
 	local model: Model? = nil
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local enemyModels = if assets then assets:FindFirstChild("EnemyModels") else nil
-	local template = if enemyModels then enemyModels:FindFirstChild(enemyId) else nil
-	if template and template:IsA("Model") then
-		model = template:Clone()
+	if isDummy then
+		model = buildTrainingDummyModel(enemyUID)
 	else
-		model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), 1.0, isBoss)
+		local assets = ReplicatedStorage:FindFirstChild("Assets")
+		local enemyModels = if assets then assets:FindFirstChild("EnemyModels") else nil
+		local template = if enemyModels then enemyModels:FindFirstChild(enemyId) else nil
+		if template and template:IsA("Model") then
+			model = template:Clone()
+		else
+			model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), 1.0, isBoss)
+		end
 	end
 
 	local realModel = model :: Model
 	realModel.Name = "Enemy_" .. enemyUID
 	local startPos: Vector3 = if typeof(rawEnemy.Position) == "Vector3" then rawEnemy.Position else Vector3.new(0, 5, 0)
-	local rootPart, soleOffsetY, headTopOffsetY, joints = prepareEnemyModelForWorld(realModel, startPos, targetScale, isBoss)
+	local rootPart: BasePart?
+	local soleOffsetY: number
+	local headTopOffsetY: number
+	local joints: R15JointMap?
+	if isDummy then
+		rootPart = realModel.PrimaryPart
+		soleOffsetY = 2.70
+		headTopOffsetY = 2.75
+		joints = nil
+		local hitbox = Instance.new("Part")
+		hitbox.Name = "ClickHitbox"
+		hitbox.Size = Vector3.new(4.2, 5.8, 4.2)
+		hitbox.Transparency = 1
+		hitbox.Anchored = false
+		hitbox.CanCollide = false
+		hitbox.CanTouch = false
+		hitbox.CanQuery = true
+		hitbox.Massless = true
+		if rootPart then
+			hitbox.CFrame = rootPart.CFrame
+			hitbox.Parent = realModel
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = rootPart
+			w.Part1 = hitbox
+			w.Parent = hitbox
+		end
+	else
+		rootPart, soleOffsetY, headTopOffsetY, joints = prepareEnemyModelForWorld(realModel, startPos, targetScale, isBoss)
+	end
 	local initialFloorY = resolveFloorY(startPos)
 	local initCF = CFrame.new(startPos.X, initialFloorY + soleOffsetY, startPos.Z)
 	if rootPart then
@@ -1903,7 +2060,7 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 	local billboard, hpFill, _, hpLabel = createOverheadHUD(
 		realModel,
 		displayName,
-		if isBoss then UITheme.Colors.TextGold else Color3.fromRGB(255, 142, 142),
+		if isDummy then Color3.fromRGB(251, 191, 36) elseif isBoss then UITheme.Colors.TextGold else Color3.fromRGB(255, 142, 142),
 		false,
 		headTopOffsetY,
 		isBoss
@@ -1934,6 +2091,7 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 		PhaseOffset = computePhaseOffset(enemyUID),
 		LastHP = curHP,
 		MaxHP = maxHP,
+		HitFlinchClock = -10,
 		Billboard = billboard,
 		HPFill = hpFill,
 		HPLabel = hpLabel,
@@ -1961,24 +2119,102 @@ local function resolveNearestEnemyTargetPos(originPos: Vector3, fallbackForward:
 	return originPos + Vector3.new(fwd.X, 0, fwd.Z).Unit * 28
 end
 
-local function setEntryLocomotionWeight(entry: UnitVisualEntry, locked: boolean)
-	local tracks = entry.AnimTracks
-	if not tracks then
-		return
-	end
-	local w = if locked then 0.05 else 1.0
-	local fade = if locked then 0.08 else 0.12
-	for _, tr in ipairs({ tracks.Idle, tracks.Walk, tracks.Run }) do
-		if tr and tr.IsPlaying then
-			pcall(function()
-				tr:AdjustWeight(w, fade)
-			end)
+local function queryNearbyEnemies(originPos: Vector3, maxRange: number): (boolean, Vector3?, { Vector3 })
+	local nearestPos: Vector3? = nil
+	local nearestDist = maxRange
+	local collected: { Vector3 } = {}
+	for _, enemy in pairs(enemyVisuals) do
+		if enemy.LastHP > 0 then
+			local dist = (enemy.CurrentPos - originPos).Magnitude
+			if dist <= maxRange then
+				table.insert(collected, enemy.CurrentPos)
+				if dist < nearestDist then
+					nearestDist = dist
+					nearestPos = enemy.CurrentPos
+				end
+			end
 		end
 	end
+	return (nearestPos ~= nil), nearestPos, collected
+end
+
+local function triggerUnitSkillShowcase(entry: UnitVisualEntry, explicitTargetPos: any): boolean
+	if not UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) then
+		return false
+	end
+	if entry.IsKnockedOut then
+		return false
+	end
+	if (not entry.IsLocal) and currentSettings.HideOtherVFX then
+		return true
+	end
+
+	local nowClock = os.clock()
+	local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
+	if (nowClock - entry.SkillStartClock) < (skillDur * 0.92) then
+		return true
+	end
+
+	ensureVisualContainers()
+	local targetFolder = vfxFolder :: Folder
+
+	local _, nearestEnemyPos, allEnemyPositions = queryNearbyEnemies(entry.CurrentPos, 95)
+	local resolvedTarget: Vector3
+	if typeof(explicitTargetPos) == "Vector3" then
+		resolvedTarget = explicitTargetPos :: Vector3
+	elseif nearestEnemyPos then
+		resolvedTarget = nearestEnemyPos
+	else
+		local look = CFrame.Angles(0, entry.FacingYaw, 0).LookVector
+		resolvedTarget = entry.CurrentPos + Vector3.new(look.X, 0, look.Z).Unit * 26
+	end
+
+	entry.SkillStartClock = nowClock
+	entry.SkillTargetPos = resolvedTarget
+	entry.AttackStartClock = -10
+	stopAllAnimatorTracksOnModel(entry.Model)
+
+	local def = GameConfig.Units[entry.UnitId]
+	local rigScale = computeUnitWorldScale(def)
+	UnitSkillVFXEngine.PlayGojoSkillVFX({
+		UnitId = entry.UnitId,
+		UnitModel = entry.Model,
+		VFXFolder = targetFolder,
+		ResolveFloorY = resolveFloorY,
+		StartPos = entry.CurrentPos,
+		FacingYaw = entry.FacingYaw,
+		TargetPos = resolvedTarget,
+		EnemyPositions = allEnemyPositions,
+		RigScale = rigScale,
+		SoleOffsetY = entry.SoleOffsetY,
+		HeadTopOffsetY = entry.HeadTopOffsetY,
+		IsLocal = entry.IsLocal,
+		OnPlaySFX = if entry.IsLocal then WorldAndVFXController.PlayLocalSFX else nil,
+	})
+	return true
+end
+
+function WorldAndVFXController.TriggerGojoSkillShowcase(targetUnitIdOrGuid: string?): number
+	local triggered = 0
+	for _, entry in pairs(unitVisuals) do
+		if entry.IsLocal and not entry.IsKnockedOut and UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) then
+			if targetUnitIdOrGuid == nil or entry.UnitId == targetUnitIdOrGuid or entry.GUID == targetUnitIdOrGuid then
+				entry.SkillStartClock = -10
+				if triggerUnitSkillShowcase(entry, nil) then
+					triggered += 1
+				end
+			end
+		end
+	end
+	return triggered
 end
 
 local function playRegisteredUnitSkill(entry: UnitVisualEntry, overrideUnitId: string?, targetPos: Vector3?)
 	local unitId = overrideUnitId or entry.UnitId
+	if UnitSkillVFXEngine.IsSupportedUnit(unitId) then
+		triggerUnitSkillShowcase(entry, targetPos)
+		return
+	end
 	if not SkillRegistry.Get(unitId) then
 		return
 	end
@@ -1998,12 +2234,10 @@ local function playRegisteredUnitSkill(entry: UnitVisualEntry, overrideUnitId: s
 		end
 	end
 
-	CombatAnimator.PlayUnitSkill(entry.Model, unitId, resolvedTarget, function(locked: boolean)
-		setEntryLocomotionWeight(entry, locked)
-	end)
+	CombatAnimator.PlayUnitSkill(entry.Model, unitId, resolvedTarget, nil)
 end
 
-local previewGokuModel: Model? = nil
+local previewGokuEntry: UnitVisualEntry? = nil
 local lastGokuPreviewClock = 0
 
 local function triggerGokuPreviewSkill()
@@ -2017,99 +2251,118 @@ local function triggerGokuPreviewSkill()
 	local charRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local lookFwd = if charRoot then charRoot.CFrame.LookVector else Vector3.new(0, 0, -1)
 
-	-- Prefer an existing local DB_Goku unit, otherwise first local active squad unit
-	local chosenEntry: UnitVisualEntry? = nil
+	-- Prefer an active local DB_Goku unit in squad
+	local gokuEntry: UnitVisualEntry? = nil
 	for _, entry in pairs(unitVisuals) do
-		if entry.IsLocal and not entry.IsKnockedOut then
-			if entry.UnitId == "DB_Goku" then
-				chosenEntry = entry
-				break
-			elseif not chosenEntry then
-				chosenEntry = entry
-			end
+		if entry.IsLocal and not entry.IsKnockedOut and entry.UnitId == "DB_Goku" then
+			gokuEntry = entry
+			break
 		end
 	end
 
-	if chosenEntry then
-		local realEntry = chosenEntry :: UnitVisualEntry
+	if gokuEntry then
+		local realEntry = gokuEntry :: UnitVisualEntry
 		local targetPos = resolveNearestEnemyTargetPos(realEntry.CurrentPos, lookFwd)
-		playRegisteredUnitSkill(realEntry, "DB_Goku", targetPos)
-		WorldAndVFXController.PlayLocalSFX("Skill")
-		UIComponents.ShowToast("Preview: Son Goku — Super Kamehameha [G]", "Info")
+		realEntry.SkillStartClock = -10
+		triggerUnitSkillShowcase(realEntry, targetPos)
+		UIComponents.ShowToast("Preview: Son Goku — Kamehameha [G]", "Info")
 		return
 	end
 
-	-- No active squad unit spawned: spawn/reuse a temporary DB_Goku preview rig 6 studs beside the player
+	-- No active DB_Goku in squad: spawn/reuse a temporary DB_Goku preview rig 6 studs beside the player
 	if not charRoot then
 		return
 	end
 	ensureVisualContainers()
 
 	local rightVec = Vector3.new(charRoot.CFrame.RightVector.X, 0, charRoot.CFrame.RightVector.Z)
-	if rightVec.Magnitude < 0.01 then
-		rightVec = Vector3.new(1, 0, 0)
-	else
-		rightVec = rightVec.Unit
-	end
+	rightVec = if rightVec.Magnitude < 0.01 then Vector3.new(1, 0, 0) else rightVec.Unit
 	local spawnXZ = charRoot.Position + rightVec * 6.0
 	local floorY = resolveFloorY(spawnXZ)
 	local flatLook = Vector3.new(lookFwd.X, 0, lookFwd.Z)
-	if flatLook.Magnitude < 0.01 then
-		flatLook = Vector3.new(0, 0, -1)
-	else
-		flatLook = flatLook.Unit
-	end
+	flatLook = if flatLook.Magnitude < 0.01 then Vector3.new(0, 0, -1) else flatLook.Unit
 	local previewYaw = math.atan2(-flatLook.X, -flatLook.Z)
 
-	if not previewGokuModel or not previewGokuModel.Parent then
-		local unitDef = GameConfig.Units["DB_Goku"]
-		local targetScale = computeUnitWorldScale(unitDef)
-		local template = findUnitAssetTemplate("DB_Goku")
-		local cloned: Model
-		if template then
-			cloned = template:Clone()
-		else
-			local pColor = if unitDef then unitDef.PrimaryColor else Color3.fromRGB(255, 118, 42)
-			local aColor = if unitDef then unitDef.AccentColor else Color3.fromRGB(48, 128, 224)
-			cloned = createFallbackBlockyRig("Preview_DB_Goku", pColor, aColor, 1.0, false)
-		end
-		cloned.Name = "Preview_DB_Goku"
-		local preRoot = cloned.PrimaryPart or cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChildWhichIsA("BasePart")
-		if preRoot and preRoot:IsA("BasePart") then
-			cloned.PrimaryPart = preRoot
-			preRoot.Anchored = true
-		end
-		cloned:PivotTo(CFrame.new(spawnXZ.X, floorY + 2.5, spawnXZ.Z))
-		cloned.Parent = unitsFolder
-		prepareUnitModelForWorld(cloned, spawnXZ, previewYaw, targetScale)
-		previewGokuModel = cloned
-	else
-		local realPreview = previewGokuModel :: Model
-		local _, soleY = measureRigVerticalOffsets(realPreview, computeUnitWorldScale(GameConfig.Units["DB_Goku"]))
-		local rootPart = realPreview.PrimaryPart or realPreview:FindFirstChild("HumanoidRootPart")
-		local targetCF = CFrame.new(spawnXZ.X, floorY + soleY, spawnXZ.Z) * CFrame.Angles(0, previewYaw, 0)
-		if rootPart and rootPart:IsA("BasePart") then
-			rootPart.CFrame = targetCF
-		else
-			realPreview:PivotTo(targetCF)
-		end
+	if not previewGokuEntry or not previewGokuEntry.Model.Parent then
+		local guid = "Preview_DB_Goku"
+		local startPos = Vector3.new(spawnXZ.X, floorY, spawnXZ.Z)
+		local cloned, preRoot, soleY, headY, isR15, isFromAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim =
+			buildUnitVisualInstance(guid, "DB_Goku", "Son Goku", "A", true, startPos, previewYaw)
+		cloned.Name = guid
+		previewGokuEntry = {
+			GUID = guid,
+			UnitId = "DB_Goku",
+			OwnerUserId = LocalPlayer.UserId,
+			IsLocal = true,
+			Potential = "A",
+			Model = cloned,
+			RootPart = preRoot,
+			SoleOffsetY = soleY,
+			HeadTopOffsetY = headY,
+			CachedFloorY = floorY,
+			LastFloorSamplePos = startPos,
+			NextFloorCheckClock = now + 0.15,
+			IsCatalogR15 = isR15,
+			IsFromUnitsAsset = isFromAsset,
+			IsArtistModel = isArtist,
+			AccessoryCount = accCount,
+			Joints = joints,
+			AnimTracks = animTracks,
+			SmoothedJointOffsets = createEmptyJointOffsetMap(),
+			CurrentPos = startPos,
+			TargetPos = startPos,
+			SmoothedSpeed = 0,
+			FacingYaw = previewYaw,
+			LastYaw = previewYaw,
+			SmoothedYawVel = 0,
+			PhaseOffset = 0,
+			StridePhase = 0,
+			AttackStartClock = -10,
+			AttackTargetPos = nil,
+			ComboStep = 1,
+			IsBlackFlashAttack = false,
+			AttackVFXFired = false,
+			CurrentMotionHoverY = 0,
+			CurrentMotionLungeZ = 0,
+			SkillStartClock = -10,
+			SkillTargetPos = nil,
+			IsKnockedOut = false,
+			ReviveAtClock = 0,
+			LastClickCharge = 0,
+			Billboard = billboard,
+			HPFill = hpFill,
+			ShieldFill = shieldFill,
+			StatusLabel = statusLabel,
+			AuraFolder = auraFolder,
+			AuraAnim = auraAnim,
+		}
 	end
 
-	local previewModel = previewGokuModel :: Model
-	local originPos = previewModel:GetPivot().Position
+	local pEntry = previewGokuEntry :: UnitVisualEntry
+	local originPos = Vector3.new(spawnXZ.X, floorY, spawnXZ.Z)
 	local targetPos = resolveNearestEnemyTargetPos(originPos, flatLook)
 	local toTarget = targetPos - originPos
-	if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.05 then
-		local rootPart = previewModel.PrimaryPart or previewModel:FindFirstChild("HumanoidRootPart")
-		local yaw = math.atan2(-toTarget.X, -toTarget.Z)
-		if rootPart and rootPart:IsA("BasePart") then
-			rootPart.CFrame = CFrame.new(rootPart.Position) * CFrame.Angles(0, yaw, 0)
-		end
-	end
+	local yaw = if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.05
+		then math.atan2(-toTarget.X, -toTarget.Z)
+		else previewYaw
 
-	CombatAnimator.PlayUnitSkill(previewModel, "DB_Goku", targetPos, nil)
-	WorldAndVFXController.PlayLocalSFX("Skill")
-	UIComponents.ShowToast("Preview: Son Goku — Super Kamehameha [G]", "Info")
+	pEntry.CurrentPos = originPos
+	pEntry.TargetPos = originPos
+	pEntry.CachedFloorY = floorY
+	pEntry.FacingYaw = yaw
+	pEntry.SkillStartClock = -10
+	local rootCF = CFrame.new(originPos.X, floorY + pEntry.SoleOffsetY, originPos.Z) * CFrame.Angles(0, yaw, 0)
+	if pEntry.RootPart then
+		pEntry.RootPart.CFrame = rootCF
+	else
+		pEntry.Model:PivotTo(rootCF)
+	end
+	pEntry.CurrentMotionHoverY = 0
+	pEntry.CurrentMotionLungeZ = 0
+	pEntry.SmoothedSpeed = 0
+
+	triggerUnitSkillShowcase(pEntry, targetPos)
+	UIComponents.ShowToast("Preview: Son Goku — Kamehameha [G]", "Info")
 end
 
 local function onPlayUnitSkillEvent(payload: any)
@@ -2121,10 +2374,14 @@ local function onPlayUnitSkillEvent(payload: any)
 		return
 	end
 	local unitId = if type(payload.UnitId) == "string" then payload.UnitId else entry.UnitId
+	local targetPos = if typeof(payload.TargetPos) == "Vector3" then payload.TargetPos else nil
+	if UnitSkillVFXEngine.IsSupportedUnit(unitId) then
+		triggerUnitSkillShowcase(entry, targetPos)
+		return
+	end
 	if not SkillRegistry.Get(unitId) then
 		return
 	end
-	local targetPos = if typeof(payload.TargetPos) == "Vector3" then payload.TargetPos else nil
 	playRegisteredUnitSkill(entry, unitId, targetPos)
 end
 
@@ -2147,33 +2404,20 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 	local shieldRatio = math.clamp(shieldHP / maxHP, 0, 1)
 	entry.ShieldFill.Size = UDim2.fromScale(shieldRatio, 1)
 
-	local def = GameConfig.Units[entry.UnitId]
-	local reqClicks = if def then def.SkillClicksRequired else 15
-	if clickCharge > entry.LastClickCharge and not entry.IsKnockedOut then
+	local clickCharge = math.clamp(math.floor(tonumber(rawState.ClickCharge) or 0), 0, 8)
+	if (not entry.IsLocal) and clickCharge > entry.LastClickCharge and not entry.IsKnockedOut then
 		local nowClk = os.clock()
-		if (nowClk - entry.AttackStartClock) > 0.20 then
-			triggerUnitAttackVisual(entry, nil)
-		end
-	elseif clickCharge < entry.LastClickCharge and entry.LastClickCharge >= reqClicks - 1 and not entry.IsKnockedOut then
-		if SkillRegistry.Get(entry.UnitId) then
-			playRegisteredUnitSkill(entry, entry.UnitId, entry.AttackTargetPos)
-		else
-			local skillColor = if def then def.AccentColor else Color3.fromRGB(120, 210, 255)
-			local targetType: Types.SkillTargetType = if def then def.SkillTarget else "Single"
-			local radius = if def then def.SkillAoERadius else 12
-			playSkillExplosionVFX(entry.CurrentPos, targetType, radius, skillColor, entry.IsLocal)
-			triggerUnitAttackVisual(entry, nil)
-		end
-		if entry.IsLocal then
-			WorldAndVFXController.PlayLocalSFX("Skill")
+		if (nowClk - entry.AttackStartClock) > 0.25 then
+			local step = ((clickCharge - 1) % 4) + 1
+			local isJJKBlackFlash = (string.sub(entry.UnitId, 1, 4) == "JJK_") and (math.random() < 0.10)
+			triggerUnitAttackVisual(entry, nil, step, isJJKBlackFlash)
 		end
 	end
 	entry.LastClickCharge = clickCharge
 
 	if not entry.IsKnockedOut then
-		local remaining = math.max(0, reqClicks - clickCharge)
-		entry.StatusLabel.TextColor3 = Color3.fromRGB(150, 225, 255)
-		entry.StatusLabel.Text = if remaining <= 0 then "SKILL READY" else string.format("CHG %d", remaining)
+		entry.StatusLabel.TextColor3 = if clickCharge >= 8 then Color3.fromRGB(250, 204, 21) else Color3.fromRGB(150, 225, 255)
+		entry.StatusLabel.Text = if clickCharge >= 8 then "SKILL READY" else string.format("ATK %d/8", clickCharge)
 	end
 end
 
@@ -2186,6 +2430,25 @@ local function onCombatStateSync(payload: any)
 		serverClockOffset = payload.ServerClock - os.clock()
 	elseif type(payload.Clock) == "number" then
 		serverClockOffset = payload.Clock - os.clock()
+	end
+
+	local nextFocused = if type(payload.FocusedEnemyUID) == "string" and payload.FocusedEnemyUID ~= ""
+		then payload.FocusedEnemyUID
+		else nil
+	if nextFocused ~= focusedEnemyUID then
+		focusedEnemyUID = nextFocused
+		if nextFocused then
+			local char = LocalPlayer.Character
+			local cmdRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			focusApproachOrigin = if cmdRoot then cmdRoot.Position else nil
+		else
+			focusApproachOrigin = nil
+			for _, uEntry in pairs(unitVisuals) do
+				if uEntry.IsLocal then
+					uEntry.AttackTargetPos = nil
+				end
+			end
+		end
 	end
 
 	local seenUnits: { [string]: boolean } = {}
@@ -2230,9 +2493,12 @@ local function onCombatStateSync(payload: any)
 				end
 				local maxHP = math.max(1, tonumber(rawEnemy.MaxHP) or entry.MaxHP)
 				local curHP = math.max(0, tonumber(rawEnemy.CurrentHP) or 0)
-				if curHP < entry.LastHP and not payload.DamageEvents and not payload.DamageNumbers then
-					local delta = entry.LastHP - curHP
-					spawnDamageNumber(Vector3.new(entry.CurrentPos.X, entry.CachedFloorY + entry.SoleOffsetY, entry.CurrentPos.Z), delta, false, false, nil)
+				if curHP < entry.LastHP then
+					entry.HitFlinchClock = os.clock()
+					if not payload.DamageEvents and not payload.DamageNumbers then
+						local delta = entry.LastHP - curHP
+						spawnDamageNumber(Vector3.new(entry.CurrentPos.X, entry.CachedFloorY + entry.SoleOffsetY, entry.CurrentPos.Z), delta, false, false, nil, false)
+					end
 				end
 				entry.LastHP = curHP
 				entry.MaxHP = maxHP
@@ -2248,19 +2514,32 @@ local function onCombatStateSync(payload: any)
 		for _, ev in ipairs(events) do
 			if type(ev) == "table" then
 				local pos = ev.Position or ev.TargetPos
+				local isBF = ev.IsBlackFlash == true
+				local handledByGojoEngine = false
+				if type(ev.TargetEnemyUID) == "string" then
+					local hitEnemy = enemyVisuals[ev.TargetEnemyUID]
+					if hitEnemy then
+						hitEnemy.HitFlinchClock = os.clock()
+					end
+				end
 				if type(ev.AttackerUnitGUID) == "string" then
 					local attacker = unitVisuals[ev.AttackerUnitGUID]
 					if attacker and not attacker.IsKnockedOut then
-						triggerUnitAttackVisual(attacker, pos)
+						if ev.IsSkill and UnitSkillVFXEngine.IsSupportedUnit(attacker.UnitId) then
+							handledByGojoEngine = triggerUnitSkillShowcase(attacker, pos)
+						elseif not ev.IsSkill then
+							local forcedStep = if type(ev.ComboStep) == "number" then ev.ComboStep else nil
+							triggerUnitAttackVisual(attacker, pos, forcedStep, isBF)
+						end
 					end
 				end
 				if typeof(pos) == "Vector3" then
 					local isLocalOwner = (ev.AttackerUserId == nil or ev.AttackerUserId == LocalPlayer.UserId)
 					local amount = tonumber(ev.Damage or ev.Amount) or 0
 					if amount > 0 then
-						spawnDamageNumber(pos, amount, ev.IsCrit == true, ev.IsSkill == true, ev.Color)
+						spawnDamageNumber(pos, amount, ev.IsCrit == true, ev.IsSkill == true, ev.Color, isBF)
 					end
-					if ev.IsSkill then
+					if ev.IsSkill and not handledByGojoEngine then
 						local targetType: Types.SkillTargetType = if (ev.SkillTarget == "AoE" or ev.TargetType == "AoE") then "AoE" else "Single"
 						playSkillExplosionVFX(pos, targetType, tonumber(ev.AoERadius) or 20, ev.Color or Color3.fromRGB(165, 118, 255), isLocalOwner)
 					end
@@ -2273,13 +2552,18 @@ local function onCombatStateSync(payload: any)
 		for _, ev in ipairs(payload.SkillEvents) do
 			if type(ev) == "table" then
 				local pos = ev.TargetPos or ev.Position
+				local handledByGojoEngine = false
 				if type(ev.CasterGUID) == "string" then
 					local caster = unitVisuals[ev.CasterGUID]
 					if caster and not caster.IsKnockedOut then
-						triggerUnitAttackVisual(caster, pos)
+						if UnitSkillVFXEngine.IsSupportedUnit(caster.UnitId) then
+							handledByGojoEngine = triggerUnitSkillShowcase(caster, pos)
+						else
+							triggerUnitAttackVisual(caster, pos)
+						end
 					end
 				end
-				if typeof(pos) == "Vector3" then
+				if typeof(pos) == "Vector3" and not handledByGojoEngine then
 					local isLocalOwner = (ev.AttackerUserId == nil or ev.AttackerUserId == LocalPlayer.UserId)
 					local targetType: Types.SkillTargetType = if (ev.TargetType == "AoE" or ev.SkillTarget == "AoE") then "AoE" else "Single"
 					playSkillExplosionVFX(pos, targetType, tonumber(ev.AoERadius) or 22, ev.Color or Color3.fromRGB(165, 118, 255), isLocalOwner)
@@ -2980,8 +3264,7 @@ function WorldAndVFXController.PlayLocalSFX(sfxName: string)
 	end)
 end
 
-local ATTACK_ANIM_DURATION = 0.25
-local CLIENT_FORMATION_RADIUS = 4.0
+local CLIENT_FORMATION_RADIUS = 8.0
 
 local function computeClientFormationPos(cmdPos: Vector3, cmdLook: Vector3, slotIndex: number, totalSlots: number): Vector3
 	local flatForward = Vector3.new(cmdLook.X, 0, cmdLook.Z)
@@ -2994,12 +3277,12 @@ local function computeClientFormationPos(cmdPos: Vector3, cmdLook: Vector3, slot
 
 	local angle = 0
 	if totalSlots > 1 then
-		local halfSpread = math.rad(math.min(65, 25 * (totalSlots - 1)))
+		local halfSpread = math.rad(math.min(78, 26 * (totalSlots - 1)))
 		local t = (slotIndex - 1) / (totalSlots - 1)
 		angle = -halfSpread + (2 * halfSpread * t)
 	end
 
-	local radius = CLIENT_FORMATION_RADIUS + math.max(0, totalSlots - 3) * 0.7
+	local radius = CLIENT_FORMATION_RADIUS + math.max(0, totalSlots - 2) * 0.85
 	local offset = (-flatForward * math.cos(angle) + flatRight * math.sin(angle)) * radius
 	return cmdPos + offset
 end
@@ -3008,102 +3291,82 @@ local function applyJointTransform(handle: R15JointHandle?, offsetCF: CFrame, al
 	if not handle then
 		return
 	end
-	if alpha >= 0.999 then
-		handle.Motor.Transform = offsetCF
-	else
-		handle.Motor.Transform = handle.Motor.Transform:Lerp(offsetCF, alpha)
-	end
-end
-
-local function updateUnitAnimatorLocomotion(entry: UnitVisualEntry)
-	if CombatAnimator.IsUnitCasting(entry.Model) then
-		return
-	end
-	local tracks = entry.AnimTracks
-	if not tracks then
-		return
-	end
-
-	if entry.IsKnockedOut then
-		if tracks.CurrentLocomotion ~= "None" then
-			if tracks.Idle and tracks.Idle.IsPlaying then
-				pcall(function()
-					tracks.Idle:Stop(0.1)
-				end)
-			end
-			if tracks.Run and tracks.Run.IsPlaying then
-				pcall(function()
-					tracks.Run:Stop(0.1)
-				end)
-			end
-			tracks.CurrentLocomotion = "None"
+	if handle.Motor and handle.Motor.Parent then
+		if alpha >= 0.999 then
+			handle.Motor.Transform = offsetCF
+		else
+			handle.Motor.Transform = handle.Motor.Transform:Lerp(offsetCF, alpha)
 		end
-		return
-	end
-
-	if entry.SmoothedSpeed >= 0.8 then
-		if tracks.CurrentLocomotion ~= "Run" then
-			if tracks.Idle and tracks.Idle.IsPlaying then
-				pcall(function()
-					tracks.Idle:Stop(0.18)
-				end)
-			end
-			if tracks.Run then
-				pcall(function()
-					tracks.Run:Play(0.18)
-				end)
-			end
-			tracks.CurrentLocomotion = "Run"
-		end
-		if tracks.Run and tracks.Run.IsPlaying then
-			pcall(function()
-				tracks.Run:AdjustSpeed(math.clamp(entry.SmoothedSpeed / 16, 0.8, 1.65))
-			end)
-		end
-	else
-		if tracks.CurrentLocomotion ~= "Idle" then
-			if tracks.Run and tracks.Run.IsPlaying then
-				pcall(function()
-					tracks.Run:Stop(0.20)
-				end)
-			end
-			if tracks.Idle then
-				pcall(function()
-					tracks.Idle:Play(0.20)
-				end)
-			end
-			tracks.CurrentLocomotion = "Idle"
+	elseif handle.AnimConstraint and handle.AnimConstraint.Parent then
+		handle.AnimConstraint.IsKinematic = true
+		handle.AnimConstraint.Enabled = true
+		if alpha >= 0.999 then
+			handle.AnimConstraint.Transform = offsetCF
+		else
+			handle.AnimConstraint.Transform = handle.AnimConstraint.Transform:Lerp(offsetCF, alpha)
 		end
 	end
 end
 
-type R15PoseTransforms = {
-	Root: CFrame,
-	Waist: CFrame,
-	Neck: CFrame,
-	LeftShoulder: CFrame,
-	RightShoulder: CFrame,
-	LeftElbow: CFrame,
-	RightElbow: CFrame,
-	LeftHip: CFrame,
-	RightHip: CFrame,
-	LeftKnee: CFrame,
-	RightKnee: CFrame,
-}
+type R15PoseTransforms = UnitCombatMotion.R15PoseTransforms
 
-local IDENTITY_R15_POSE: R15PoseTransforms = {
-	Root = CFrame.identity,
-	Waist = CFrame.identity,
-	Neck = CFrame.identity,
-	LeftShoulder = CFrame.identity,
-	RightShoulder = CFrame.identity,
-	LeftElbow = CFrame.identity,
-	RightElbow = CFrame.identity,
-	LeftHip = CFrame.identity,
-	RightHip = CFrame.identity,
-	LeftKnee = CFrame.identity,
-	RightKnee = CFrame.identity,
-}
+local function scaleJointOffsetCF(offsetCF: CFrame, rigScale: number): CFrame
+	local pos = offsetCF.Position
+	if pos.X == 0 and pos.Y == 0 and pos.Z == 0 then
+		return offsetCF
+	end
+	return CFrame.new(pos * rigScale) * (offsetCF - pos)
+end
+
+local function applySmoothedR15C0(
+	entry: UnitVisualEntry,
+	targetPose: R15PoseTransforms,
+	baseAlpha: number,
+	posScale: number,
+	snapRoot: boolean
+)
+	local joints = entry.Joints
+	if not joints then
+		return
+	end
+	local smoothed = entry.SmoothedJointOffsets
+	local hasWaist = (joints.Waist ~= nil)
+
+	for _, jName in ipairs(UnitCombatMotion.JOINT_NAMES) do
+		local handle = (joints :: { [string]: R15JointHandle? })[jName]
+		local rawTarget = (targetPose :: { [string]: CFrame })[jName]
+		if jName == "Root" and not hasWaist then
+			rawTarget = rawTarget * targetPose.Waist
+		elseif jName == "Waist" and not hasWaist then
+			handle = nil
+		end
+
+		if handle then
+			local motor = handle.Motor
+			local ac = handle.AnimConstraint
+			local isMotorActive = motor ~= nil and motor.Parent ~= nil
+			local isAcActive = ac ~= nil and ac.Parent ~= nil
+			if isMotorActive or isAcActive then
+				local prev = smoothed[jName] or CFrame.identity
+				local alpha = if (jName == "Root" and snapRoot) or baseAlpha >= 0.999 then 1 else baseAlpha
+				local nextOffset = if alpha >= 0.999 then rawTarget else prev:Lerp(rawTarget, alpha)
+				smoothed[jName] = nextOffset
+
+				local finalCF = scaleJointOffsetCF(nextOffset, posScale)
+				if isMotorActive then
+					local m = motor :: Motor6D
+					m.Transform = CFrame.identity
+					m.C0 = handle.OrigC0 * finalCF
+				elseif isAcActive then
+					local animCon = ac :: AnimationConstraint
+					animCon.IsKinematic = true
+					animCon.Enabled = true
+					animCon.Transform = finalCF
+				end
+			end
+		end
+	end
+end
 
 local function applyR15PoseTransforms(joints: R15JointMap, pose: R15PoseTransforms, baseAlpha: number, slashAlpha: number?)
 	local rightAlpha = slashAlpha or baseAlpha
@@ -3118,36 +3381,134 @@ local function applyR15PoseTransforms(joints: R15JointMap, pose: R15PoseTransfor
 	applyJointTransform(joints.RightShoulder, pose.RightShoulder, rightAlpha)
 	applyJointTransform(joints.LeftElbow, pose.LeftElbow, baseAlpha)
 	applyJointTransform(joints.RightElbow, pose.RightElbow, rightAlpha)
+	applyJointTransform(joints.LeftWrist, pose.LeftWrist, baseAlpha)
+	applyJointTransform(joints.RightWrist, pose.RightWrist, rightAlpha)
 	applyJointTransform(joints.LeftHip, pose.LeftHip, baseAlpha)
 	applyJointTransform(joints.RightHip, pose.RightHip, baseAlpha)
 	applyJointTransform(joints.LeftKnee, pose.LeftKnee, baseAlpha)
 	applyJointTransform(joints.RightKnee, pose.RightKnee, baseAlpha)
+	applyJointTransform(joints.LeftAnkle, pose.LeftAnkle, baseAlpha)
+	applyJointTransform(joints.RightAnkle, pose.RightAnkle, baseAlpha)
 end
 
-local function computeAttackSlashOffsets(atkElapsed: number): (CFrame, CFrame, number)
-	local t = math.clamp(atkElapsed / ATTACK_ANIM_DURATION, 0, 1)
-	local rPitch: number
-	local rYaw: number
-	local rRoll: number
-	local elbowBend: number
-	local waistTurn: number
-	if t < 0.28 then
-		local w = t / 0.28
-		rPitch = math.rad(135 * w)
-		rYaw = math.rad(-18 * w)
-		rRoll = math.rad(20 * w)
-		elbowBend = math.rad(14 + 28 * w)
-		waistTurn = math.rad(-18 * w)
-	else
-		local s = math.clamp((t - 0.28) / 0.72, 0, 1)
-		local slashEased = 1 - (1 - s) * (1 - s)
-		rPitch = math.rad(135 - 120 * slashEased)
-		rYaw = math.rad(-18 + 44 * slashEased)
-		rRoll = math.rad(20 - 28 * slashEased)
-		elbowBend = math.rad(42 - 30 * slashEased)
-		waistTurn = math.rad(-18 + 40 * slashEased)
+local function smootherStepSkill(u: number): number
+	local c = math.clamp(u, 0, 1)
+	return c * c * c * (c * (c * 6 - 15) + 10)
+end
+
+local function lerpPoseTables(
+	a: { [string]: CFrame },
+	b: { [string]: CFrame },
+	alpha: number
+): R15PoseTransforms
+	local u = math.clamp(alpha, 0, 1)
+	if u <= 0.001 then
+		return a :: any
+	elseif u >= 0.999 then
+		return b :: any
 	end
-	return CFrame.Angles(rPitch, rYaw, rRoll), CFrame.Angles(elbowBend, 0, 0), waistTurn
+	local out: { [string]: CFrame } = {}
+	for _, jName in ipairs(UnitCombatMotion.JOINT_NAMES) do
+		local cfA = a[jName] or CFrame.identity
+		local cfB = b[jName] or CFrame.identity
+		out[jName] = cfA:Lerp(cfB, u)
+	end
+	return out :: any
+end
+
+-- RenderStepped Motor6D.C0 procedural 15-joint combat & locomotion animator (bypasses stock Animator reset)
+local function stepUnitMotionC0(entry: UnitVisualEntry, dtRender: number, animElapsed: number, nowClock: number)
+	if CombatAnimator.IsUnitCasting(entry.Model) then
+		return
+	end
+	if not entry.Joints then
+		return
+	end
+
+	local unitDef = GameConfig.Units[entry.UnitId]
+	local unitScale = computeUnitWorldScale(unitDef)
+
+	if entry.IsKnockedOut then
+		entry.CurrentMotionHoverY += (0 - entry.CurrentMotionHoverY) * math.clamp(dtRender * 12, 0, 1)
+		entry.CurrentMotionLungeZ += (0 - entry.CurrentMotionLungeZ) * math.clamp(dtRender * 12, 0, 1)
+		applySmoothedR15C0(entry, UnitCombatMotion.IDENTITY_POSE, math.clamp(dtRender * 12, 0, 1), unitScale, false)
+		return
+	end
+
+	local atkElapsed = nowClock - entry.AttackStartClock
+	local isAttacking = atkElapsed >= 0 and atkElapsed <= UnitCombatMotion.ATTACK_DURATION
+	if isAttacking and (not entry.AttackVFXFired) and atkElapsed >= UnitCombatMotion.STRIKE_VFX_DELAY then
+		entry.AttackVFXFired = true
+		if entry.IsLocal or not currentSettings.HideOtherVFX then
+			ensureVisualContainers()
+			local vfxParent = vfxFolder :: Folder
+			local originPos = if entry.RootPart then entry.RootPart.Position else entry.CurrentPos
+			local accentColor = if unitDef then unitDef.AccentColor else Color3.fromRGB(140, 215, 255)
+			local targetPosForVFX = entry.AttackTargetPos
+			if not targetPosForVFX and entry.IsLocal and focusedEnemyUID then
+				local focusedEnemy = enemyVisuals[focusedEnemyUID]
+				if focusedEnemy then
+					targetPosForVFX = focusedEnemy.CurrentPos
+				end
+			end
+			UnitCombatMotion.SpawnBasicAttackVFX(
+				vfxParent,
+				entry.UnitId,
+				entry.ComboStep,
+				originPos,
+				entry.FacingYaw,
+				unitScale,
+				accentColor,
+				entry.IsLocal,
+				entry.IsBlackFlashAttack,
+				targetPosForVFX
+			)
+		end
+	end
+
+	local safeDt = math.min(math.max(dtRender, 0), 0.05)
+	local strideFreq = UnitCombatMotion.ComputeStrideFreq(entry.UnitId, entry.SmoothedSpeed)
+	entry.StridePhase = (entry.StridePhase + safeDt * strideFreq) % (math.pi * 200)
+
+	local eval = UnitCombatMotion.EvaluateUnitPose(
+		entry.UnitId,
+		entry.SmoothedSpeed,
+		animElapsed,
+		entry.PhaseOffset,
+		entry.StridePhase,
+		entry.SmoothedYawVel,
+		isAttacking,
+		atkElapsed,
+		entry.ComboStep
+	)
+
+	local targetPose: R15PoseTransforms = eval.Pose
+	local targetHoverY = eval.HoverY
+	local targetLungeZ = eval.LungeZ
+	local isSpin = eval.IsSpinAttack
+
+	local skillElapsed = nowClock - entry.SkillStartClock
+	local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
+	local skillWeight = 0
+	if UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) and skillElapsed >= 0 and skillElapsed <= skillDur then
+		local enterW = smootherStepSkill(skillElapsed / 0.22)
+		local exitW = 1 - smootherStepSkill((skillElapsed - (skillDur - 0.32)) / 0.32)
+		skillWeight = math.clamp(enterW * exitW, 0, 1)
+		local skillPose, liftY, recoilZ = UnitSkillVFXEngine.ComputeGojoSkillPose(entry.UnitId, skillElapsed, unitScale)
+		targetPose = lerpPoseTables(eval.Pose :: any, skillPose :: any, skillWeight)
+		local scaledLift = liftY / math.max(0.1, unitScale)
+		local scaledRecoil = -recoilZ / math.max(0.1, unitScale)
+		targetHoverY = eval.HoverY + (scaledLift - eval.HoverY) * skillWeight
+		targetLungeZ = eval.LungeZ + (scaledRecoil - eval.LungeZ) * skillWeight
+		isSpin = false
+	end
+
+	local hoverBlend = math.clamp(dtRender * (if skillWeight > 0.01 then 20 elseif isAttacking then 24 else 10), 0, 1)
+	entry.CurrentMotionHoverY += (targetHoverY - entry.CurrentMotionHoverY) * hoverBlend
+	entry.CurrentMotionLungeZ += (targetLungeZ - entry.CurrentMotionLungeZ) * math.clamp(dtRender * 24, 0, 1)
+
+	local poseAlpha = math.clamp(dtRender * (if skillWeight > 0.01 then 24 elseif isAttacking then 32 else 12), 0, 1)
+	applySmoothedR15C0(entry, targetPose, poseAlpha, unitScale, isSpin)
 end
 
 local function computeR15LocomotionPose(
@@ -3184,10 +3545,14 @@ local function computeR15LocomotionPose(
 			RightShoulder = CFrame.Angles(armSwing, 0, math.rad(splay)),
 			LeftElbow = CFrame.Angles(math.rad(elbowBase) + math.max(0, -sinP) * math.rad(elbowFlex * amp), 0, 0),
 			RightElbow = CFrame.Angles(math.rad(elbowBase) + math.max(0, sinP) * math.rad(elbowFlex * amp), 0, 0),
+			LeftWrist = CFrame.identity,
+			RightWrist = CFrame.identity,
 			LeftHip = CFrame.Angles(legSwing, 0, 0),
 			RightHip = CFrame.Angles(-legSwing, 0, 0),
 			LeftKnee = CFrame.Angles(-math.max(0, -sinP) * math.rad(kneeScale * amp), 0, 0),
 			RightKnee = CFrame.Angles(-math.max(0, sinP) * math.rad(kneeScale * amp), 0, 0),
+			LeftAnkle = CFrame.identity,
+			RightAnkle = CFrame.identity,
 		}
 	end
 
@@ -3211,67 +3576,15 @@ local function computeR15LocomotionPose(
 		RightShoulder = CFrame.Angles(shoulderPitch - breath * math.rad(shoulderAmp), 0, math.rad(shoulderSplay + breath * 1.6)),
 		LeftElbow = CFrame.Angles(math.rad(elbowIdle + breath * 2.8), 0, 0),
 		RightElbow = CFrame.Angles(math.rad(elbowIdle - breath * 2.8), 0, 0),
+		LeftWrist = CFrame.identity,
+		RightWrist = CFrame.identity,
 		LeftHip = CFrame.Angles(0, 0, -math.rad(if isEnemy then 2.5 else 2.0)),
 		RightHip = CFrame.Angles(0, 0, math.rad(if isEnemy then 2.5 else 2.0)),
 		LeftKnee = CFrame.Angles(-math.rad(if isEnemy then 4.0 else 3.0), 0, 0),
 		RightKnee = CFrame.Angles(-math.rad(if isEnemy then 4.0 else 3.0), 0, 0),
+		LeftAnkle = CFrame.identity,
+		RightAnkle = CFrame.identity,
 	}
-end
-
--- PreAnimation Motor6D.Transform driver (serves as Attack Slash enhancer & zero-delay fallback while Animator clips stream)
-local function stepUnitPreAnimation(entry: UnitVisualEntry, dt: number, elapsed: number, nowClock: number)
-	if CombatAnimator.IsUnitCasting(entry.Model) then
-		R15RigController.ResetTransforms(entry.Model)
-		return
-	end
-
-	local joints = entry.Joints
-	if not joints then
-		return
-	end
-
-	local tracks = entry.AnimTracks
-	local hasLoadedLocomotionClip = tracks ~= nil
-		and ((tracks.Idle ~= nil and tracks.Idle.Length > 0) or (tracks.Run ~= nil and tracks.Run.Length > 0))
-	local hasLoadedAttackClip = tracks ~= nil and tracks.Attack ~= nil and tracks.Attack.Length > 0
-
-	local atkElapsed = nowClock - entry.AttackStartClock
-	local isAttacking = (not entry.IsKnockedOut) and atkElapsed >= 0 and atkElapsed <= ATTACK_ANIM_DURATION
-
-	-- When native R15 Animator clips are active, let Animator drive locomotion & WrapLayer deformation natively
-	if hasLoadedLocomotionClip then
-		if isAttacking and not hasLoadedAttackClip then
-			local rShoulderCF, rElbowCF, waistTurn = computeAttackSlashOffsets(atkElapsed)
-			applyJointTransform(joints.RightShoulder, rShoulderCF, 1)
-			applyJointTransform(joints.RightElbow, rElbowCF, 1)
-			local waistTarget = if joints.Waist
-				then joints.Waist.Motor.Transform * CFrame.Angles(-math.rad(8), waistTurn, 0)
-				else CFrame.identity
-			applyJointTransform(joints.Waist, waistTarget, 1)
-		end
-		return
-	end
-
-	local animAlpha = math.clamp(dt * 18, 0, 1)
-	if entry.IsKnockedOut then
-		applyR15PoseTransforms(joints, IDENTITY_R15_POSE, animAlpha, nil)
-		return
-	end
-
-	local unitScale = computeUnitWorldScale(GameConfig.Units[entry.UnitId])
-	local pose = computeR15LocomotionPose(entry.SmoothedSpeed, elapsed, entry.PhaseOffset, unitScale, false)
-
-	if isAttacking then
-		local rShoulderCF, rElbowCF, waistTurn = computeAttackSlashOffsets(atkElapsed)
-		local slashAlpha = math.clamp(dt * 38, 0, 1)
-		pose.RightShoulder = rShoulderCF
-		pose.RightElbow = rElbowCF
-		pose.Waist = pose.Waist * CFrame.Angles(-math.rad(10), waistTurn, 0)
-		applyR15PoseTransforms(joints, pose, animAlpha, slashAlpha)
-		return
-	end
-
-	applyR15PoseTransforms(joints, pose, animAlpha, nil)
 end
 
 local function stepEnemyPreAnimation(entry: EnemyVisualEntry, dt: number, elapsed: number)
@@ -3295,6 +3608,23 @@ function WorldAndVFXController.Start()
 		return
 	end
 	isStarted = true
+
+	task.spawn(function()
+		VFXAssets.WarmupMeshesAsync()
+		local preloadTargets: { any } = {}
+		for _, texId in pairs(VFXAssets.Textures :: { [string]: string }) do
+			table.insert(preloadTargets, texId)
+		end
+		for meshName, _ in pairs(VFXAssets.Meshes :: { [string]: string }) do
+			local meshTmpl = VFXAssets.GetMeshTemplate(meshName)
+			if meshTmpl then
+				table.insert(preloadTargets, meshTmpl)
+			end
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(preloadTargets)
+		end)
+	end)
 
 	ensureVisualContainers()
 	scanAndBindOreNodes()
@@ -3379,7 +3709,7 @@ function WorldAndVFXController.Start()
 	end
 	UIComponents.OnProfileChanged(applyProfileData)
 
-	-- Track click-to-attack for Tutorial Step 3 & [G] Skill Preview keybind
+	-- Track click-to-attack for Tutorial Step 3 & [G] Goku preview
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 			return
@@ -3416,6 +3746,21 @@ function WorldAndVFXController.Start()
 
 	RunService.RenderStepped:Connect(function(dtRender: number)
 		auraElapsed += dtRender
+		local renderNow = os.clock()
+		for _, entry in pairs(unitVisuals) do
+			stepUnitMotionC0(entry, dtRender, auraElapsed, renderNow)
+		end
+		if previewGokuEntry then
+			local pEntry = previewGokuEntry
+			if not pEntry.Model.Parent or (renderNow - pEntry.SkillStartClock) > 4.65 then
+				if pEntry.Model.Parent then
+					pEntry.Model:Destroy()
+				end
+				previewGokuEntry = nil
+			else
+				stepUnitMotionC0(pEntry, dtRender, auraElapsed, renderNow)
+			end
+		end
 		for ringModel, info in pairs(towerHaloRings) do
 			if not ringModel.Parent then
 				towerHaloRings[ringModel] = nil
@@ -3464,10 +3809,6 @@ function WorldAndVFXController.Start()
 	end)
 
 	RunService.PreAnimation:Connect(function(dtSim: number)
-		local nowClock = os.clock()
-		for _, entry in pairs(unitVisuals) do
-			stepUnitPreAnimation(entry, dtSim, elapsed, nowClock)
-		end
 		for _, entry in pairs(enemyVisuals) do
 			stepEnemyPreAnimation(entry, dtSim, elapsed)
 		end
@@ -3507,33 +3848,44 @@ function WorldAndVFXController.Start()
 			end
 		end
 
-		-- Option A: Move ONLY PrimaryPart.CFrame (never Model:PivotTo per frame) + native R15 Animator state switching
+		local activeFocusedEnemy = if focusedEnemyUID then enemyVisuals[focusedEnemyUID] else nil
+		local hasActiveFocus = activeFocusedEnemy ~= nil and activeFocusedEnemy.LastHP > 0
+
+		-- Move ONLY PrimaryPart.CFrame; stay engaged right around focused/attacked enemy instead of chasing player
 		for _, entry in pairs(unitVisuals) do
+			local skillElapsed = nowClock - entry.SkillStartClock
+			local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
+			local isCastingGojoSkill = (not entry.IsKnockedOut)
+				and UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId)
+				and skillElapsed >= 0
+				and skillElapsed <= skillDur
+
 			if entry.IsLocal and not entry.IsKnockedOut and isLocalCommanderAlive and root then
 				local slotIdx = localSlotByGUID[entry.GUID] or 1
-				local formPos = computeClientFormationPos(
-					root.Position,
-					root.CFrame.LookVector,
-					slotIdx,
-					math.max(1, totalLocalUnits)
-				)
+				local slotCount = math.max(1, totalLocalUnits)
 				local atkTarget = entry.AttackTargetPos
-				if atkTarget and (nowClock - entry.AttackStartClock) <= 0.6 then
-					local toAtk = atkTarget - formPos
-					local flatAtk = Vector3.new(toAtk.X, 0, toAtk.Z)
-					if flatAtk.Magnitude > 1.8 and flatAtk.Magnitude <= 30 then
-						formPos = formPos + flatAtk.Unit * math.min(2.6, flatAtk.Magnitude - 1.5)
-					end
+				if hasActiveFocus and activeFocusedEnemy then
+					local approachFrom = focusApproachOrigin or root.Position
+					entry.TargetPos = GameConfig.ComputeCombatEngagePos(activeFocusedEnemy.CurrentPos, approachFrom, slotIdx, slotCount, entry.UnitId, isCastingGojoSkill)
+				elseif isCastingGojoSkill and entry.SkillTargetPos then
+					entry.TargetPos = GameConfig.ComputeCombatEngagePos(entry.SkillTargetPos, root.Position, slotIdx, slotCount, entry.UnitId, true)
+				elseif (not focusedEnemyUID) and atkTarget and (nowClock - entry.AttackStartClock) <= 1.25 then
+					entry.TargetPos = GameConfig.ComputeCombatEngagePos(atkTarget, root.Position, slotIdx, slotCount, entry.UnitId, isCastingGojoSkill)
+				else
+					entry.TargetPos = computeClientFormationPos(root.Position, root.CFrame.LookVector, slotIdx, slotCount)
 				end
-				entry.TargetPos = formPos
 			end
+
+			local effectiveLerpAlpha = if isCastingGojoSkill and GameConfig.RANGED_STANDOFF_UNITS[entry.UnitId]
+				then math.clamp(dt * 15, 0, 1)
+				else unitLerpAlpha
 
 			local prevPos = entry.CurrentPos
 			if (entry.CurrentPos - entry.TargetPos).Magnitude > 60 then
 				entry.CurrentPos = entry.TargetPos
 				prevPos = entry.TargetPos
 			else
-				entry.CurrentPos = entry.CurrentPos:Lerp(entry.TargetPos, unitLerpAlpha)
+				entry.CurrentPos = entry.CurrentPos:Lerp(entry.TargetPos, effectiveLerpAlpha)
 			end
 
 			local stepDelta = entry.CurrentPos - prevPos
@@ -3541,31 +3893,43 @@ function WorldAndVFXController.Start()
 			if rawHorizSpeed > 120 then
 				rawHorizSpeed = 0
 			end
-			entry.SmoothedSpeed += (rawHorizSpeed - entry.SmoothedSpeed) * math.clamp(dt * 14, 0, 1)
+			entry.SmoothedSpeed += (rawHorizSpeed - entry.SmoothedSpeed) * math.clamp(dt * 7, 0, 1)
 
 			local lookVec: Vector3? = nil
 			local atkTarget = entry.AttackTargetPos
-			if atkTarget and (nowClock - entry.AttackStartClock) <= 0.6 then
+			local focusedEnemyEntry = if entry.IsLocal and focusedEnemyUID then enemyVisuals[focusedEnemyUID] else nil
+			if isCastingGojoSkill and entry.SkillTargetPos then
+				lookVec = entry.SkillTargetPos - entry.CurrentPos
+			elseif atkTarget and (nowClock - entry.AttackStartClock) <= 0.6 then
 				lookVec = atkTarget - entry.CurrentPos
-			elseif Vector3.new(stepDelta.X, 0, stepDelta.Z).Magnitude > 0.015 then
+			elseif Vector3.new(stepDelta.X, 0, stepDelta.Z).Magnitude > 0.04 then
 				lookVec = stepDelta
+			elseif focusedEnemyEntry and focusedEnemyEntry.LastHP > 0 and (focusedEnemyEntry.CurrentPos - entry.CurrentPos).Magnitude <= 105 then
+				lookVec = focusedEnemyEntry.CurrentPos - entry.CurrentPos
 			else
 				local toTarget = entry.TargetPos - entry.CurrentPos
-				if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.18 then
+				if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.25 then
 					lookVec = toTarget
 				elseif entry.IsLocal and isLocalCommanderAlive and root then
 					lookVec = root.CFrame.LookVector
 				end
 			end
+			local prevYaw = entry.FacingYaw
 			if lookVec then
 				local flatSq = lookVec.X * lookVec.X + lookVec.Z * lookVec.Z
 				if flatSq > 0.0025 then
 					local desiredYaw = math.atan2(-lookVec.X, -lookVec.Z)
 					local yawDiff = math.atan2(math.sin(desiredYaw - entry.FacingYaw), math.cos(desiredYaw - entry.FacingYaw))
-					entry.FacingYaw += yawDiff * math.clamp(dt * 14, 0, 1)
+					local turnSpeed = if isCastingGojoSkill then 36 elseif (atkTarget and (nowClock - entry.AttackStartClock) <= 0.6) then 18 else 9
+					entry.FacingYaw += yawDiff * math.clamp(dt * turnSpeed, 0, 1)
 				end
 			end
+			local yawStep = math.atan2(math.sin(entry.FacingYaw - prevYaw), math.cos(entry.FacingYaw - prevYaw))
+			local rawYawVel = if rawHorizSpeed > 1.5 then math.clamp(yawStep / math.max(dt, 1 / 240), -6, 6) else 0
+			entry.SmoothedYawVel += (rawYawVel - entry.SmoothedYawVel) * math.clamp(dt * 3, 0, 1)
+			entry.LastYaw = entry.FacingYaw
 
+			local unitScale = computeUnitWorldScale(GameConfig.Units[entry.UnitId])
 			local bobY = 0
 			local rotCF = CFrame.Angles(0, entry.FacingYaw, 0)
 			if entry.IsKnockedOut then
@@ -3576,19 +3940,27 @@ function WorldAndVFXController.Start()
 				entry.StatusLabel.Text = string.format("Revive %.1fs", remain)
 			end
 
-			local floorY = resolveCachedFloorY(entry, entry.CurrentPos, nowClock)
-			local targetRootCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY + bobY, entry.CurrentPos.Z) * rotCF
+			local hoverOffsetY = if entry.IsKnockedOut then 0 else (entry.CurrentMotionHoverY * unitScale)
+			local lungeOffsetZ = if entry.IsKnockedOut then 0 else (entry.CurrentMotionLungeZ * unitScale)
+			local visualPos = if math.abs(lungeOffsetZ) > 0.25
+				then (CFrame.new(entry.CurrentPos) * rotCF * CFrame.new(0, 0, -lungeOffsetZ)).Position
+				else entry.CurrentPos
+			local floorY = resolveCachedFloorY(entry, visualPos, nowClock)
+			local targetRootCF = CFrame.new(
+				visualPos.X,
+				floorY + entry.SoleOffsetY + bobY + hoverOffsetY,
+				visualPos.Z
+			)
+				* rotCF
 			local unitRoot = entry.RootPart or entry.Model.PrimaryPart
 			if unitRoot then
 				unitRoot.CFrame = targetRootCF
 			else
 				entry.Model:PivotTo(targetRootCF)
 			end
-
-			updateUnitAnimatorLocomotion(entry)
 		end
 
-		-- Smooth Enemy/Boss interpolation + floor alignment + subtle facing yaw + speed tracking for R15 stride
+		-- Smooth Enemy/Boss interpolation + floor alignment + Dummy hit-recoil flinch
 		for _, entry in pairs(enemyVisuals) do
 			local prevPos = entry.CurrentPos
 			if (entry.CurrentPos - entry.TargetPos).Magnitude > 60 then
@@ -3605,22 +3977,141 @@ function WorldAndVFXController.Start()
 			end
 			entry.SmoothedSpeed += (rawHorizSpeed - entry.SmoothedSpeed) * math.clamp(dt * 12, 0, 1)
 
-			if (stepDelta.X * stepDelta.X + stepDelta.Z * stepDelta.Z) > 0.0004 then
+			local flinchCF = CFrame.identity
+			if entry.EnemyId == "Lobby_TrainingDummy" then
+				local ft = nowClock - entry.HitFlinchClock
+				if ft >= 0 and ft <= 0.35 then
+					local tiltRad = math.sin(ft * 26) * math.exp(-ft * 8.5) * math.rad(14)
+					flinchCF = CFrame.Angles(-tiltRad, 0, tiltRad * 0.35)
+				end
+			elseif (stepDelta.X * stepDelta.X + stepDelta.Z * stepDelta.Z) > 0.0004 then
 				local desiredYaw = math.atan2(-stepDelta.X, -stepDelta.Z)
 				local yawDiff = math.atan2(math.sin(desiredYaw - entry.FacingYaw), math.cos(desiredYaw - entry.FacingYaw))
 				entry.FacingYaw += yawDiff * math.clamp(dt * 12, 0, 1)
 			end
 
 			local floorY = resolveCachedFloorY(entry, entry.CurrentPos, nowClock)
-			local bobY = if entry.Joints then 0 else math.sin(elapsed * 3.2 + entry.CurrentPos.Z) * 0.035
+			local bobY = if entry.Joints or entry.EnemyId == "Lobby_TrainingDummy" then 0 else math.sin(elapsed * 3.2 + entry.CurrentPos.Z) * 0.035
 			local enemyCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY + bobY, entry.CurrentPos.Z)
 				* CFrame.Angles(0, entry.FacingYaw, 0)
+				* flinchCF
 			local enemyRoot = entry.RootPart or entry.Model.PrimaryPart
 			if enemyRoot then
 				enemyRoot.CFrame = enemyCF
 			else
 				entry.Model:PivotTo(enemyCF)
 			end
+		end
+
+		-- Glowing floor Target Lock ring + Highlight on currently focused enemy/dummy
+		local focusEntry = if focusedEnemyUID then enemyVisuals[focusedEnemyUID] else nil
+		if focusEntry and focusEntry.LastHP > 0 and focusEntry.Model.Parent then
+			ensureVisualContainers()
+			if not focusRingHub or not focusRingHub.Parent or not focusRingDisc or not focusRingDisc.Parent then
+				if focusRingHub and focusRingHub.Parent then
+					focusRingHub:Destroy()
+				end
+				if focusRingDisc and focusRingDisc.Parent then
+					focusRingDisc:Destroy()
+				end
+
+				local hub = Instance.new("Part")
+				hub.Name = "FocusedTargetHub"
+				hub.Size = Vector3.new(0.2, 0.05, 0.2)
+				hub.Transparency = 1
+				hub.Anchored = true
+				hub.CanCollide = false
+				hub.CanTouch = false
+				hub.CanQuery = false
+				hub.CastShadow = false
+				hub.Parent = vfxFolder
+				focusRingHub = hub
+
+				local disc = Instance.new("Part")
+				disc.Name = "FocusedTargetRing"
+				disc.Shape = Enum.PartType.Block
+				disc.Size = Vector3.new(4.8, 0.04, 4.8)
+				disc.Color = Color3.fromRGB(250, 204, 21)
+				disc.Material = Enum.Material.SmoothPlastic
+				disc.Transparency = 1
+				disc.Anchored = true
+				disc.CanCollide = false
+				disc.CanTouch = false
+				disc.CanQuery = false
+				disc.CastShadow = false
+				disc.Parent = vfxFolder
+				local lockDecal = Instance.new("Decal")
+				lockDecal.Name = "TargetLockRingDecal"
+				lockDecal.Face = Enum.NormalId.Top
+				lockDecal.Texture = VFXAssets.Textures.UI_TargetLockRing
+				lockDecal.Color3 = Color3.fromRGB(250, 204, 21)
+				lockDecal.Transparency = 0.12
+				lockDecal.Parent = disc
+				focusRingDisc = disc
+
+				local ringRadius = 2.65
+				local ringCurve = ringRadius * 1.333
+				local aF = Instance.new("Attachment")
+				aF.CFrame = CFrame.new(0, 0, -ringRadius) * CFrame.Angles(math.rad(90), 0, 0)
+				aF.Parent = hub
+				local aB = Instance.new("Attachment")
+				aB.CFrame = CFrame.new(0, 0, ringRadius) * CFrame.Angles(math.rad(90), 0, 0)
+				aB.Parent = hub
+
+				for _, sign in ipairs({ 1, -1 }) do
+					local b = Instance.new("Beam")
+					b.Name = if sign > 0 then "TargetArcA" else "TargetArcB"
+					b.Attachment0 = aF
+					b.Attachment1 = aB
+					b.CurveSize0 = ringCurve * sign
+					b.CurveSize1 = -ringCurve * sign
+					b.Segments = 18
+					b.FaceCamera = false
+					b.Width0 = 0.24
+					b.Width1 = 0.24
+					b.LightEmission = 0.62
+					b.LightInfluence = 0
+					b.Color = ColorSequence.new(Color3.fromRGB(250, 204, 21), Color3.fromHex("#EF4444"))
+					b.Transparency = NumberSequence.new(0.18)
+					b.Parent = hub
+				end
+			end
+			if focusRingHub and focusRingDisc then
+				local pulse = 1 + 0.08 * math.sin(elapsed * 6.0)
+				local dia = (if focusEntry.IsBoss then 6.6 else 4.8) * pulse
+				local hubCF = CFrame.new(focusEntry.CurrentPos.X, focusEntry.CachedFloorY + 0.05, focusEntry.CurrentPos.Z)
+					* CFrame.Angles(0, elapsed * 2.2, 0)
+				focusRingHub.CFrame = hubCF
+				focusRingDisc.Size = Vector3.new(dia, 0.04, dia)
+				focusRingDisc.CFrame = hubCF
+			end
+			if not focusTargetHighlight then
+				local hl = Instance.new("Highlight")
+				hl.Name = "FocusedEnemyHighlight"
+				hl.DepthMode = Enum.HighlightDepthMode.Occluded
+				hl.FillColor = Color3.fromRGB(250, 204, 21)
+				hl.FillTransparency = 0.88
+				hl.OutlineColor = Color3.fromRGB(250, 204, 21)
+				hl.OutlineTransparency = 0.15
+				focusTargetHighlight = hl
+			end
+			if focusTargetHighlight and focusTargetHighlight.Adornee ~= focusEntry.Model then
+				focusTargetHighlight.Adornee = focusEntry.Model
+				focusTargetHighlight.Parent = focusEntry.Model
+			end
+		else
+			if focusRingHub and focusRingHub.Parent then
+				focusRingHub:Destroy()
+			end
+			if focusRingDisc and focusRingDisc.Parent then
+				focusRingDisc:Destroy()
+			end
+			focusRingHub = nil
+			focusRingDisc = nil
+			if focusTargetHighlight and focusTargetHighlight.Parent then
+				focusTargetHighlight:Destroy()
+			end
+			focusTargetHighlight = nil
 		end
 
 		-- Zone BGM, Tutorial beam & 0.2s Station Ring proximity check

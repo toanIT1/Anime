@@ -92,7 +92,8 @@ local function triggerUnitSkill(
 	squadStates: { [string]: Types.UnitCombatRuntimeState },
 	cmdDamageBuff: number,
 	mode: Types.ActiveMode,
-	targetEnemyUID: string?
+	targetEnemyUID: string?,
+	explicitTargetPos: Vector3?
 )
 	local finalStats = StatCalculator.CalculateUnitFinalStats(unitInst, profile, cmdDamageBuff)
 	local rawSkillDmg = finalStats.Damage * def.SkillMultiplier
@@ -102,7 +103,7 @@ local function triggerUnitSkill(
 
 	local worldOrArenaId = resolveWorldOrArenaId(player, mode, state.Position)
 	local hitEnemyUIDs: { string } = {}
-	local effectCenter = state.Position
+	local effectCenter = if explicitTargetPos then explicitTargetPos else state.Position
 
 	if def.SkillTarget == "Single" then
 		local hitDirect = false
@@ -110,6 +111,7 @@ local function triggerUnitSkill(
 			hitDirect = services.EnemyAIService.ApplyDamageToEnemy(player, targetEnemyUID, skillDamage)
 			if hitDirect then
 				table.insert(hitEnemyUIDs, targetEnemyUID)
+				services.CombatService.PushDamageNumber(player, effectCenter, skillDamage, isCrit, true, targetEnemyUID, false)
 			end
 		end
 		if not hitDirect then
@@ -118,20 +120,24 @@ local function triggerUnitSkill(
 				effectCenter = nearest.Position
 				if services.EnemyAIService.ApplyDamageToEnemy(player, nearest.EnemyUID, skillDamage) then
 					table.insert(hitEnemyUIDs, nearest.EnemyUID)
+					services.CombatService.PushDamageNumber(player, nearest.Position, skillDamage, isCrit, true, nearest.EnemyUID, false)
 				end
 			end
 		end
 	else
 		local radius = math.max(10, def.SkillAoERadius)
-		local nearest = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, state.Position, 120)
-		if nearest then
-			effectCenter = nearest.Position
+		if not explicitTargetPos then
+			local nearest = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, state.Position, 120)
+			if nearest then
+				effectCenter = nearest.Position
+			end
 		end
 		local enemies = services.EnemyAIService.GetEnemiesInRadius(worldOrArenaId, effectCenter, radius)
 		for _, enemy in ipairs(enemies) do
 			if enemy.CurrentHP > 0 then
 				if services.EnemyAIService.ApplyDamageToEnemy(player, enemy.EnemyUID, skillDamage) then
 					table.insert(hitEnemyUIDs, enemy.EnemyUID)
+					services.CombatService.PushDamageNumber(player, enemy.Position, skillDamage, isCrit, true, enemy.EnemyUID, false)
 				end
 			end
 		end
@@ -172,7 +178,12 @@ local function triggerUnitSkill(
 	})
 end
 
-function SkillAndReviveService.OnPlayerValidClickCharge(player: Player, targetEnemyUID: string?)
+function SkillAndReviveService.TriggerUnitUltimate(
+	player: Player,
+	unitGUID: string,
+	targetEnemyUID: string?,
+	targetPos: Vector3?
+)
 	local profile = services.ProfileManager.GetProfileData(player)
 	if not profile then
 		return
@@ -183,23 +194,21 @@ function SkillAndReviveService.OnPlayerValidClickCharge(player: Player, targetEn
 		return
 	end
 
+	local state = squadStates[unitGUID]
+	if not state or state.IsKnockedOut or state.CurrentHP <= 0 then
+		return
+	end
+
+	local unitInst = profile.Units[unitGUID]
+	local def = GameConfig.Units[state.UnitId]
+	if not unitInst or not def then
+		return
+	end
+
 	local buffs = services.CombatService.GetActiveBuffMultipliers(player)
 	local cmdDamageBuff = buffs.DamageBuff or 0
 	local mode = services.CombatService.GetPlayerMode(player)
-
-	for unitGUID, state in pairs(squadStates) do
-		if not state.IsKnockedOut and state.CurrentHP > 0 then
-			local unitInst = profile.Units[unitGUID]
-			local def = GameConfig.Units[state.UnitId]
-			if unitInst and def then
-				state.ClickCharge += 1
-				if state.ClickCharge >= def.SkillClicksRequired then
-					state.ClickCharge = 0
-					triggerUnitSkill(player, state, unitInst, def, profile, squadStates, cmdDamageBuff, mode, targetEnemyUID)
-				end
-			end
-		end
-	end
+	triggerUnitSkill(player, state, unitInst, def, profile, squadStates, cmdDamageBuff, mode, targetEnemyUID, targetPos)
 end
 
 function SkillAndReviveService.KnockOutUnit(player: Player, unitGUID: string)

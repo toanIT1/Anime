@@ -60,9 +60,9 @@ local function playKamehamehaVFX(
 		coreSphere.Shape = Enum.PartType.Ball
 		coreSphere.Size = Vector3.new(0.45, 0.45, 0.45)
 		coreSphere.Position = initPos
-		coreSphere.Color = coreColor
+		coreSphere.Color = coreColor:Lerp(blueColor, 0.45)
 		coreSphere.Material = Enum.Material.Neon
-		coreSphere.Transparency = 0.05
+		coreSphere.Transparency = 0.28
 		coreSphere.Anchored = true
 		coreSphere.CanCollide = false
 		coreSphere.CanQuery = false
@@ -77,7 +77,7 @@ local function playKamehamehaVFX(
 		outerShell.Position = initPos
 		outerShell.Color = blueColor
 		outerShell.Material = Enum.Material.Neon
-		outerShell.Transparency = 0.42
+		outerShell.Transparency = 0.48
 		outerShell.Anchored = true
 		outerShell.CanCollide = false
 		outerShell.CanQuery = false
@@ -87,8 +87,9 @@ local function playKamehamehaVFX(
 
 		local pointLight = Instance.new("PointLight")
 		pointLight.Color = blueColor
-		pointLight.Range = 16
-		pointLight.Brightness = 3.5
+		pointLight.Range = 20
+		pointLight.Brightness = 1.4
+		pointLight.Shadows = false
 		pointLight.Parent = coreSphere
 
 		-- Ground shockwave ring + subtle crack around Goku's feet during charge gather
@@ -255,16 +256,16 @@ local function playKamehamehaVFX(
 			beam.Attachment0 = a0
 			beam.Attachment1 = a1
 			beam.FaceCamera = true
-			beam.LightEmission = 1
+			beam.LightEmission = 0.62
 			beam.Segments = 14
 			beam.CurveSize0 = 2.4 * side
 			beam.CurveSize1 = -1.8 * side
 			beam.Width0 = 0.95 * visualScale
 			beam.Width1 = 0.15 * visualScale
-			beam.Color = ColorSequence.new(coreColor, blueColor)
+			beam.Color = ColorSequence.new(coreColor:Lerp(blueColor, 0.35), blueColor)
 			beam.Transparency = NumberSequence.new({
 				NumberSequenceKeypoint.new(0, 0.85),
-				NumberSequenceKeypoint.new(0.25, 0.15),
+				NumberSequenceKeypoint.new(0.25, 0.32),
 				NumberSequenceKeypoint.new(1, 1.0),
 			})
 			beam.Parent = p0
@@ -281,15 +282,15 @@ local function playKamehamehaVFX(
 			impactModel.Name = "VFX_KamehamehaImpact"
 			impactModel.Parent = vfxFolder
 
-			-- 13-stud white-blue hemispherical / spherical impact dome
+			-- 13-stud translucent blue-cyan impact dome (no opaque white flashbang)
 			local innerBlast = Instance.new("Part")
 			innerBlast.Name = "ImpactBlastInner"
 			innerBlast.Shape = Enum.PartType.Ball
 			innerBlast.Size = Vector3.new(2.6, 2.6, 2.6)
 			innerBlast.Position = beamTarget
-			innerBlast.Color = coreColor
+			innerBlast.Color = coreColor:Lerp(blueColor, 0.45)
 			innerBlast.Material = Enum.Material.Neon
-			innerBlast.Transparency = 0.08
+			innerBlast.Transparency = 0.42
 			innerBlast.Anchored = true
 			innerBlast.CanCollide = false
 			innerBlast.CanQuery = false
@@ -304,7 +305,7 @@ local function playKamehamehaVFX(
 			outerBlast.Position = beamTarget
 			outerBlast.Color = blueColor
 			outerBlast.Material = Enum.Material.Neon
-			outerBlast.Transparency = 0.35
+			outerBlast.Transparency = 0.48
 			outerBlast.Anchored = true
 			outerBlast.CanCollide = false
 			outerBlast.CanQuery = false
@@ -327,8 +328,8 @@ local function playKamehamehaVFX(
 
 			-- 18-stud Ground Shockwave Ring + ImpactStar + AnimeSmoke + Scattering Spark Bars
 			VFXEngine.SpawnShockwaveRing(CFrame.new(beamTarget + Vector3.new(0, 0.25, 0)), 2.5, 18.0, 0.72, blueColor, 0.42, 14)
-			VFXEngine.SpawnImpactStar(beamTarget, 10.5, coreColor, blueColor, 0.36)
-			VFXEngine.SpawnAnimeSmoke(beamTarget, 8, 7.5, 3.4, Color3.fromRGB(224, 236, 255), 0.55)
+			VFXEngine.SpawnImpactStar(beamTarget, 10.5, coreColor:Lerp(blueColor, 0.45), blueColor, 0.36)
+			VFXEngine.SpawnAnimeSmoke(beamTarget, 8, 7.5, 3.4, Color3.fromRGB(205, 220, 245), 0.55)
 			VFXEngine.SpawnGroundCrack(beamTarget, 7.5, 8, blueColor, 1.05)
 
 			local sparkCount = math.max(5, math.floor(12 * VFXEngine.GetQualityScale() + 0.5))
@@ -340,9 +341,9 @@ local function playKamehamehaVFX(
 				spark.Name = "ImpactSpark_" .. tostring(s)
 				spark.Size = Vector3.new(0.28, 0.28, 2.2)
 				spark.CFrame = CFrame.lookAt(beamTarget + sDir * 2.0, beamTarget + sDir * 8.0)
-				spark.Color = if s % 2 == 0 then coreColor else blueColor
+				spark.Color = if s % 2 == 0 then coreColor:Lerp(blueColor, 0.35) else blueColor
 				spark.Material = Enum.Material.Neon
-				spark.Transparency = 0.05
+				spark.Transparency = 0.25
 				spark.Anchored = true
 				spark.CanCollide = false
 				spark.CanQuery = false

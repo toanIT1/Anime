@@ -1,0 +1,2419 @@
+[
+  {
+    "index": 46,
+    "world": "OP",
+    "key": "Detail_Usopp_KabutoSlingSnap",
+    "tileable": false,
+    "selected_source": "Slingshot_sniper_VFX_energy_burst_0eca8d30.png",
+    "candidates": [
+      "Slingshot_sniper_VFX_energy_burst_0eca8d30.png",
+      "Sniper_slingshot_energy_release_VFX_93e01165.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1456346.0,
+      "contrast": 1.0,
+      "sharpness": 0.09301591664552689,
+      "center_dist": 0.024535821721288785,
+      "border_leak": 0.0,
+      "quality": 1.4801697586139042
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2105,
+    "max_alpha": 255
+  },
+  {
+    "index": 47,
+    "world": "OP",
+    "key": "Detail_Usopp_PhoenixBirdHead",
+    "tileable": false,
+    "selected_source": "Anime_firebird_diving_silhouette_9316e619.png",
+    "candidates": [
+      "Anime_firebird_diving_silhouette_9316e619.png",
+      "Anime_firebird_head_diving_silho\u2026_4ca4d07a.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1238486.0,
+      "contrast": 1.0,
+      "sharpness": 0.04586627334356308,
+      "center_dist": 0.04177541300079958,
+      "border_leak": 0.0,
+      "quality": 1.255066670295434
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2198,
+    "max_alpha": 255
+  },
+  {
+    "index": 48,
+    "world": "OP",
+    "key": "Detail_Usopp_FlameFeatherScatter",
+    "tileable": false,
+    "selected_source": "Phoenix_feathers_exploding_in_fire_7713fec0.png",
+    "candidates": [
+      "Phoenix_feather_explosion_VFX_sp\u2026_4d0b2dc5.png",
+      "Phoenix_feathers_exploding_in_fire_7713fec0.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1417620.0,
+      "contrast": 1.0,
+      "sharpness": 0.08602571487426758,
+      "center_dist": 0.0044580042230531955,
+      "border_leak": 0.0,
+      "quality": 1.463772213766914
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2427,
+    "max_alpha": 255
+  },
+  {
+    "index": 49,
+    "world": "OP",
+    "key": "Detail_Chopper_RumbleBallGlow",
+    "tileable": false,
+    "selected_source": "Anime_medicine_VFX_sprite_bursting_1fdc54fa.jpg",
+    "candidates": [
+      "Anime_medicine_sphere_glowing_ef\u2026_2c07e4cc.jpg",
+      "Anime_medicine_VFX_sprite_bursting_1fdc54fa.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 166902.0,
+      "contrast": 1.0,
+      "sharpness": 0.04103745520114899,
+      "center_dist": 0.0119966040687786,
+      "border_leak": 0.0,
+      "quality": 1.0968684953535863
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.357,
+    "max_alpha": 255
+  },
+  {
+    "index": 50,
+    "world": "OP",
+    "key": "Detail_Chopper_SakuraVortexFloor",
+    "tileable": false,
+    "selected_source": "Sakura_magic_wind_circle_decal_e4343ccd.png",
+    "candidates": [
+      "Cherry_blossom_magic_circle_VFX_88c8e4cb.jpg",
+      "Sakura_magic_wind_circle_decal_e4343ccd.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1747025.0,
+      "contrast": 1.0,
+      "sharpness": 0.06315483152866364,
+      "center_dist": 0.010313117328378767,
+      "border_leak": 0.0,
+      "quality": 1.3564619038827022
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3803,
+    "max_alpha": 255
+  },
+  {
+    "index": 51,
+    "world": "OP",
+    "key": "Detail_Chopper_HealingLightPillar",
+    "tileable": true,
+    "selected_source": "Japanese_anime_healing_effect_VFX_222e2800.png",
+    "candidates": [
+      "Japanese_anime_healing_aura_VFX_9ba7dcbd.png",
+      "Japanese_anime_healing_effect_VFX_222e2800.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1533876.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.037586286664009094,
+      "center_dist": 0.007939809313277934,
+      "border_leak": 0.180755615234375,
+      "quality": 0.8373735842108727
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3683,
+    "max_alpha": 255
+  },
+  {
+    "index": 52,
+    "world": "OP",
+    "key": "Detail_Nami_ZeusCloudSilhouette",
+    "tileable": false,
+    "selected_source": "Thundercloud_with_lightning_flas\u2026_15ffe8ac.jpg",
+    "candidates": [
+      "Thundercloud_flashing_with_light\u2026_ebce288a.jpg",
+      "Thundercloud_with_lightning_flas\u2026_15ffe8ac.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 246957.0,
+      "contrast": 1.0,
+      "sharpness": 0.0745026096701622,
+      "center_dist": 0.03244066077261446,
+      "border_leak": 0.0,
+      "quality": 1.261482147936269
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4804,
+    "max_alpha": 255
+  },
+  {
+    "index": 53,
+    "world": "OP",
+    "key": "Detail_Nami_ClimaTactWindSwirl",
+    "tileable": false,
+    "selected_source": "Hurricane_swirl_VFX_sprite_e34a37fb.png",
+    "candidates": [
+      "Anime_hurricane_swirl_VFX_sprite_b38bc03e.jpg",
+      "Hurricane_swirl_VFX_sprite_e34a37fb.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1731603.0,
+      "contrast": 1.0,
+      "sharpness": 0.12826800346374512,
+      "center_dist": 0.007844485895291235,
+      "border_leak": 0.0,
+      "quality": 1.6513226511653845
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2595,
+    "max_alpha": 255
+  },
+  {
+    "index": 54,
+    "world": "OP",
+    "key": "Detail_Nami_ElectricGroundGrid",
+    "tileable": false,
+    "selected_source": "Lightning_web_VFX_decal_4791c73d.png",
+    "candidates": [
+      "Lightning_web_VFX_decal_4791c73d.png",
+      "Lightning_web_VFX_decal_f03c505f.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1529585.0,
+      "contrast": 1.0,
+      "sharpness": 0.07539576292037964,
+      "center_dist": 0.004323893022885128,
+      "border_leak": 0.0,
+      "quality": 1.4160380133745443
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1654,
+    "max_alpha": 255
+  },
+  {
+    "index": 55,
+    "world": "OP",
+    "key": "Detail_Sanji_SkyWalkAirRing",
+    "tileable": false,
+    "selected_source": "Anime_foot-kick_sonic_ring_VFX_d08eccc4.png",
+    "candidates": [
+      "Anime_foot-kick_sonic_ring_VFX_d08eccc4.png",
+      "Anime_foot-kick_sonic_ring_VFX_d9893ff8.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1732561.0,
+      "contrast": 1.0,
+      "sharpness": 0.12522684037685394,
+      "center_dist": 0.00787567086139094,
+      "border_leak": 0.0,
+      "quality": 1.6376140285497993
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3393,
+    "max_alpha": 255
+  },
+  {
+    "index": 56,
+    "world": "OP",
+    "key": "Detail_Sanji_IfritFlameArcRibbon",
+    "tileable": true,
+    "selected_source": "Anime_fire_kick_trail_VFX_024e42e9.jpg",
+    "candidates": [
+      "Anime_fire_kick_trail_VFX_024e42e9.jpg",
+      "Anime_fire_kick_VFX_texture_272c8f9d.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 558371.0,
+      "contrast": 1.0,
+      "sharpness": 0.06039571017026901,
+      "center_dist": 0.006398873020875329,
+      "border_leak": 0.1253662109375,
+      "quality": 0.9265167290995439
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1788,
+    "max_alpha": 255
+  },
+  {
+    "index": 57,
+    "world": "OP",
+    "key": "Detail_Sanji_BoeufBurstPillar",
+    "tileable": false,
+    "selected_source": "Anime_flame_tornado_kick_explosion_816e4eee.png",
+    "candidates": [
+      "Anime_flame_tornado_kick_explosion_816e4eee.png",
+      "Anime_flame_tornado_kick_explosion_9d486b65.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1274071.0,
+      "contrast": 1.0,
+      "sharpness": 0.061068084090948105,
+      "center_dist": 0.06952149081591252,
+      "border_leak": 0.0,
+      "quality": 1.3026652602973319
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1317,
+    "max_alpha": 255
+  },
+  {
+    "index": 58,
+    "world": "OP",
+    "key": "Detail_Robin_GiantPalmSilhouette",
+    "tileable": false,
+    "selected_source": "Giant_anime_hand_silhouette_ef1c89f5.jpg",
+    "candidates": [
+      "Anime_giant_hand_silhouette_VFX_e6267575.jpg",
+      "Giant_anime_hand_silhouette_ef1c89f5.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 174433.0,
+      "contrast": 1.0,
+      "sharpness": 0.045427702367305756,
+      "center_dist": 0.0073940782038567805,
+      "border_leak": 0.012481689453125,
+      "quality": 1.115348854994775
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3308,
+    "max_alpha": 255
+  },
+  {
+    "index": 59,
+    "world": "OP",
+    "key": "Detail_Robin_FleurCrossBurst",
+    "tileable": false,
+    "selected_source": "X-shaped_blossom_aura_flash_VFX_b81df993.png",
+    "candidates": [
+      "Blossom_aura_flash_sprite_e37d34c7.jpg",
+      "X-shaped_blossom_aura_flash_VFX_b81df993.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1620625.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.05166991800069809,
+      "center_dist": 0.004196982524536657,
+      "border_leak": 0.0,
+      "quality": 1.3076021883325706
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3107,
+    "max_alpha": 255
+  },
+  {
+    "index": 60,
+    "world": "OP",
+    "key": "Detail_Robin_ClapCrushShockwave",
+    "tileable": false,
+    "selected_source": "Anime_shockwave_burst_with_petals_099ca274.png",
+    "candidates": [
+      "Anime_clapping_shockwave_burst_VFX_d74bcfd9.png",
+      "Anime_shockwave_burst_with_petals_099ca274.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1209493.0,
+      "contrast": 1.0,
+      "sharpness": 0.05922339856624603,
+      "center_dist": 0.006600777130450256,
+      "border_leak": 0.0,
+      "quality": 1.3415547107002692
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.202,
+    "max_alpha": 255
+  },
+  {
+    "index": 61,
+    "world": "OP",
+    "key": "Detail_LawEvo_KikokuPunctureBlade",
+    "tileable": false,
+    "selected_source": "Glowing_energy_katana_blade_sprite_72653f78.png",
+    "candidates": [
+      "Glowing_energy_katana_blade_sprite_2eb77d7a.jpg",
+      "Glowing_energy_katana_blade_sprite_72653f78.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1111601.0,
+      "contrast": 0.9176470637321472,
+      "sharpness": 0.017589258030056953,
+      "center_dist": 0.01628837048560478,
+      "border_leak": 0.0,
+      "quality": 1.1098765619505189
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.0814,
+    "max_alpha": 255
+  },
+  {
+    "index": 62,
+    "world": "OP",
+    "key": "Detail_LawEvo_SurgicalDomeRim",
+    "tileable": false,
+    "selected_source": "Translucent_surgical_sphere_ring\u2026_940e2e1c.png",
+    "candidates": [
+      "Glowing_surgical_sphere_VFX_sprite_6e1be4b8.jpg",
+      "Translucent_surgical_sphere_ring\u2026_940e2e1c.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1320686.0,
+      "contrast": 0.9921568632125854,
+      "sharpness": 0.029754504561424255,
+      "center_dist": 0.0026299067330828613,
+      "border_leak": 0.0,
+      "quality": 1.2083934289222604
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2219,
+    "max_alpha": 255
+  },
+  {
+    "index": 63,
+    "world": "OP",
+    "key": "Detail_LawEvo_InternalShockGeyser",
+    "tileable": false,
+    "selected_source": "Colossal_subterranean_shockwave_\u2026_3136fd8a.png",
+    "candidates": [
+      "Colossal_subterranean_shockwave_\u2026_3136fd8a.png",
+      "Subterranean_shockwave_geyser_er\u2026_2641e010.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1408443.0,
+      "contrast": 1.0,
+      "sharpness": 0.08211922645568848,
+      "center_dist": 0.10562145204438628,
+      "border_leak": 0.0,
+      "quality": 1.3703204300173082
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1857,
+    "max_alpha": 255
+  },
+  {
+    "index": 64,
+    "world": "OP",
+    "key": "Detail_Zoro_SpinningBladeCyclone",
+    "tileable": false,
+    "selected_source": "Spinning_katana_vortex_VFX_263b14aa.jpg",
+    "candidates": [
+      "Katana_vortex_spinning_blade_ani\u2026_d3c8a70c.jpg",
+      "Spinning_katana_vortex_VFX_263b14aa.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 296922.0,
+      "contrast": 1.0,
+      "sharpness": 0.11413374543190002,
+      "center_dist": 0.012330667131499922,
+      "border_leak": 0.0,
+      "quality": 1.473225254094925
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2795,
+    "max_alpha": 255
+  },
+  {
+    "index": 65,
+    "world": "OP",
+    "key": "Detail_Zoro_DashWindStreak",
+    "tileable": true,
+    "selected_source": "Katana_slash_anime_dash_effect_f27f4e82.jpg",
+    "candidates": [
+      "Anime_sword_dash_dash_slash_25787960.jpg",
+      "Katana_slash_anime_dash_effect_f27f4e82.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 187481.0,
+      "contrast": 1.0,
+      "sharpness": 0.11225427687168121,
+      "center_dist": 0.013149411753858121,
+      "border_leak": 0.181121826171875,
+      "quality": 1.0238872792558988
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2366,
+    "max_alpha": 255
+  },
+  {
+    "index": 66,
+    "world": "OP",
+    "key": "Detail_Zoro_SheatheClickFlash",
+    "tileable": false,
+    "selected_source": "Katana_sheath_gleam_VFX_sprite_a842e7e0.png",
+    "candidates": [
+      "Katana_sheath_click_gleam_VFX_76ee7336.png",
+      "Katana_sheath_gleam_VFX_sprite_a842e7e0.png",
+      "Katana_sheath_glint_VFX_sprite_55f95190.jpg",
+      "Katana_sheath_glint_visual_effect_2c47eb77.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1025071.0,
+      "contrast": 1.0,
+      "sharpness": 0.028884626924991608,
+      "center_dist": 0.006192100630016599,
+      "border_leak": 0.0,
+      "quality": 1.2053367456899495
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.0826,
+    "max_alpha": 255
+  },
+  {
+    "index": 67,
+    "world": "OP",
+    "key": "Detail_ZoroEvo_EnmaHellfireAura",
+    "tileable": true,
+    "selected_source": "Anime_hellfire_smoke_aura_texture_ebf0f89a.jpg",
+    "candidates": [
+      "Anime_hellfire_smoke_aura_texture_ebf0f89a.jpg",
+      "Anime_hellfire_smoke_aura_VFX_8ac2d9c9.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 286667.0,
+      "contrast": 1.0,
+      "sharpness": 0.09400242567062378,
+      "center_dist": 0.010767515360187684,
+      "border_leak": 0.188079833984375,
+      "quality": 0.9781221488511403
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3728,
+    "max_alpha": 255
+  },
+  {
+    "index": 68,
+    "world": "OP",
+    "key": "Detail_ZoroEvo_DragonTornadoCoil",
+    "tileable": true,
+    "selected_source": "Anime_dragon_tornado_slash_VFX_514f9192.png",
+    "candidates": [
+      "Anime_dragon_tornado_slash_VFX_514f9192.png",
+      "Dragon_gale_tornado_slash_VFX_2194bd3f.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1899879.0,
+      "contrast": 1.0,
+      "sharpness": 0.14836430549621582,
+      "center_dist": 0.006309804208111251,
+      "border_leak": 0.188323974609375,
+      "quality": 1.3376393747329711
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3646,
+    "max_alpha": 255
+  },
+  {
+    "index": 69,
+    "world": "OP",
+    "key": "Detail_ZoroEvo_GroundCleaveScars",
+    "tileable": false,
+    "selected_source": "Dragon_slash_earth_scar_VFX_e146e73a.png",
+    "candidates": [
+      "Dragon_slash_earth_scar_VFX_958130f5.jpg",
+      "Dragon_slash_earth_scar_VFX_e146e73a.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1546411.0,
+      "contrast": 1.0,
+      "sharpness": 0.05807163566350937,
+      "center_dist": 0.1596837846066028,
+      "border_leak": 0.10797119140625,
+      "quality": 1.15677680718709
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.5195,
+    "max_alpha": 255
+  },
+  {
+    "index": 70,
+    "world": "OP",
+    "key": "Detail_Shanks_HakiPressureFloor",
+    "tileable": false,
+    "selected_source": "Shockwave_rings_ripple_decal_6d335662.png",
+    "candidates": [
+      "Conqueror_Haki_shockwave_ripple_\u2026_6dfeabbb.jpg",
+      "Shockwave_rings_ripple_decal_6d335662.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1717230.0,
+      "contrast": 1.0,
+      "sharpness": 0.13437172770500183,
+      "center_dist": 0.0031946220737246187,
+      "border_leak": 0.0,
+      "quality": 1.6822768081172146
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3823,
+    "max_alpha": 255
+  },
+  {
+    "index": 71,
+    "world": "OP",
+    "key": "Detail_Shanks_GryphonDrawArc",
+    "tileable": false,
+    "selected_source": "Sword_sweep_crescent_slash_arc_bc187cd1.png",
+    "candidates": [
+      "Sword_sweep_crescent_slash_arc_bc187cd1.png",
+      "Sword_sweep_wave_attack_fa48bdd2.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1331041.0,
+      "contrast": 1.0,
+      "sharpness": 0.05365905910730362,
+      "center_dist": 0.043467352196641246,
+      "border_leak": 0.0,
+      "quality": 1.2888652518353851
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1903,
+    "max_alpha": 255
+  },
+  {
+    "index": 72,
+    "world": "OP",
+    "key": "Detail_Shanks_BlackRedBoltPillar",
+    "tileable": false,
+    "selected_source": "Lightning_strike_VFX_sprite_48bc19f1.png",
+    "candidates": [
+      "Lightning_strike_VFX_sprite_48bc19f1.png",
+      "Manga_lightning_strike_VFX_20adf7e1.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1317905.0,
+      "contrast": 1.0,
+      "sharpness": 0.06561657786369324,
+      "center_dist": 0.08248804495650222,
+      "border_leak": 0.025726318359375,
+      "quality": 1.2979727756536177
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1914,
+    "max_alpha": 255
+  },
+  {
+    "index": 73,
+    "world": "OP",
+    "key": "Detail_ShanksEvo_TwinXCrossSlash",
+    "tileable": false,
+    "selected_source": "Anime_sword_slash_VFX_effect_b5bc5d2b.png",
+    "candidates": [
+      "Anime_sword_slash_VFX_effect_b5bc5d2b.png",
+      "Anime_sword_slash_VFX_sprite_699e4439.jpg",
+      "Anime_sword_slash_VFX_sprite_bf075965.jpg",
+      "Emperor_sword_slash_VFX_sprite_f3b9e4ab.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1277546.0,
+      "contrast": 1.0,
+      "sharpness": 0.06757605075836182,
+      "center_dist": 0.015083326288661476,
+      "border_leak": 0.0,
+      "quality": 1.3727797336961318
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1997,
+    "max_alpha": 255
+  },
+  {
+    "index": 74,
+    "world": "OP",
+    "key": "Detail_ShanksEvo_EmperorSkySplit",
+    "tileable": false,
+    "selected_source": "Anime_sky-splitting_cloud_ruptur\u2026_4c9e7092.png",
+    "candidates": [
+      "Anime_sky-splitting_cloud_ruptur\u2026_4c9e7092.png",
+      "Anime_sky_splitting_cloud_rupture_ada05db0.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1532968.0,
+      "contrast": 1.0,
+      "sharpness": 0.08309557288885117,
+      "center_dist": 0.008592345607867664,
+      "border_leak": 0.131866455078125,
+      "quality": 1.3683659457470543
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4128,
+    "max_alpha": 255
+  },
+  {
+    "index": 75,
+    "world": "OP",
+    "key": "Detail_ShanksEvo_GryphonTalonImpact",
+    "tileable": false,
+    "selected_source": "Raptor_talon_slash_animation_VFX_90cb0c72.png",
+    "candidates": [
+      "Raptor_talon_slash_animation_VFX_45d8c5d3.jpg",
+      "Raptor_talon_slash_animation_VFX_90cb0c72.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1436603.0,
+      "contrast": 1.0,
+      "sharpness": 0.08661802113056183,
+      "center_dist": 0.014627377729219957,
+      "border_leak": 0.0,
+      "quality": 1.458810561790613
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1992,
+    "max_alpha": 255
+  },
+  {
+    "index": 76,
+    "world": "OP",
+    "key": "Detail_Luffy_RedRocFistSilhouette",
+    "tileable": false,
+    "selected_source": "Giant_blazing_fist_slamming_down\u2026_24609c2a.png",
+    "candidates": [
+      "Giant_blazing_fist_slamming_down\u2026_24609c2a.png",
+      "Giant_fist_slamming_downward_57c2ef50.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1708841.0,
+      "contrast": 1.0,
+      "sharpness": 0.09075139462947845,
+      "center_dist": 0.06601686085715718,
+      "border_leak": 0.115814208984375,
+      "quality": 1.36938010479916
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.421,
+    "max_alpha": 255
+  },
+  {
+    "index": 77,
+    "world": "OP",
+    "key": "Detail_Luffy_ArmamentHeatSpiral",
+    "tileable": true,
+    "selected_source": "Anime_fire_spiral_VFX_texture_33d97165.png",
+    "candidates": [
+      "Anime_fire_spiral_VFX_texture_33d97165.png",
+      "Anime_fire_spiral_VFX_texture_fde35d1d.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1426570.0,
+      "contrast": 1.0,
+      "sharpness": 0.09934406727552414,
+      "center_dist": 0.01291062247515112,
+      "border_leak": 0.188079833984375,
+      "quality": 1.1170483027398586
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2894,
+    "max_alpha": 255
+  },
+  {
+    "index": 78,
+    "world": "OP",
+    "key": "Detail_Luffy_MagmaMushroomPlume",
+    "tileable": false,
+    "selected_source": "Fiery_anime_explosion_VFX_sprite_44b39477.jpg",
+    "candidates": [
+      "Anime_fiery_mushroom_cloud_punch_89c63387.jpg",
+      "Fiery_anime_explosion_VFX_sprite_44b39477.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 243005.0,
+      "contrast": 1.0,
+      "sharpness": 0.07992301881313324,
+      "center_dist": 0.03973541151007466,
+      "border_leak": 0.0,
+      "quality": 1.2789538593598768
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3038,
+    "max_alpha": 255
+  },
+  {
+    "index": 79,
+    "world": "OP",
+    "key": "Detail_LuffyG5_BajrangFistSilhouette",
+    "tileable": false,
+    "selected_source": "Giant_fist_descending_from_clouds_09681f5a.jpg",
+    "candidates": [
+      "Giant_fist_descending_from_clouds_09681f5a.jpg",
+      "Giant_fist_descending_from_clouds_eb58455f.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 287325.0,
+      "contrast": 1.0,
+      "sharpness": 0.10497508943080902,
+      "center_dist": 0.049500876576245315,
+      "border_leak": 0.048431396484375,
+      "quality": 1.3715559071158314
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.301,
+    "max_alpha": 255
+  },
+  {
+    "index": 80,
+    "world": "OP",
+    "key": "Detail_LuffyG5_DawnSunburstHalo",
+    "tileable": false,
+    "selected_source": "Anime_character_summoning_sunris\u2026_1e1874c3.jpg",
+    "candidates": [
+      "Anime_character_radiating_sun_rays_8a7d6936.jpg",
+      "Anime_character_summoning_sunris\u2026_1e1874c3.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 285454.0,
+      "contrast": 1.0,
+      "sharpness": 0.09578055888414383,
+      "center_dist": 0.01117401974327136,
+      "border_leak": 0.0,
+      "quality": 1.3872984668378603
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3619,
+    "max_alpha": 255
+  },
+  {
+    "index": 81,
+    "world": "OP",
+    "key": "Detail_LuffyG5_DrumsOfLiberationRing",
+    "tileable": false,
+    "selected_source": "Rhythmic_shockwave_ring_VFX_decal_eaf173ea.png",
+    "candidates": [
+      "Concentric_shockwave_ring_emitti\u2026_45438f60.png",
+      "Rhythmic_shockwave_ring_VFX_decal_eaf173ea.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1482138.0,
+      "contrast": 1.0,
+      "sharpness": 0.09211209416389465,
+      "center_dist": 0.017350522487589736,
+      "border_leak": 0.0,
+      "quality": 1.4814915318718336
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2909,
+    "max_alpha": 255
+  },
+  {
+    "index": 82,
+    "world": "OP",
+    "key": "Detail_Kaido_KanaboSwingArc",
+    "tileable": false,
+    "selected_source": "Spiked_club_shockwave_impact_397bd540.png",
+    "candidates": [
+      "Spiked_club_shockwave_impact_397bd540.png",
+      "Spiked_club_sweeping_shockwave_b791eecc.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1367257.0,
+      "contrast": 1.0,
+      "sharpness": 0.08275287598371506,
+      "center_dist": 0.042347124371440226,
+      "border_leak": 0.0,
+      "quality": 1.4206275986481374
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2147,
+    "max_alpha": 255
+  },
+  {
+    "index": 83,
+    "world": "OP",
+    "key": "Detail_Kaido_PurpleStormAura",
+    "tileable": true,
+    "selected_source": "Tyrant_thunder_storm_aura_VFX_8202e557.png",
+    "candidates": [
+      "Tyrant_thunder_storm_aura_VFX_8202e557.png",
+      "Tyrant_thunder_storm_aura_VFX_cf17a146.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1917907.0,
+      "contrast": 1.0,
+      "sharpness": 0.12420020997524261,
+      "center_dist": 0.011351166049926989,
+      "border_leak": 0.133209228515625,
+      "quality": 1.2289009448885917
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3011,
+    "max_alpha": 255
+  },
+  {
+    "index": 84,
+    "world": "OP",
+    "key": "Detail_Kaido_ChainLightningDetonation",
+    "tileable": false,
+    "selected_source": "Thunderbolt_detonation_VFX_sprit\u2026_9c3daffa.png",
+    "candidates": [
+      "Lightning_pillars_erupting_from_\u2026_636d6828.png",
+      "Thunderbolt_detonation_VFX_sprit\u2026_9c3daffa.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1721958.0,
+      "contrast": 1.0,
+      "sharpness": 0.12649109959602356,
+      "center_dist": 0.09492175832862061,
+      "border_leak": 0.0,
+      "quality": 1.5780186294356404
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2727,
+    "max_alpha": 255
+  },
+  {
+    "index": 85,
+    "world": "OP",
+    "key": "Detail_KaidoEvo_FlameDragonHead",
+    "tileable": false,
+    "selected_source": "Dragon_head_lunging_downward_a36c376b.png",
+    "candidates": [
+      "Dragon_head_lunging_downward_a36c376b.png",
+      "Dragon_head_lunging_downward_d1ad98f8.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1997011.0,
+      "contrast": 1.0,
+      "sharpness": 0.10568590462207794,
+      "center_dist": 0.07985684462644513,
+      "border_leak": 0.0,
+      "quality": 1.4956939373295168
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4143,
+    "max_alpha": 255
+  },
+  {
+    "index": 86,
+    "world": "OP",
+    "key": "Detail_KaidoEvo_SpiralDragonBody",
+    "tileable": true,
+    "selected_source": "Blazing_dragon_flame_vortex_trail_4d99b914.png",
+    "candidates": [
+      "Blazing_dragon_flame_vortex_trail_4d99b914.png",
+      "Dragon_flame_vortex_trail_texture_7baceb8b.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1588701.0,
+      "contrast": 1.0,
+      "sharpness": 0.11225079745054245,
+      "center_dist": 0.006732289383539413,
+      "border_leak": 0.1278076171875,
+      "quality": 1.175128588527441
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3252,
+    "max_alpha": 255
+  },
+  {
+    "index": 87,
+    "world": "OP",
+    "key": "Detail_KaidoEvo_MagmaCraterSea",
+    "tileable": false,
+    "selected_source": "Volcanic_magma_impact_crater_decal_32d9bd92.png",
+    "candidates": [
+      "Volcanic_magma_impact_caldera_VFX_250f05f2.png",
+      "Volcanic_magma_impact_crater_decal_32d9bd92.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1949902.0,
+      "contrast": 1.0,
+      "sharpness": 0.16420786082744598,
+      "center_dist": 0.004304775174126357,
+      "border_leak": 0.0,
+      "quality": 1.815706792342912
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4226,
+    "max_alpha": 255
+  },
+  {
+    "index": 88,
+    "world": "OP",
+    "key": "Detail_Roger_AceBladeConquerorFlow",
+    "tileable": true,
+    "selected_source": "Anime_sword_coating_VFX_texture_250b671d.jpg",
+    "candidates": [
+      "Anime_sword_coating_VFX_texture_250b671d.jpg",
+      "Calligraphy_style_flame_waves_te\u2026_c733e3c4.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 291791.0,
+      "contrast": 1.0,
+      "sharpness": 0.09339261054992676,
+      "center_dist": 0.015813131820101085,
+      "border_leak": 0.165802001953125,
+      "quality": 0.9772567808080037
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3209,
+    "max_alpha": 255
+  },
+  {
+    "index": 89,
+    "world": "OP",
+    "key": "Detail_Roger_OceanSplitTwinWave",
+    "tileable": false,
+    "selected_source": "Sea-splitting_shockwave_parting_\u2026_7432b6c1.png",
+    "candidates": [
+      "Anime_sea_splitting_shockwave_wake_c416d073.png",
+      "Sea-splitting_shockwave_parting_\u2026_7432b6c1.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1892426.0,
+      "contrast": 1.0,
+      "sharpness": 0.149968683719635,
+      "center_dist": 0.01837379668845212,
+      "border_leak": 0.0,
+      "quality": 1.7410787292220182
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3434,
+    "max_alpha": 255
+  },
+  {
+    "index": 90,
+    "world": "OP",
+    "key": "Detail_Roger_PirateKingCrownShock",
+    "tileable": false,
+    "selected_source": "Monochrome_anime_shockwave_crown\u2026_6a228ebf.jpg",
+    "candidates": [
+      "Anime_shockwave_crown_burst_effect_ae5e90b5.jpg",
+      "Monochrome_anime_shockwave_crown\u2026_6a228ebf.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 264480.0,
+      "contrast": 1.0,
+      "sharpness": 0.10086265206336975,
+      "center_dist": 0.006074179604216382,
+      "border_leak": 0.0,
+      "quality": 1.4063022995820014
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2722,
+    "max_alpha": 255
+  },
+  {
+    "index": 91,
+    "world": "JJK",
+    "key": "Detail_Maki_PlayfulCloudWhip",
+    "tileable": false,
+    "selected_source": "Martial_staff_high-velocity_whip\u2026_e98bf2d8.png",
+    "candidates": [
+      "Martial_staff_high-velocity_whip\u2026_e98bf2d8.png",
+      "Martial_staff_swinging_motion_blur_ac87c6d3.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1706733.0,
+      "contrast": 1.0,
+      "sharpness": 0.09126357734203339,
+      "center_dist": 0.024984807533279103,
+      "border_leak": 0.0,
+      "quality": 1.4719474923891906
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3621,
+    "max_alpha": 255
+  },
+  {
+    "index": 92,
+    "world": "JJK",
+    "key": "Detail_Maki_DashFootSkid",
+    "tileable": false,
+    "selected_source": "Anime_explosive_sprint_takeoff_VFX_27d7ec5b.png",
+    "candidates": [
+      "Anime_explosive_sprint_takeoff_VFX_27d7ec5b.png",
+      "Explosive_sprint_takeoff_shockwa\u2026_73bd2248.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1633656.0,
+      "contrast": 1.0,
+      "sharpness": 0.10836932063102722,
+      "center_dist": 0.03270452492480835,
+      "border_leak": 0.0,
+      "quality": 1.543133549146016
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3353,
+    "max_alpha": 255
+  },
+  {
+    "index": 93,
+    "world": "JJK",
+    "key": "Detail_Maki_OverheadSlamCross",
+    "tileable": false,
+    "selected_source": "Staff_crush_impact_VFX_sprite_12393bfd.png",
+    "candidates": [
+      "Staff_crush_impact_VFX_sprite_12393bfd.png",
+      "Staff_crush_impact_VFX_sprite_e7e459ea.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1239763.0,
+      "contrast": 1.0,
+      "sharpness": 0.06000826135277748,
+      "center_dist": 0.16693704329865244,
+      "border_leak": 0.0,
+      "quality": 1.224834393613509
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1851,
+    "max_alpha": 255
+  },
+  {
+    "index": 94,
+    "world": "JJK",
+    "key": "Detail_MakiEvo_SplitSoulBlade",
+    "tileable": false,
+    "selected_source": "Katana_blade_slash_silhouette_741eb92a.png",
+    "candidates": [
+      "Katana_blade_slash_silhouette_741eb92a.png",
+      "Katana_blade_slashing_in_darkness_720cf9e7.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1419106.0,
+      "contrast": 1.0,
+      "sharpness": 0.04857721924781799,
+      "center_dist": 0.08153261615977958,
+      "border_leak": 0.0,
+      "quality": 1.237448024495346
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2246,
+    "max_alpha": 255
+  },
+  {
+    "index": 95,
+    "world": "JJK",
+    "key": "Detail_MakiEvo_SonicGhostAfterimage",
+    "tileable": true,
+    "selected_source": "Anime_speed_dash_VFX_texture_dc538bb6.png",
+    "candidates": [
+      "Anime_speed_dash_VFX_texture_3643d05e.jpg",
+      "Anime_speed_dash_VFX_texture_dc538bb6.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1229165.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.07585469633340836,
+      "center_dist": 0.002584660602956644,
+      "border_leak": 0.070526123046875,
+      "quality": 1.0095814277231694
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1678,
+    "max_alpha": 255
+  },
+  {
+    "index": 96,
+    "world": "JJK",
+    "key": "Detail_MakiEvo_SoulShatterBurst",
+    "tileable": false,
+    "selected_source": "Anime_soul_shatter_burst_VFX_dc783b62.png",
+    "candidates": [
+      "Anime_soul_shatter_burst_VFX_dc783b62.png",
+      "Crystalline_soul_shatter_burst_e\u2026_fd4aefde.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1745164.0,
+      "contrast": 1.0,
+      "sharpness": 0.09732721745967865,
+      "center_dist": 0.004899332341284222,
+      "border_leak": 0.0,
+      "quality": 1.5142979793125906
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2502,
+    "max_alpha": 255
+  },
+  {
+    "index": 97,
+    "world": "JJK",
+    "key": "Detail_Panda_ChestBeatPulse",
+    "tileable": false,
+    "selected_source": "Beast_roar_shockwave_VFX_73cbc833.png",
+    "candidates": [
+      "Beast_roar_shockwave_VFX_73cbc833.png",
+      "Beast_roar_shockwave_VFX_explosion_89a4d516.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1721024.0,
+      "contrast": 1.0,
+      "sharpness": 0.13317759335041046,
+      "center_dist": 0.012964143142690478,
+      "border_leak": 0.0,
+      "quality": 1.669576062719829
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2982,
+    "max_alpha": 255
+  },
+  {
+    "index": 98,
+    "world": "JJK",
+    "key": "Detail_Panda_GorillaFistImpact",
+    "tileable": false,
+    "selected_source": "Anime_gorilla_fist_impact_effect_51efee11.png",
+    "candidates": [
+      "Anime_gorilla_fist_impact_effect_51efee11.png",
+      "Anime_gorilla_fist_sonic_punch_c14a9616.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1582642.0,
+      "contrast": 1.0,
+      "sharpness": 0.11128327250480652,
+      "center_dist": 0.014870569019791013,
+      "border_leak": 0.0,
+      "quality": 1.569621799506786
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2904,
+    "max_alpha": 255
+  },
+  {
+    "index": 99,
+    "world": "JJK",
+    "key": "Detail_Panda_InternalVibrationRings",
+    "tileable": true,
+    "selected_source": "Anime_soundwave_effect_texture_cfe71f82.png",
+    "candidates": [
+      "Anime_soundwave_effect_texture_cfe71f82.png",
+      "Anime_soundwave_VFX_texture_stream_7e93a82a.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1404601.0,
+      "contrast": 1.0,
+      "sharpness": 0.08898738771677017,
+      "center_dist": 0.0033171877630556595,
+      "border_leak": 0.087554931640625,
+      "quality": 1.0704432447254657
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2161,
+    "max_alpha": 255
+  },
+  {
+    "index": 100,
+    "world": "JJK",
+    "key": "Detail_Nobara_CursedIronNails",
+    "tileable": false,
+    "selected_source": "Glowing_iron_nails_floating_62106b33.png",
+    "candidates": [
+      "Glowing_iron_nails_floating_62106b33.png",
+      "Six_glowing_iron_spikes_floating_6ffca8d6.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1554646.0,
+      "contrast": 1.0,
+      "sharpness": 0.06271755695343018,
+      "center_dist": 0.015699604069001775,
+      "border_leak": 0.0,
+      "quality": 1.3504543032386842
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.245,
+    "max_alpha": 255
+  },
+  {
+    "index": 101,
+    "world": "JJK",
+    "key": "Detail_Nobara_FingerSnapSpark",
+    "tileable": false,
+    "selected_source": "Anime_finger_snap_flash_effect_067a84e7.png",
+    "candidates": [
+      "Anime_finger_snap_flash_effect_067a84e7.png",
+      "Anime_finger_snap_visual_effect_cf8abfa1.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1178065.0,
+      "contrast": 1.0,
+      "sharpness": 0.05883541330695152,
+      "center_dist": 0.011654865742058963,
+      "border_leak": 0.0,
+      "quality": 1.3360182105747376
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1522,
+    "max_alpha": 255
+  },
+  {
+    "index": 102,
+    "world": "JJK",
+    "key": "Detail_Nobara_HairpinSpikeEruption",
+    "tileable": false,
+    "selected_source": "Spike_eruption_VFX_sprite_exploding_b6cd150d.png",
+    "candidates": [
+      "Spike_eruption_VFX_sprite_exploding_0922fcc7.png",
+      "Spike_eruption_VFX_sprite_exploding_b6cd150d.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1373987.0,
+      "contrast": 1.0,
+      "sharpness": 0.07917530834674835,
+      "center_dist": 0.09349423634704694,
+      "border_leak": 0.0,
+      "quality": 1.3661682103000823
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1849,
+    "max_alpha": 255
+  },
+  {
+    "index": 103,
+    "world": "JJK",
+    "key": "Detail_NobaraEvo_StrawDollSigil",
+    "tileable": false,
+    "selected_source": "Straw_doll_pierced_by_nail_6c4adfca.png",
+    "candidates": [
+      "Straw_doll_pierced_by_nail_6c4adfca.png",
+      "Straw_doll_pierced_by_nail_e8bda7ba.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1711622.0,
+      "contrast": 1.0,
+      "sharpness": 0.07031027227640152,
+      "center_dist": 0.027310198610568267,
+      "border_leak": 0.0,
+      "quality": 1.3759135762858805
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3185,
+    "max_alpha": 255
+  },
+  {
+    "index": 104,
+    "world": "JJK",
+    "key": "Detail_NobaraEvo_SoulLinkVeinBeam",
+    "tileable": true,
+    "selected_source": "Japanese_anime_cursed_beam_VFX_0ca2592c.jpg",
+    "candidates": [
+      "Japanese_anime_cursed_beam_VFX_0ca2592c.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 187016.0,
+      "contrast": 1.0,
+      "sharpness": 0.06600946187973022,
+      "center_dist": 0.00426441356411292,
+      "border_leak": 0.088165283203125,
+      "quality": 0.8156151117921193
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.15,
+    "max_alpha": 255
+  },
+  {
+    "index": 105,
+    "world": "JJK",
+    "key": "Detail_NobaraEvo_ThornyBloomFinale",
+    "tileable": false,
+    "selected_source": "Rose_soul_explosion_VFX_sprite_99dc45a2.png",
+    "candidates": [
+      "Anime_soul_explosion_VFX_sprite_98e2d208.jpg",
+      "Rose_soul_explosion_VFX_sprite_99dc45a2.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1868659.0,
+      "contrast": 1.0,
+      "sharpness": 0.14222851395606995,
+      "center_dist": 0.008333774561160391,
+      "border_leak": 0.0,
+      "quality": 1.7137779818814443
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3301,
+    "max_alpha": 255
+  },
+  {
+    "index": 106,
+    "world": "JJK",
+    "key": "Detail_Nanami_OvertimeTieFlame",
+    "tileable": true,
+    "selected_source": "Anime_flame_VFX_texture_rising_fef3094c.png",
+    "candidates": [
+      "Anime_flame_VFX_texture_rising_fef3094c.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1238730.0,
+      "contrast": 1.0,
+      "sharpness": 0.05612610653042793,
+      "center_dist": 0.011918361863061914,
+      "border_leak": 0.118743896484375,
+      "quality": 0.9225674793869256
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1692,
+    "max_alpha": 255
+  },
+  {
+    "index": 107,
+    "world": "JJK",
+    "key": "Detail_Nanami_WeakpointCrosshair",
+    "tileable": false,
+    "selected_source": "Crosshair_locking_on_weak_point_6511f197.png",
+    "candidates": [
+      "Crosshair_locking_on_weak_point_6511f197.png",
+      "Targeting_crosshair_locks_onto_w\u2026_0f5d05b4.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1052006.0,
+      "contrast": 1.0,
+      "sharpness": 0.028883647173643112,
+      "center_dist": 0.04634400375616648,
+      "border_leak": 0.0,
+      "quality": 1.175218409464269
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.0669,
+    "max_alpha": 255
+  },
+  {
+    "index": 108,
+    "world": "JJK",
+    "key": "Detail_Nanami_CollapseShatterWave",
+    "tileable": false,
+    "selected_source": "Anime_ground_collapse_VFX_sprite_74431bf2.png",
+    "candidates": [
+      "Anime_ground_collapse_shockwave_\u2026_ef1ce2e9.jpg",
+      "Anime_ground_collapse_VFX_sprite_74431bf2.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1525547.0,
+      "contrast": 1.0,
+      "sharpness": 0.10386226326227188,
+      "center_dist": 0.016139628144543124,
+      "border_leak": 0.0,
+      "quality": 1.535275463571816
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.386,
+    "max_alpha": 255
+  },
+  {
+    "index": 109,
+    "world": "JJK",
+    "key": "Detail_Inumaki_SonicConeWave",
+    "tileable": true,
+    "selected_source": "Sonic_distortion_wave_VFX_texture_4bed1a68.png",
+    "candidates": [
+      "Cursed_speech_sound_wave_VFX_2b8c6e3b.png",
+      "Sonic_distortion_wave_VFX_texture_4bed1a68.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1437990.0,
+      "contrast": 1.0,
+      "sharpness": 0.08477996289730072,
+      "center_dist": 0.018783464151061222,
+      "border_leak": 0.126922607421875,
+      "quality": 1.0515098330378532
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1904,
+    "max_alpha": 255
+  },
+  {
+    "index": 110,
+    "world": "JJK",
+    "key": "Detail_Inumaki_GravityCrushSeal",
+    "tileable": false,
+    "selected_source": "Circular_cursed_gravity_crush_seal_664ff308.png",
+    "candidates": [
+      "Circular_cursed_gravity_crush_seal_664ff308.png",
+      "Circular_gravity_crush_seal_VFX_7b2859e5.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1980045.0,
+      "contrast": 1.0,
+      "sharpness": 0.17467445135116577,
+      "center_dist": 0.0031837172932406375,
+      "border_leak": 0.0,
+      "quality": 1.8636472431103153
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2839,
+    "max_alpha": 255
+  },
+  {
+    "index": 111,
+    "world": "JJK",
+    "key": "Detail_Inumaki_AirFlattenBurst",
+    "tileable": false,
+    "selected_source": "Anime_explosion_VFX_sprite_impact_7eb95ff4.png",
+    "candidates": [
+      "Anime_explosion_VFX_sprite_impact_7eb95ff4.png",
+      "Anime_pressure_explosion_VFX_sprite_ccb803d0.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1201291.0,
+      "contrast": 1.0,
+      "sharpness": 0.06138603761792183,
+      "center_dist": 0.048874155024589826,
+      "border_leak": 0.0,
+      "quality": 1.3195815530122057
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1429,
+    "max_alpha": 255
+  },
+  {
+    "index": 112,
+    "world": "JJK",
+    "key": "Detail_Megumi_DivineDogSilhouette",
+    "tileable": false,
+    "selected_source": "Shadow_wolf_lunging_forward_46e0ce4a.png",
+    "candidates": [
+      "Shadow_wolf_lunging_forward_46e0ce4a.png",
+      "Snarling_shadow-wolf_head_lunging_f3cce576.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1574189.0,
+      "contrast": 1.0,
+      "sharpness": 0.0618474967777729,
+      "center_dist": 0.06014723367756827,
+      "border_leak": 0.0,
+      "quality": 1.3132033102418017
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2367,
+    "max_alpha": 255
+  },
+  {
+    "index": 113,
+    "world": "JJK",
+    "key": "Detail_Megumi_NueThunderWings",
+    "tileable": false,
+    "selected_source": "Thunderbird_shikigami_diving_for\u2026_2f3c6b19.jpg",
+    "candidates": [
+      "Lightning_bird_sprite_diving_for\u2026_0e115770.jpg",
+      "Thunderbird_shikigami_diving_for\u2026_2f3c6b19.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 289057.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.10020658373832703,
+      "center_dist": 0.0598791628743395,
+      "border_leak": 0.001007080078125,
+      "quality": 1.3696388675093405
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2832,
+    "max_alpha": 255
+  },
+  {
+    "index": 114,
+    "world": "JJK",
+    "key": "Detail_Megumi_ShadowInkSplash",
+    "tileable": false,
+    "selected_source": "Anime_ink_eruption_visual_effects_50e82cd3.jpg",
+    "candidates": [
+      "Anime_ink_eruption_visual_effects_50e82cd3.jpg",
+      "Ink_eruption_VFX_sprite_bursting_25738300.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 166171.0,
+      "contrast": 0.9137254953384399,
+      "sharpness": 0.03634403273463249,
+      "center_dist": 0.04402183797834335,
+      "border_leak": 0.0,
+      "quality": 1.0126376083910533
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3562,
+    "max_alpha": 255
+  },
+  {
+    "index": 115,
+    "world": "JJK",
+    "key": "Detail_MegumiEvo_MahoragaWheelHalo",
+    "tileable": false,
+    "selected_source": "Spinning_golden_Dharma_wheel_VFX_9206d258.png",
+    "candidates": [
+      "Dharma_wheel_sigil_spinning_7acf60c0.jpg",
+      "Spinning_golden_Dharma_wheel_VFX_9206d258.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1907183.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.0803942084312439,
+      "center_dist": 0.006089390665612778,
+      "border_leak": 0.0,
+      "quality": 1.4354421891642197
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4417,
+    "max_alpha": 255
+  },
+  {
+    "index": 116,
+    "world": "JJK",
+    "key": "Detail_MegumiEvo_ShadowTendrilWhip",
+    "tileable": true,
+    "selected_source": "Shadow_tendril_spear_stream_VFX_686b3643.png",
+    "candidates": [
+      "Shadow_tendril_spear_stream_VFX_686b3643.png",
+      "Shadow_tentacle_spear_stream_VFX_2ce5a6d3.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1521558.0,
+      "contrast": 1.0,
+      "sharpness": 0.08260820806026459,
+      "center_dist": 0.006325706367306745,
+      "border_leak": 0.099212646484375,
+      "quality": 1.0417369362711906
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2098,
+    "max_alpha": 255
+  },
+  {
+    "index": 117,
+    "world": "JJK",
+    "key": "Detail_MegumiEvo_GardenSpinePillar",
+    "tileable": false,
+    "selected_source": "Ghostly_skeletal_shrine_arch_VFX_bfde5e56.png",
+    "candidates": [
+      "Ghostly_skeletal_shrine_arch_VFX_bfde5e56.png",
+      "Ghostly_skeletal_shrine_arch_VFX_ebd061e1.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1708968.0,
+      "contrast": 0.9843137264251709,
+      "sharpness": 0.06140909716486931,
+      "center_dist": 0.02072090914501272,
+      "border_leak": 0.0,
+      "quality": 1.3337414322744792
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2832,
+    "max_alpha": 255
+  },
+  {
+    "index": 118,
+    "world": "JJK",
+    "key": "Detail_Yuji_DivergentFistAura",
+    "tileable": true,
+    "selected_source": "Cursed_energy_trail_VFX_texture_db2766ca.png",
+    "candidates": [
+      "Anime_flame_VFX_texture_rising_fef3094c.png",
+      "Cursed_energy_trail_VFX_texture_db2766ca.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1306202.0,
+      "contrast": 1.0,
+      "sharpness": 0.07969270646572113,
+      "center_dist": 0.022229140394913697,
+      "border_leak": 0.09228515625,
+      "quality": 1.028617179095745
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2127,
+    "max_alpha": 255
+  },
+  {
+    "index": 119,
+    "world": "JJK",
+    "key": "Detail_Yuji_BlackFlashCrackSpace",
+    "tileable": false,
+    "selected_source": "Anime_spatial_distortion_black_f\u2026_30b00741.jpg",
+    "candidates": [
+      "Anime_black_flash_rupture_VFX_c11a01b4.jpg",
+      "Anime_spatial_distortion_black_f\u2026_30b00741.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 296979.0,
+      "contrast": 1.0,
+      "sharpness": 0.10803864896297455,
+      "center_dist": 0.03623271795507714,
+      "border_leak": 0.036407470703125,
+      "quality": 1.4060471994452024
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2978,
+    "max_alpha": 255
+  },
+  {
+    "index": 120,
+    "world": "JJK",
+    "key": "Detail_Yuji_SparksOfBlackWeb",
+    "tileable": false,
+    "selected_source": "Anime_lightning_web_VFX_sprite_5be6cfb1.jpg",
+    "candidates": [
+      "Anime_lightning_flash_sprite_effect_416866f8.jpg",
+      "Anime_lightning_web_VFX_sprite_5be6cfb1.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 612266.0,
+      "contrast": 1.0,
+      "sharpness": 0.06717515736818314,
+      "center_dist": 0.009631436829744974,
+      "border_leak": 0.0,
+      "quality": 1.375064630534515
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1895,
+    "max_alpha": 255
+  },
+  {
+    "index": 121,
+    "world": "JJK",
+    "key": "Detail_YujiEvo_AwakenedEyeSpiral",
+    "tileable": false,
+    "selected_source": "Anime_eye_glint_sprite_ab116479.png",
+    "candidates": [
+      "Anime_eye_glint_sprite_2266689f.jpg",
+      "Anime_eye_glint_sprite_ab116479.png",
+      "Luminous_anime_eyes_glowing_d00e5f53.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1310168.0,
+      "contrast": 1.0,
+      "sharpness": 0.07062260806560516,
+      "center_dist": 0.048606218998222823,
+      "border_leak": 0.0,
+      "quality": 1.361347072046556
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1992,
+    "max_alpha": 255
+  },
+  {
+    "index": 122,
+    "world": "JJK",
+    "key": "Detail_YujiEvo_SoulBoundarySever",
+    "tileable": false,
+    "selected_source": "Anime_slash_VFX_on_black_16fe8cd9.jpg",
+    "candidates": [
+      "Anime_slash_VFX_on_black_16fe8cd9.jpg",
+      "Anime_soul-severing_slash_VFX_sp\u2026_c7e8a004.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 243862.0,
+      "contrast": 1.0,
+      "sharpness": 0.08374413847923279,
+      "center_dist": 0.007636654648034379,
+      "border_leak": 0.0,
+      "quality": 1.3205371988371883
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2104,
+    "max_alpha": 255
+  },
+  {
+    "index": 123,
+    "world": "JJK",
+    "key": "Detail_YujiEvo_BlackFlashSkyPillar",
+    "tileable": false,
+    "selected_source": "Black_Flash_lightning_pillar_eru\u2026_667e48ef.png",
+    "candidates": [
+      "Black_Flash_lightning_pillar_eru\u2026_667e48ef.png",
+      "Lightning_pillar_eruption_VFX_sp\u2026_c8359be4.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1248704.0,
+      "contrast": 1.0,
+      "sharpness": 0.0538693442940712,
+      "center_dist": 0.19058497834024962,
+      "border_leak": 0.0,
+      "quality": 1.179473315568133
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1208,
+    "max_alpha": 255
+  },
+  {
+    "index": 124,
+    "world": "JJK",
+    "key": "Detail_YujiEvo2_DomainBarrierFloor",
+    "tileable": false,
+    "selected_source": "Circular_glowing_domain_barrier_VFX_82ba9eb8.jpg",
+    "candidates": [
+      "Circular_glowing_domain_barrier_VFX_82ba9eb8.jpg",
+      "Jujutsu_domain_boundary_floor_ring_09c24a8a.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 324942.0,
+      "contrast": 1.0,
+      "sharpness": 0.14511710405349731,
+      "center_dist": 0.006310158684444123,
+      "border_leak": 0.0,
+      "quality": 1.6274397492274046
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3488,
+    "max_alpha": 255
+  },
+  {
+    "index": 125,
+    "world": "JJK",
+    "key": "Detail_YujiEvo2_BlitzDashLightning",
+    "tileable": true,
+    "selected_source": "Anime_speed_dash_lightning_effect_2ced4f8f.png",
+    "candidates": [
+      "Anime_speed_dash_lightning_effect_2ced4f8f.png",
+      "Manga_lightning_speed_dash_streaks_c50f1443.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1279824.0,
+      "contrast": 1.0,
+      "sharpness": 0.07514329254627228,
+      "center_dist": 0.021532218224093635,
+      "border_leak": 0.13323974609375,
+      "quality": 1.0081448164582252
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2162,
+    "max_alpha": 255
+  },
+  {
+    "index": 126,
+    "world": "JJK",
+    "key": "Detail_YujiEvo2_EightfoldSupernova",
+    "tileable": false,
+    "selected_source": "Black_Flash_supernova_burst_sprite_9c93ba66.png",
+    "candidates": [
+      "Anime_black_flash_supernova_burst_21036db8.png",
+      "Black_Flash_supernova_burst_sprite_9c93ba66.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1746118.0,
+      "contrast": 1.0,
+      "sharpness": 0.12913861870765686,
+      "center_dist": 0.005409738815029782,
+      "border_leak": 0.0,
+      "quality": 1.6570664800731834
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2955,
+    "max_alpha": 255
+  },
+  {
+    "index": 127,
+    "world": "JJK",
+    "key": "Detail_Yuta_RikaSpectralClaws",
+    "tileable": false,
+    "selected_source": "Spectral_hands_reaching_forward_f90f67a5.png",
+    "candidates": [
+      "Spectral_hands_emerging_from_smoke_1afdb7b1.jpg",
+      "Spectral_hands_reaching_forward_f90f67a5.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1874922.0,
+      "contrast": 1.0,
+      "sharpness": 0.07743053138256073,
+      "center_dist": 0.041851687226783556,
+      "border_leak": 0.0,
+      "quality": 1.3970486258014354
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3832,
+    "max_alpha": 255
+  },
+  {
+    "index": 128,
+    "world": "JJK",
+    "key": "Detail_Yuta_RingCurseFlash",
+    "tileable": false,
+    "selected_source": "Glowing_ring_releasing_cursed_en\u2026_447c9c25.png",
+    "candidates": [
+      "Glowing_ring_pact_awakening_VFX_6058dbfb.jpg",
+      "Glowing_ring_releasing_cursed_en\u2026_447c9c25.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1553803.0,
+      "contrast": 1.0,
+      "sharpness": 0.05029931664466858,
+      "center_dist": 0.0023979270608804493,
+      "border_leak": 0.0,
+      "quality": 1.3045484796053481
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4044,
+    "max_alpha": 255
+  },
+  {
+    "index": 129,
+    "world": "JJK",
+    "key": "Detail_Yuta_PureLoveBeamCore",
+    "tileable": true,
+    "selected_source": "Anime_energy_beam_firing_41aecddf.png",
+    "candidates": [
+      "Anime_energy_beam_firing_41aecddf.png",
+      "Japanese_anime_energy_beam_VFX_433d690c.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1452402.0,
+      "contrast": 1.0,
+      "sharpness": 0.10789979249238968,
+      "center_dist": 0.02378050362445118,
+      "border_leak": 0.270721435546875,
+      "quality": 1.1555490662157535
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4472,
+    "max_alpha": 255
+  },
+  {
+    "index": 130,
+    "world": "JJK",
+    "key": "Detail_YutaEvo_SwordGraveyardRing",
+    "tileable": false,
+    "selected_source": "Katanas_planted_in_circular_domain_d48170ca.jpg",
+    "candidates": [
+      "Katanas_planted_in_circular_domain_d48170ca.jpg",
+      "Katanas_planted_in_ground_32f72205.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 177425.0,
+      "contrast": 0.9529411792755127,
+      "sharpness": 0.048504769802093506,
+      "center_dist": 0.08297746435860519,
+      "border_leak": 0.0660400390625,
+      "quality": 1.0202937064102808
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3158,
+    "max_alpha": 255
+  },
+  {
+    "index": 131,
+    "world": "JJK",
+    "key": "Detail_YutaEvo_ThinIceBreakerCrack",
+    "tileable": false,
+    "selected_source": "Katana_strike_fractures_ice_surface_a181d6a5.png",
+    "candidates": [
+      "Katana_strike_fractures_ice_surface_a181d6a5.png",
+      "Katana_strike_ice_surface_fracture_23e780e7.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1437177.0,
+      "contrast": 1.0,
+      "sharpness": 0.08646637201309204,
+      "center_dist": 0.0036243399332361224,
+      "border_leak": 0.0,
+      "quality": 1.4663804191089869
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1297,
+    "max_alpha": 255
+  },
+  {
+    "index": 132,
+    "world": "JJK",
+    "key": "Detail_YutaEvo_JacobsLadderPillar",
+    "tileable": true,
+    "selected_source": "Japanese_anime_light_pillar_VFX_b34687f0.jpg",
+    "candidates": [
+      "Anime_light_pillar_VFX_texture_9939fba6.jpg",
+      "Japanese_anime_light_pillar_VFX_b34687f0.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 209941.0,
+      "contrast": 1.0,
+      "sharpness": 0.06303293257951736,
+      "center_dist": 0.0059809160061949215,
+      "border_leak": 0.20733642578125,
+      "quality": 0.8106265632744948
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4987,
+    "max_alpha": 255
+  },
+  {
+    "index": 133,
+    "world": "JJK",
+    "key": "Detail_Gojo_SixEyesGlint",
+    "tileable": false,
+    "selected_source": "Anime_eye_glowing_on_black_3167b0b2.png",
+    "candidates": [
+      "Anime_eye_glowing_on_black_3167b0b2.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1134462.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.02690907195210457,
+      "center_dist": 0.0023665008307978508,
+      "border_leak": 0.0,
+      "quality": 1.1975512423842039
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.143,
+    "max_alpha": 255
+  },
+  {
+    "index": 134,
+    "world": "JJK",
+    "key": "Detail_Gojo_BlueRedGravitySwirl",
+    "tileable": false,
+    "selected_source": "Yin_yang_gravitational_collision\u2026_4099f292.png",
+    "candidates": [
+      "Yin-yang_gravitational_collision\u2026_ea3e1887.jpg",
+      "Yin_yang_gravitational_collision\u2026_4099f292.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1890217.0,
+      "contrast": 1.0,
+      "sharpness": 0.16582849621772766,
+      "center_dist": 0.05199290738702621,
+      "border_leak": 0.0,
+      "quality": 1.7872335524395047
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.324,
+    "max_alpha": 255
+  },
+  {
+    "index": 135,
+    "world": "JJK",
+    "key": "Detail_Gojo_HollowPurpleConicWake",
+    "tileable": false,
+    "selected_source": "Shockwave_rings_radiating_on_black_9a6f6951.jpg",
+    "candidates": [
+      "Anime_shockwave_rings_radiating_c6ed2563.jpg",
+      "Shockwave_rings_radiating_on_black_9a6f6951.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 314064.0,
+      "contrast": 1.0,
+      "sharpness": 0.12047363817691803,
+      "center_dist": 0.03275130213882988,
+      "border_leak": 0.0,
+      "quality": 1.4927246951920086
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2508,
+    "max_alpha": 255
+  },
+  {
+    "index": 136,
+    "world": "JJK",
+    "key": "Detail_GojoEvo_SkyAscentWindColumn",
+    "tileable": true,
+    "selected_source": "Vertical_wind_pillar_VFX_texture_0734d80e.png",
+    "candidates": [
+      "Anime_wind_pillar_ascending_461d20c1.jpg",
+      "Vertical_wind_pillar_VFX_texture_0734d80e.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1233947.0,
+      "contrast": 1.0,
+      "sharpness": 0.05031187832355499,
+      "center_dist": 0.002775680645130733,
+      "border_leak": 0.097137451171875,
+      "quality": 0.8964034524559974
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1295,
+    "max_alpha": 255
+  },
+  {
+    "index": 137,
+    "world": "JJK",
+    "key": "Detail_GojoEvo_UnlimitedPurpleSun",
+    "tileable": false,
+    "selected_source": "Celestial_hollow_purple_sun_nova_88aaeda4.png",
+    "candidates": [
+      "Celestial_hollow_purple_sun_nova_88aaeda4.png",
+      "Celestial_star_radiating_cosmic_\u2026_81afd094.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1627702.0,
+      "contrast": 1.0,
+      "sharpness": 0.09407040476799011,
+      "center_dist": 0.0014082932618883018,
+      "border_leak": 0.0,
+      "quality": 1.5022606015095392
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2912,
+    "max_alpha": 255
+  },
+  {
+    "index": 138,
+    "world": "JJK",
+    "key": "Detail_GojoEvo_SkyDropImpactCrown",
+    "tileable": false,
+    "selected_source": "Anime_energy_dome_beam_explosion_7d81b6b1.jpg",
+    "candidates": [
+      "Anime_energy_dome_beam_explosion_7d81b6b1.jpg",
+      "Energy_dome_beam_sky-drop_VFX_57f47d51.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 222422.0,
+      "contrast": 1.0,
+      "sharpness": 0.08388030529022217,
+      "center_dist": 0.196315948211539,
+      "border_leak": 0.0,
+      "quality": 1.1717791459806788
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.225,
+    "max_alpha": 255
+  },
+  {
+    "index": 139,
+    "world": "JJK",
+    "key": "Detail_GojoEvo2_InfiniteInfoStreams",
+    "tileable": true,
+    "selected_source": "Light_streams_racing_through_space_9e724bbb.png",
+    "candidates": [
+      "Light_streams_racing_through_space_273fee1b.png",
+      "Light_streams_racing_through_space_9e724bbb.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1375605.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.08296667784452438,
+      "center_dist": 0.006848596420112023,
+      "border_leak": 0.095611572265625,
+      "quality": 1.0415853445231915
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3103,
+    "max_alpha": 255
+  },
+  {
+    "index": 140,
+    "world": "JJK",
+    "key": "Detail_GojoEvo2_VoidBarrierCrack",
+    "tileable": false,
+    "selected_source": "Anime_glass_barrier_shattering_VFX_386dc89f.png",
+    "candidates": [
+      "Anime_glass_barrier_shattering_VFX_386dc89f.png",
+      "Domain_barrier_glass_shattering_24282255.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1893462.0,
+      "contrast": 1.0,
+      "sharpness": 0.09796760976314545,
+      "center_dist": 0.0115376182918846,
+      "border_leak": 0.0,
+      "quality": 1.5122010302152409
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3871,
+    "max_alpha": 255
+  },
+  {
+    "index": 141,
+    "world": "JJK",
+    "key": "Detail_GojoEvo2_StunLightCage",
+    "tileable": true,
+    "selected_source": "Anime_cosmic_paralysis_light-cag\u2026_29467ca9.png",
+    "candidates": [
+      "Anime_cosmic_light_VFX_texture_1063e81b.jpg",
+      "Anime_cosmic_paralysis_light-cag\u2026_29467ca9.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 2158341.0,
+      "contrast": 0.9960784316062927,
+      "sharpness": 0.10272987931966782,
+      "center_dist": 0.0062387939139269275,
+      "border_leak": 0.220916748046875,
+      "quality": 1.130519751161337
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4273,
+    "max_alpha": 255
+  },
+  {
+    "index": 142,
+    "world": "JJK",
+    "key": "Detail_Sukuna_MalevolentShrineSilhouette",
+    "tileable": false,
+    "selected_source": "Demonic_pagoda_temple_silhouette_9ae3ee1f.png",
+    "candidates": [
+      "Demonic_pagoda_temple_silhouette_9ae3ee1f.png",
+      "Demonic_pagoda_temple_silhouette\u2026_bb63646e.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 2042641.0,
+      "contrast": 0.9882352948188782,
+      "sharpness": 0.09789741784334183,
+      "center_dist": 0.11626508345415591,
+      "border_leak": 0.0,
+      "quality": 1.4280454503729165
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3864,
+    "max_alpha": 255
+  },
+  {
+    "index": 143,
+    "world": "JJK",
+    "key": "Detail_Sukuna_EnmatenSealFloor",
+    "tileable": false,
+    "selected_source": "Demonic_ritual_circle_seal_design_880f66f3.png",
+    "candidates": [
+      "Demonic_ritual_circle_seal_design_880f66f3.png",
+      "Japanese_anime_cursed_shrine_seal_411cc0bb.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1718607.0,
+      "contrast": 1.0,
+      "sharpness": 0.1221037283539772,
+      "center_dist": 0.003105069416751052,
+      "border_leak": 0.0,
+      "quality": 1.627137975530334
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3275,
+    "max_alpha": 255
+  },
+  {
+    "index": 144,
+    "world": "JJK",
+    "key": "Detail_Sukuna_InvisibleCleaveArcs",
+    "tileable": false,
+    "selected_source": "Crescent_cleave_slashes_swarm_9b746255.png",
+    "candidates": [
+      "Crescent_cleave_slashes_swarm_9b746255.png",
+      "Razor-thin_crescent_slashes_swarm_33db6fc5.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1525603.0,
+      "contrast": 1.0,
+      "sharpness": 0.06733541190624237,
+      "center_dist": 0.0032769026905263834,
+      "border_leak": 0.0,
+      "quality": 1.3805516765601957
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2662,
+    "max_alpha": 255
+  },
+  {
+    "index": 145,
+    "world": "JJK",
+    "key": "Detail_SukunaEvo_WorldSlashTear",
+    "tileable": false,
+    "selected_source": "Spatial_slash_splits_black_backg\u2026_a66e41e8.png",
+    "candidates": [
+      "Spatial_slash_rift_VFX_sprite_fdddd04a.png",
+      "Spatial_slash_splits_black_backg\u2026_a66e41e8.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1224514.0,
+      "contrast": 1.0,
+      "sharpness": 0.05830720067024231,
+      "center_dist": 0.009633684213359731,
+      "border_leak": 0.0,
+      "quality": 1.3351571398560704
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1427,
+    "max_alpha": 255
+  },
+  {
+    "index": 146,
+    "world": "JJK",
+    "key": "Detail_SukunaEvo_FugaFlameBowArrow",
+    "tileable": false,
+    "selected_source": "Anime_fire_bow_drawing_arrow_ab97cc2e.png",
+    "candidates": [
+      "Anime_bow_drawing_fire_arrow_bb37d427.jpg",
+      "Anime_fire_bow_drawing_arrow_ab97cc2e.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1355242.0,
+      "contrast": 1.0,
+      "sharpness": 0.05056261271238327,
+      "center_dist": 0.06397769769627526,
+      "border_leak": 0.0,
+      "quality": 1.259548483933518
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1996,
+    "max_alpha": 255
+  },
+  {
+    "index": 147,
+    "world": "JJK",
+    "key": "Detail_SukunaEvo_ThermobaricRingWave",
+    "tileable": false,
+    "selected_source": "Thermobaric_blast_ring_VFX_decal_2618aa94.png",
+    "candidates": [
+      "Thermobaric_blast_ring_VFX_decal_2618aa94.png",
+      "Thermobaric_blast_ring_VFX_decal_e544344e.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1930791.0,
+      "contrast": 1.0,
+      "sharpness": 0.16588044166564941,
+      "center_dist": 0.006821934217846003,
+      "border_leak": 0.0,
+      "quality": 1.8213455368320377
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4433,
+    "max_alpha": 255
+  },
+  {
+    "index": 148,
+    "world": "JJK",
+    "key": "Detail_Toji_InvertedSpearBlade",
+    "tileable": false,
+    "selected_source": "Cursed_dagger_silhouette_VFX_sprite_9cbe4933.png",
+    "candidates": [
+      "Cursed_dagger_silhouette_VFX_sprite_4126fabf.jpg",
+      "Cursed_dagger_silhouette_VFX_sprite_9cbe4933.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1219667.0,
+      "contrast": 0.9882352948188782,
+      "sharpness": 0.026004474610090256,
+      "center_dist": 0.0340675858248479,
+      "border_leak": 0.0,
+      "quality": 1.1661753290452654
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1289,
+    "max_alpha": 255
+  },
+  {
+    "index": 149,
+    "world": "JJK",
+    "key": "Detail_Toji_ThousandMileChainWhip",
+    "tileable": true,
+    "selected_source": "Animated_anime_chain_streaks_left_1743107c.png",
+    "candidates": [
+      "Animated_anime_chain_streaks_left_1743107c.png",
+      "Anime_chain_whipping_texture_b0f81d2b.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1749220.0,
+      "contrast": 1.0,
+      "sharpness": 0.1256556212902069,
+      "center_dist": 0.010123070261311512,
+      "border_leak": 0.17724609375,
+      "quality": 1.235450295805931
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3209,
+    "max_alpha": 255
+  },
+  {
+    "index": 150,
+    "world": "JJK",
+    "key": "Detail_Toji_CursedNullifyVacuum",
+    "tileable": false,
+    "selected_source": "Anime_vacuum_shockwave_dome_burst_ee1f8ae7.png",
+    "candidates": [
+      "Anime_shockwave_dome_burst_effect_649003d6.jpg",
+      "Anime_vacuum_shockwave_dome_burst_ee1f8ae7.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1687952.0,
+      "contrast": 1.0,
+      "sharpness": 0.08780106902122498,
+      "center_dist": 0.004344635970093203,
+      "border_leak": 0.0,
+      "quality": 1.4718463336179424
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2891,
+    "max_alpha": 255
+  }
+]

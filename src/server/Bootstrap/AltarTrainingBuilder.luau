@@ -145,6 +145,13 @@ local function buildTrainingDummy(parent: Instance, name: string, cf: CFrame, ha
 		Utils.CreatePart({ Name = "PracticeHelm", Size = Vector3.new(1.48, 0.72, 1.48), CFrame = cf * CFrame.new(0, 5.85, 0), Color = P.IronDark, Material = Enum.Material.Metal, Decor = true, Parent = m })
 	end
 
+	for _, desc in ipairs(m:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.CanQuery = false
+		end
+	end
+
 	m.Parent = parent
 end
 

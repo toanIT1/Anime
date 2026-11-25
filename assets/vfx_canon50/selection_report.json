@@ -1,0 +1,1141 @@
+[
+  {
+    "index": 1,
+    "key": "Beam_KameCorePlasma",
+    "tileable": true,
+    "selected_source": "Japanese_anime_energy_beam_VFX_e3247e10.jpg",
+    "candidate_count": 4,
+    "candidates": [
+      "Japanese_anime_energy_beam_VFX_29793a72.jpg",
+      "Japanese_anime_energy_beam_VFX_41941945.jpg",
+      "Japanese_anime_energy_beam_VFX_6af066ac.jpg",
+      "Japanese_anime_energy_beam_VFX_e3247e10.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 184355.0,
+      "contrast": 1.0,
+      "sharpness": 0.07473954558372498,
+      "center_dist": 0.00724166977220254,
+      "border_leak": 0.179656982421875,
+      "quality": 0.8539247884600957
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2365,
+    "max_alpha": 255
+  },
+  {
+    "index": 2,
+    "key": "Ptc_MuzzleFlareSpikes",
+    "tileable": false,
+    "selected_source": "Anime_muzzle_flash_sprite_d4621996.jpg",
+    "candidate_count": 4,
+    "candidates": [
+      "Anime_muzzle_flash_energy_burst_ca9830e6.jpg",
+      "Anime_muzzle_flash_sprite_burst_a7615bc3.jpg",
+      "Anime_muzzle_flash_sprite_d4621996.jpg",
+      "White_anime_muzzle_flash_sprite_62fabb77.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 174592.0,
+      "contrast": 1.0,
+      "sharpness": 0.05312182009220123,
+      "center_dist": 0.013682948584539535,
+      "border_leak": 0.0,
+      "quality": 1.1528030456431675
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1811,
+    "max_alpha": 255
+  },
+  {
+    "index": 3,
+    "key": "Ptc_WindPressureRing",
+    "tileable": false,
+    "selected_source": "Anime_wind-shear_shockwave_ring_\u2026_4cb92b43.png",
+    "candidate_count": 4,
+    "candidates": [
+      "Anime_wind-shear_shockwave_ring_\u2026_4cb92b43.png",
+      "Anime_wind-shear_shockwave_ring_\u2026_f8df4fde.jpg",
+      "Anime_wind_shockwave_sprite_cde4ad7c.png",
+      "Wind_shear_shockwave_ring_VFX_78a0aa1d.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1391303.0,
+      "contrast": 1.0,
+      "sharpness": 0.0714101791381836,
+      "center_dist": 0.004424150729589891,
+      "border_leak": 0.0,
+      "quality": 1.3980276930746336
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2414,
+    "max_alpha": 255
+  },
+  {
+    "index": 4,
+    "key": "FX_MeshEnergyShell",
+    "tileable": true,
+    "selected_source": "Anime_energy_plasma_surface_pattern_fb5233b8.jpg",
+    "candidate_count": 4,
+    "candidates": [
+      "Anime_energy_plasma_surface_pattern_34726a10.jpg",
+      "Anime_energy_plasma_surface_pattern_adabf0bb.jpg",
+      "Anime_energy_plasma_surface_pattern_fb5233b8.jpg",
+      "Anime_plasma_surface_pattern_tex\u2026_98e6374c.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 417204.0,
+      "contrast": 1.0,
+      "sharpness": 0.1998622864484787,
+      "center_dist": 0.005074187716468352,
+      "border_leak": 0.2764892578125,
+      "quality": 1.502355089018154
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3105,
+    "max_alpha": 255
+  },
+  {
+    "index": 5,
+    "key": "Ptc_AnimeImpactFlash",
+    "tileable": false,
+    "selected_source": "White_energy_impact_burst_sprite_ffd2ac84.jpg",
+    "candidate_count": 4,
+    "candidates": [
+      "Explosive_white_energy_impact_sp\u2026_0ec874f2.jpg",
+      "Explosive_white_energy_impact_sp\u2026_df98890b.jpg",
+      "White_energy_impact_burst_explosion_7989f03e.jpg",
+      "White_energy_impact_burst_sprite_ffd2ac84.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 589987.0,
+      "contrast": 1.0,
+      "sharpness": 0.06702715158462524,
+      "center_dist": 0.0022748331763297294,
+      "border_leak": 0.0,
+      "quality": 1.3762446239152328
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2242,
+    "max_alpha": 255
+  },
+  {
+    "index": 6,
+    "key": "Ground_EnergyFissureGlow",
+    "tileable": false,
+    "selected_source": "Shattered_earth_energy_fissure_c\u2026_1407d089.jpg",
+    "candidate_count": 4,
+    "candidates": [
+      "Circular_shattered_earth_energy_\u2026_1489ba23.jpg",
+      "Circular_shattered_earth_energy_\u2026_ccb90eeb.jpg",
+      "Shattered_earth_energy_fissure_c\u2026_1407d089.jpg",
+      "White_energy_fissure_crack_network_3abd5c93.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 564698.0,
+      "contrast": 1.0,
+      "sharpness": 0.06014318764209747,
+      "center_dist": 0.004229269802879017,
+      "border_leak": 0.0,
+      "quality": 1.3345283253706126
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1273,
+    "max_alpha": 255
+  },
+  {
+    "index": 7,
+    "key": "Canon_KienzanSawDisc",
+    "tileable": false,
+    "selected_source": "Spinning_energy_saw_disc_VFX_62265b86.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Spinning_energy_saw_disc_VFX_62265b86.jpg",
+      "Spinning_razor_energy_saw_disc_8170f75a.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 232313.0,
+      "contrast": 1.0,
+      "sharpness": 0.08205194771289825,
+      "center_dist": 0.003632192473645895,
+      "border_leak": 0.0,
+      "quality": 1.311691053686141
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.5184,
+    "max_alpha": 255
+  },
+  {
+    "index": 8,
+    "key": "Canon_MafubaSealTalisman",
+    "tileable": false,
+    "selected_source": "Mystic_containment_magic_ring_decal_db188a7e.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Mystic_containment_magic_ring_decal_db188a7e.png",
+      "Mystic_sealing_magic_ring_decal_4b5c08cc.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 2131727.0,
+      "contrast": 1.0,
+      "sharpness": 0.1251620650291443,
+      "center_dist": 0.003265064551307398,
+      "border_leak": 0.0,
+      "quality": 1.6407804942176687
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.571,
+    "max_alpha": 255
+  },
+  {
+    "index": 9,
+    "key": "Canon_KikohoDiamondSight",
+    "tileable": false,
+    "selected_source": "Diamond_energy_blast_VFX_decal_664735e4.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Diamond_energy_blast_impact_VFX_9a4d35b6.jpg",
+      "Diamond_energy_blast_VFX_decal_664735e4.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 251316.0,
+      "contrast": 1.0,
+      "sharpness": 0.08794231712818146,
+      "center_dist": 0.0031422844982146956,
+      "border_leak": 0.0,
+      "quality": 1.3455329137031555
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3452,
+    "max_alpha": 255
+  },
+  {
+    "index": 10,
+    "key": "Canon_HakaiDestroyOrb",
+    "tileable": false,
+    "selected_source": "Erasure_energy_sphere_VFX_sprite_32ca4864.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Destruction_energy_sphere_VFX_sp\u2026_762e14aa.jpg",
+      "Erasure_energy_sphere_VFX_sprite_32ca4864.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 266901.0,
+      "contrast": 1.0,
+      "sharpness": 0.08306482434272766,
+      "center_dist": 0.016385077480351683,
+      "border_leak": 0.0,
+      "quality": 1.3193666014320107
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2629,
+    "max_alpha": 255
+  },
+  {
+    "index": 11,
+    "key": "Canon_UltraInstinctHeatAura",
+    "tileable": true,
+    "selected_source": "Silver_anime_heat_aura_texture_e548eb80.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_heat_aura_VFX_texture_69a29849.jpg",
+      "Silver_anime_heat_aura_texture_e548eb80.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 156681.0,
+      "contrast": 1.0,
+      "sharpness": 0.03265078365802765,
+      "center_dist": 0.01038976172086517,
+      "border_leak": 0.195953369140625,
+      "quality": 0.6543782264611244
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4568,
+    "max_alpha": 255
+  },
+  {
+    "index": 12,
+    "key": "Canon_DimensionGlassShatter",
+    "tileable": false,
+    "selected_source": "Glass_shatter_anime_VFX_sprite_60bbb10b.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Glass_shatter_anime_VFX_sprite_60bbb10b.jpg",
+      "Glass_shattering_dimensional_fra\u2026_e8cdd28c.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 246690.0,
+      "contrast": 1.0,
+      "sharpness": 0.08522366732358932,
+      "center_dist": 0.0103238858969225,
+      "border_leak": 0.0,
+      "quality": 1.32621658853346
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3158,
+    "max_alpha": 255
+  },
+  {
+    "index": 13,
+    "key": "Canon_FirePhoenixWings",
+    "tileable": false,
+    "selected_source": "Blazing_phoenix_energy_wings_VFX_61f538d2.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_phoenix_wings_VFX_sprite_a4f9593d.jpg",
+      "Blazing_phoenix_energy_wings_VFX_61f538d2.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 209055.0,
+      "contrast": 1.0,
+      "sharpness": 0.07179506123065948,
+      "center_dist": 0.05257517382251909,
+      "border_leak": 0.0,
+      "quality": 1.2202998951710782
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2212,
+    "max_alpha": 255
+  },
+  {
+    "index": 14,
+    "key": "Canon_NikaCloudRibbon",
+    "tileable": true,
+    "selected_source": "Japanese_anime_cloud_scarf_VFX_e2ba183d.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_cloud_scarf_texture_8b84afac.jpg",
+      "Japanese_anime_cloud_scarf_VFX_e2ba183d.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 193430.0,
+      "contrast": 1.0,
+      "sharpness": 0.057659804821014404,
+      "center_dist": 0.010051501247502434,
+      "border_leak": 0.100006103515625,
+      "quality": 0.7803934550278981
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2819,
+    "max_alpha": 255
+  },
+  {
+    "index": 15,
+    "key": "Canon_ConquerorHakiCross",
+    "tileable": false,
+    "selected_source": "Anime_lightning_slash_shockwave_\u2026_4f620a18.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_energy_slash_shockwave_VFX_2c9ee27f.jpg",
+      "Anime_lightning_slash_shockwave_\u2026_4f620a18.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 247850.0,
+      "contrast": 1.0,
+      "sharpness": 0.06178352236747742,
+      "center_dist": 0.021581485518011326,
+      "border_leak": 0.0,
+      "quality": 1.2127180698484732
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.306,
+    "max_alpha": 255
+  },
+  {
+    "index": 16,
+    "key": "Canon_DragonScaleFlame",
+    "tileable": true,
+    "selected_source": "Dragon_scale_fire_VFX_texture_6ada562a.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Dragon_scale_fire_VFX_texture_6ada562a.jpg",
+      "Japanese_anime_dragon_scale_texture_b715e404.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 403658.0,
+      "contrast": 1.0,
+      "sharpness": 0.181435227394104,
+      "center_dist": 0.008242334898364288,
+      "border_leak": 0.4429931640625,
+      "quality": 1.4144664566068013
+    },
+    "max_corner_alpha": 255,
+    "foreground_fraction": 0.527,
+    "max_alpha": 255
+  },
+  {
+    "index": 17,
+    "key": "Canon_SanjiBlueFlameKick",
+    "tileable": false,
+    "selected_source": "Blazing_high-speed_kick_vortex_ring_b3a85022.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_blazing_kick_vortex_ring_58d7b8c8.jpg",
+      "Blazing_high-speed_kick_vortex_ring_b3a85022.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1590749.0,
+      "contrast": 1.0,
+      "sharpness": 0.08022819459438324,
+      "center_dist": 0.0020796848109012104,
+      "border_leak": 0.0,
+      "quality": 1.4394671120665485
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.329,
+    "max_alpha": 255
+  },
+  {
+    "index": 18,
+    "key": "Canon_RobinFleurBurst",
+    "tileable": false,
+    "selected_source": "Cherry_blossom_swirl_burst_VFX_4e230514.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_cherry_blossom_swirl_burst_5a57663a.jpg",
+      "Cherry_blossom_swirl_burst_VFX_4e230514.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 278499.0,
+      "contrast": 1.0,
+      "sharpness": 0.0991043969988823,
+      "center_dist": 0.004194528605761327,
+      "border_leak": 0.0,
+      "quality": 1.4049401900406493
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4363,
+    "max_alpha": 255
+  },
+  {
+    "index": 19,
+    "key": "Canon_InumakiSnakeFangs",
+    "tileable": false,
+    "selected_source": "Expanding_sonic_soundwave_rings_VFX_458012f3.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Cursed_speech_sonic_emblem_VFX_2290c5aa.jpg",
+      "Expanding_sonic_soundwave_rings_VFX_458012f3.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 252190.0,
+      "contrast": 1.0,
+      "sharpness": 0.09474360197782516,
+      "center_dist": 0.008646588067429819,
+      "border_leak": 0.0,
+      "quality": 1.3723309345163075
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1626,
+    "max_alpha": 255
+  },
+  {
+    "index": 20,
+    "key": "Canon_NobaraRoseThorns",
+    "tileable": false,
+    "selected_source": "Thorny_rose_explosion_VFX_sprite_76c60275.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Thorny_rose_explosion_VFX_sprite_76c60275.jpg",
+      "Thorny_rose_explosion_VFX_sprite_dbe9f7a1.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 267919.0,
+      "contrast": 1.0,
+      "sharpness": 0.07665733993053436,
+      "center_dist": 0.009796690886373471,
+      "border_leak": 0.0,
+      "quality": 1.295847478189291
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3674,
+    "max_alpha": 255
+  },
+  {
+    "index": 21,
+    "key": "Canon_TenShadowsInkPool",
+    "tileable": false,
+    "selected_source": "Ink_pool_VFX_decal_swirling_35a4bc25.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Ink_pool_VFX_decal_swirling_35a4bc25.jpg",
+      "Swirling_liquid_shadow_ink_pool_5a6c5a16.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 240267.0,
+      "contrast": 1.0,
+      "sharpness": 0.07259318232536316,
+      "center_dist": 0.002230242848666209,
+      "border_leak": 0.0,
+      "quality": 1.2730945383276344
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3206,
+    "max_alpha": 255
+  },
+  {
+    "index": 22,
+    "key": "Canon_RikaCursedEye",
+    "tileable": false,
+    "selected_source": "Monstrous_glowing_eye_manifesting_71ebe18d.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Monstrous_glowing_eye_manifesting_71ebe18d.jpg",
+      "Monstrous_glowing_eye_manifesting_99209c60.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 205932.0,
+      "contrast": 1.0,
+      "sharpness": 0.055901508778333664,
+      "center_dist": 0.08292087789096513,
+      "border_leak": 0.0,
+      "quality": 1.1248745310842776
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3152,
+    "max_alpha": 255
+  },
+  {
+    "index": 23,
+    "key": "Canon_JacobsLadderHalo",
+    "tileable": false,
+    "selected_source": "Anime_sacred_magic_circle_VFX_c6d5ee6b.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_sacred_magic_circle_VFX_c6d5ee6b.jpg",
+      "Glowing_angelic_magic_circle_VFX_d464801a.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 340898.0,
+      "contrast": 1.0,
+      "sharpness": 0.18283891677856445,
+      "center_dist": 0.0004899975301744396,
+      "border_leak": 0.0,
+      "quality": 1.8074035606892422
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.5982,
+    "max_alpha": 255
+  },
+  {
+    "index": 24,
+    "key": "Canon_ShrineCleaveGrid",
+    "tileable": false,
+    "selected_source": "Intersecting_slash_cut_grid_VFX_38eb0ef3.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Intersecting_slash_cut_grid_VFX_38eb0ef3.jpg",
+      "Katana_slash_grid_VFX_sprite_68a35c51.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 234220.0,
+      "contrast": 1.0,
+      "sharpness": 0.06902499496936798,
+      "center_dist": 0.00858454876730079,
+      "border_leak": 0.0,
+      "quality": 1.2500547324533469
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1577,
+    "max_alpha": 255
+  },
+  {
+    "index": 25,
+    "key": "Canon_PiccoloHellzoneOrbs",
+    "tileable": false,
+    "selected_source": "Energy_targeting_array_locking_on_9d427a3f.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Energy_targeting_array_locking_on_9d427a3f.png",
+      "Targeting_array_energy_lock-on_VFX_3cdea2c3.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1666108.0,
+      "contrast": 1.0,
+      "sharpness": 0.06358006596565247,
+      "center_dist": 0.002834714351090009,
+      "border_leak": 0.0,
+      "quality": 1.3639842610821185
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3071,
+    "max_alpha": 255
+  },
+  {
+    "index": 26,
+    "key": "Canon_GohanSSJ2Sparks",
+    "tileable": false,
+    "selected_source": "Anime_lightning_aura_sprite_effect_93d8e863.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_lightning_aura_sprite_effect_93d8e863.jpg",
+      "Lightning_aura_VFX_sprite_c53ea5f8.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 211559.0,
+      "contrast": 1.0,
+      "sharpness": 0.07151332497596741,
+      "center_dist": 0.025484059351120365,
+      "border_leak": 0.0,
+      "quality": 1.2402685512118463
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1212,
+    "max_alpha": 255
+  },
+  {
+    "index": 27,
+    "key": "Canon_BeastSpiralDrill",
+    "tileable": true,
+    "selected_source": "Japanese_anime_piercing_drill_be\u2026_77a22de9.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_piercing_drill_beam_VFX_6718145b.jpg",
+      "Japanese_anime_piercing_drill_be\u2026_77a22de9.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 207199.0,
+      "contrast": 1.0,
+      "sharpness": 0.07320661842823029,
+      "center_dist": 0.004047059174920404,
+      "border_leak": 0.061431884765625,
+      "quality": 0.8554027495937029
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2064,
+    "max_alpha": 255
+  },
+  {
+    "index": 28,
+    "key": "Canon_TrunksBurningFlare",
+    "tileable": false,
+    "selected_source": "Anime_fireball_VFX_sprite_spinning_ba619f71.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_fireball_VFX_sprite_spinning_ba619f71.jpg",
+      "Anime_fireball_VFX_sprite_spinning_bf9064b5.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 257547.0,
+      "contrast": 1.0,
+      "sharpness": 0.08930253982543945,
+      "center_dist": 0.015687931366877482,
+      "border_leak": 0.0,
+      "quality": 1.3445293806893193
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3599,
+    "max_alpha": 255
+  },
+  {
+    "index": 29,
+    "key": "Canon_SwordOfHopeGlyph",
+    "tileable": true,
+    "selected_source": "Anime_light_pillar_VFX_texture_368e293c.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_light_pillar_VFX_texture_368e293c.jpg",
+      "Anime_spirit_blade_light_pillar_e69e2ed3.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 235668.0,
+      "contrast": 1.0,
+      "sharpness": 0.0729639008641243,
+      "center_dist": 0.023410070229213074,
+      "border_leak": 0.1900634765625,
+      "quality": 0.8647491538885593
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.5137,
+    "max_alpha": 255
+  },
+  {
+    "index": 30,
+    "key": "Canon_VegetaFinalFlashArc",
+    "tileable": false,
+    "selected_source": "Electrical_storm_burst_VFX_sprite_de84a6f7.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Electrical_storm_burst_VFX_sprite_45951626.jpg",
+      "Electrical_storm_burst_VFX_sprite_de84a6f7.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 275322.0,
+      "contrast": 1.0,
+      "sharpness": 0.10364292562007904,
+      "center_dist": 0.005450401607987479,
+      "border_leak": 0.0,
+      "quality": 1.423256764084365
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2371,
+    "max_alpha": 255
+  },
+  {
+    "index": 31,
+    "key": "Canon_GokuKameWaveRing",
+    "tileable": false,
+    "selected_source": "Spiraling_energy_vortex_VFX_sprite_baefcd92.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Spiraling_energy_vortex_VFX_sprite_baefcd92.jpg",
+      "Spiraling_energy_vortex_VFX_sprite_e3fc211f.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 284798.0,
+      "contrast": 1.0,
+      "sharpness": 0.10312746465206146,
+      "center_dist": 0.003994864207894197,
+      "border_leak": 0.0,
+      "quality": 1.425503376111689
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3805,
+    "max_alpha": 255
+  },
+  {
+    "index": 32,
+    "key": "Canon_BrolyOmegaSphere",
+    "tileable": false,
+    "selected_source": "Plasma_meteor_orb_bursting_d5b17c01.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Plasma_meteor_orb_bursting_d5b17c01.png",
+      "Plasma_meteor_orb_erupts_2432a974.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1394009.0,
+      "contrast": 1.0,
+      "sharpness": 0.07900456339120865,
+      "center_dist": 0.011762312631426571,
+      "border_leak": 0.0,
+      "quality": 1.4266988007868688
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2608,
+    "max_alpha": 255
+  },
+  {
+    "index": 33,
+    "key": "Canon_VegitoSpiritBlade",
+    "tileable": false,
+    "selected_source": "Energy_spirit_sword_lance_VFX_08c66607.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Energy_spirit_sword_lance_VFX_08c66607.jpg",
+      "Energy_spirit_sword_lance_VFX_bc976c95.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 100039.0,
+      "contrast": 1.0,
+      "sharpness": 0.0231504887342453,
+      "center_dist": 0.10366674148712683,
+      "border_leak": 0.0,
+      "quality": 0.9231081098554254
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.1396,
+    "max_alpha": 255
+  },
+  {
+    "index": 34,
+    "key": "Canon_ZeusThunderClaw",
+    "tileable": false,
+    "selected_source": "Anime_thunderbolt_strike_VFX_sprite_a4645b98.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_thunderbolt_strike_VFX_sprite_a4645b98.jpg",
+      "Lightning_strike_anime_VFX_sprite_13d96bf8.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 240174.0,
+      "contrast": 1.0,
+      "sharpness": 0.07765184342861176,
+      "center_dist": 0.02904072133894799,
+      "border_leak": 0.084716796875,
+      "quality": 1.2248864762995417
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2229,
+    "max_alpha": 255
+  },
+  {
+    "index": 35,
+    "key": "Canon_ZoroThreeBladeCross",
+    "tileable": false,
+    "selected_source": "Triple-blade_crescent_slash_VFX_e3f7e916.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_triple-blade_crescent_slas\u2026_8861c6f8.jpg",
+      "Triple-blade_crescent_slash_VFX_e3f7e916.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 201207.0,
+      "contrast": 1.0,
+      "sharpness": 0.06493907421827316,
+      "center_dist": 0.02056606006686334,
+      "border_leak": 0.0,
+      "quality": 1.2105771889320815
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2218,
+    "max_alpha": 255
+  },
+  {
+    "index": 36,
+    "key": "Canon_ZoroHellfireDragon",
+    "tileable": false,
+    "selected_source": "Ghostly_dragon_spirit_lunging_fo\u2026_d5577e50.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Ghostly_dragon_spirit_lunging_fo\u2026_d5577e50.png",
+      "Ghostly_dragon_spirit_silhouette\u2026_92f22c0a.jpg"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1701372.0,
+      "contrast": 1.0,
+      "sharpness": 0.10494033247232437,
+      "center_dist": 0.03614495521232677,
+      "border_leak": 0.0,
+      "quality": 1.5251227797162146
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.312,
+    "max_alpha": 255
+  },
+  {
+    "index": 37,
+    "key": "Canon_GryphonCrestBurst",
+    "tileable": false,
+    "selected_source": "Griffin_head_and_talon_emblem_c951c001.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Griffin_head_and_talon_emblem_c951c001.jpg",
+      "Griffin_raptor_head_slash_emblem_bd65b5f4.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 316228.0,
+      "contrast": 1.0,
+      "sharpness": 0.13863807916641235,
+      "center_dist": 0.022622458860473132,
+      "border_leak": 0.0,
+      "quality": 1.5828547787701674
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.4646,
+    "max_alpha": 255
+  },
+  {
+    "index": 38,
+    "key": "Canon_LuffyRedRocFist",
+    "tileable": false,
+    "selected_source": "Anime_punch_impact_shockwave_VFX_d49e1ede.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_punch_impact_shockwave_VFX_d49e1ede.jpg",
+      "Anime_punch_shockwave_VFX_sprite_50461247.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 342697.0,
+      "contrast": 1.0,
+      "sharpness": 0.14688894152641296,
+      "center_dist": 0.003216414652109804,
+      "border_leak": 0.0,
+      "quality": 1.6442434925464426
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3969,
+    "max_alpha": 255
+  },
+  {
+    "index": 39,
+    "key": "Canon_KaidoBaguaLightning",
+    "tileable": true,
+    "selected_source": "Lightning_streak_VFX_texture_aceacc84.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Lightning_streak_VFX_texture_aceacc84.jpg",
+      "Lightning_streak_VFX_texture_b00e2318.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 268161.0,
+      "contrast": 1.0,
+      "sharpness": 0.09091772884130478,
+      "center_dist": 0.05615256666322087,
+      "border_leak": 0.0797119140625,
+      "quality": 0.9574554797858714
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2363,
+    "max_alpha": 255
+  },
+  {
+    "index": 40,
+    "key": "Canon_RogerPirateKingWave",
+    "tileable": false,
+    "selected_source": "Monochrome_sword_shockwave_cresc\u2026_aca5899a.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Crescent_sword_shockwave_slash_900451ac.jpg",
+      "Monochrome_sword_shockwave_cresc\u2026_aca5899a.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 230079.0,
+      "contrast": 1.0,
+      "sharpness": 0.07383666187524796,
+      "center_dist": 0.03090274389874096,
+      "border_leak": 9.1552734375e-05,
+      "quality": 1.253395288873935
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3092,
+    "max_alpha": 255
+  },
+  {
+    "index": 41,
+    "key": "Canon_MakiPlayfulCloudArc",
+    "tileable": false,
+    "selected_source": "Staff_swing_shockwave_arc_VFX_4664589a.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Staff_swing_shockwave_arc_VFX_4664589a.jpg",
+      "Staff_swing_shockwave_VFX_a28f44bc.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 248132.0,
+      "contrast": 1.0,
+      "sharpness": 0.08364364504814148,
+      "center_dist": 0.06655098329066535,
+      "border_leak": 0.0,
+      "quality": 1.277464898581971
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2565,
+    "max_alpha": 255
+  },
+  {
+    "index": 42,
+    "key": "Canon_SplitSoulTriangle",
+    "tileable": false,
+    "selected_source": "Triangular_slash_seal_VFX_sprite_fd38d69f.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Katana_spatial_slash_seal_VFX_d4175ac4.jpg",
+      "Triangular_slash_seal_VFX_sprite_fd38d69f.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 157607.0,
+      "contrast": 1.0,
+      "sharpness": 0.037476494908332825,
+      "center_dist": 0.03910952113002538,
+      "border_leak": 0.0,
+      "quality": 1.0571013195733119
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2756,
+    "max_alpha": 255
+  },
+  {
+    "index": 43,
+    "key": "Canon_PandaDrummingWave",
+    "tileable": false,
+    "selected_source": "Seismic_resonance_shockwave_ripp\u2026_21f0bd0b.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Concentric_seismic_shockwave_rip\u2026_5d7db2d2.jpg",
+      "Seismic_resonance_shockwave_ripp\u2026_21f0bd0b.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 330771.0,
+      "contrast": 1.0,
+      "sharpness": 0.12520360946655273,
+      "center_dist": 0.005746598221730757,
+      "border_leak": 0.0,
+      "quality": 1.5403889939331892
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.303,
+    "max_alpha": 255
+  },
+  {
+    "index": 44,
+    "key": "Canon_NobaraResonanceHeart",
+    "tileable": false,
+    "selected_source": "Cursed_nail_energy_pulse_5e713c0f.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Cursed_nail_energy_pulse_5e713c0f.jpg",
+      "Cursed_nail_energy_resonance_sprite_9f1a3d61.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 251441.0,
+      "contrast": 1.0,
+      "sharpness": 0.06711374223232269,
+      "center_dist": 0.016700703772898784,
+      "border_leak": 0.0,
+      "quality": 1.2416813455491111
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3326,
+    "max_alpha": 255
+  },
+  {
+    "index": 45,
+    "key": "Canon_MegumiNueClawBolt",
+    "tileable": false,
+    "selected_source": "Shadow_beast_slash_lightning_VFX_6dd351b9.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Shadow_beast_slash_and_lightning_d4e78d0f.jpg",
+      "Shadow_beast_slash_lightning_VFX_6dd351b9.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 247379.0,
+      "contrast": 1.0,
+      "sharpness": 0.07812042534351349,
+      "center_dist": 0.009953349437508386,
+      "border_leak": 0.0,
+      "quality": 1.2947825353010127
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2537,
+    "max_alpha": 255
+  },
+  {
+    "index": 46,
+    "key": "Canon_YujiDivergentImpact",
+    "tileable": false,
+    "selected_source": "Shockwave_VFX_sprite_erupting_2dc74955.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Shockwave_impact_rings_erupting_6ad14d5d.jpg",
+      "Shockwave_VFX_sprite_erupting_2dc74955.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 271955.0,
+      "contrast": 1.0,
+      "sharpness": 0.09414879232645035,
+      "center_dist": 0.005713134538528664,
+      "border_leak": 0.0,
+      "quality": 1.3791015478984634
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3198,
+    "max_alpha": 255
+  },
+  {
+    "index": 47,
+    "key": "Canon_YujiEightfoldStar",
+    "tileable": false,
+    "selected_source": "Star_array_VFX_decal_f1aa693d.png",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_star_array_VFX_decal_0acc0c6d.jpg",
+      "Star_array_VFX_decal_f1aa693d.png"
+    ],
+    "metrics": {
+      "is_png": 1.0,
+      "bytes": 1649806.0,
+      "contrast": 1.0,
+      "sharpness": 0.12552739679813385,
+      "center_dist": 0.002856053478153777,
+      "border_leak": 0.0,
+      "quality": 1.6427312454829868
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.2457,
+    "max_alpha": 255
+  },
+  {
+    "index": 48,
+    "key": "Canon_SukunaFugaThermobaric",
+    "tileable": true,
+    "selected_source": "Anime_fire_pillar_VFX_texture_8fa6d3aa.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_fire_pillar_VFX_texture_8fa6d3aa.jpg",
+      "Apocalyptic_fire_pillar_VFX_texture_d9c58d17.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 292882.0,
+      "contrast": 1.0,
+      "sharpness": 0.09466229379177094,
+      "center_dist": 0.015853602402074528,
+      "border_leak": 0.228729248046875,
+      "quality": 0.9833703887296359
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.3824,
+    "max_alpha": 255
+  },
+  {
+    "index": 49,
+    "key": "Canon_TojiInvertedSpearStar",
+    "tileable": false,
+    "selected_source": "Anime_slash_emblem_VFX_sprite_197261c5.jpg",
+    "candidate_count": 2,
+    "candidates": [
+      "Anime_slash_emblem_VFX_sprite_197261c5.jpg",
+      "Monochrome_supersonic_slash_embl\u2026_3d8994e3.jpg"
+    ],
+    "metrics": {
+      "is_png": 0.0,
+      "bytes": 215354.0,
+      "contrast": 1.0,
+      "sharpness": 0.06785651296377182,
+      "center_dist": 0.001200725393717371,
+      "border_leak": 0.0,
+      "quality": 1.2434168976250184
+    },
+    "max_corner_alpha": 0,
+    "foreground_fraction": 0.247,
+    "max_alpha": 255
+  }
+]

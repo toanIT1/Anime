@@ -141,9 +141,9 @@ function VFXEngine.SpawnCoreBeam(
 		"InnerCore",
 		Vector3.new(len, innerWidth, innerWidth),
 		cylCF,
-		coreColor,
+		coreColor:Lerp(shellColor, 0.45),
 		Enum.Material.Neon,
-		0.02,
+		0.25,
 		Enum.PartType.Cylinder,
 		beamModel
 	)
@@ -154,7 +154,7 @@ function VFXEngine.SpawnCoreBeam(
 		cylCF,
 		shellColor,
 		Enum.Material.Neon,
-		0.35,
+		0.45,
 		Enum.PartType.Cylinder,
 		beamModel
 	)
@@ -163,9 +163,9 @@ function VFXEngine.SpawnCoreBeam(
 		"MuzzleSphere",
 		Vector3.new(outerWidth * 1.45, outerWidth * 1.45, outerWidth * 1.45),
 		CFrame.new(originPos),
-		coreColor,
+		coreColor:Lerp(shellColor, 0.45),
 		Enum.Material.Neon,
-		0.08,
+		0.28,
 		Enum.PartType.Ball,
 		beamModel
 	)
@@ -175,7 +175,7 @@ function VFXEngine.SpawnCoreBeam(
 		CFrame.new(originPos),
 		shellColor,
 		Enum.Material.Neon,
-		0.48,
+		0.52,
 		Enum.PartType.Ball,
 		beamModel
 	)
@@ -183,17 +183,18 @@ function VFXEngine.SpawnCoreBeam(
 		"ImpactCap",
 		Vector3.new(outerWidth * 1.7, outerWidth * 1.7, outerWidth * 1.7),
 		CFrame.new(targetPos),
-		coreColor,
+		coreColor:Lerp(shellColor, 0.45),
 		Enum.Material.Neon,
-		0.15,
+		0.30,
 		Enum.PartType.Ball,
 		beamModel
 	)
 
 	local light = Instance.new("PointLight")
 	light.Color = shellColor
-	light.Range = math.clamp(outerWidth * 6, 12, 36)
-	light.Brightness = 3.2
+	light.Range = math.clamp(outerWidth * 6, 18, 36)
+	light.Brightness = 1.4
+	light.Shadows = false
 	light.Parent = muzzleSphere
 
 	-- Subtle widen punch-in then shrink-out at tail of sustain
@@ -287,9 +288,9 @@ function VFXEngine.SpawnCrescentSlash(
 	trail.Attachment0 = a0
 	trail.Attachment1 = a1
 	trail.Texture = TEX_WHITE_CIRCLE
-	trail.LightEmission = 1
+	trail.LightEmission = 0.62
 	trail.Lifetime = 0.24
-	trail.Color = ColorSequence.new(coreColor, edgeColor)
+	trail.Color = ColorSequence.new(coreColor:Lerp(edgeColor, 0.35), edgeColor)
 	trail.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.15),
 		NumberSequenceKeypoint.new(1, 1.0),
@@ -329,7 +330,7 @@ function VFXEngine.SpawnShockwaveRing(
 	thickness: number,
 	color: Color3,
 	duration: number,
-	segmentCount: number?
+	_segmentCount: number?
 ): Model?
 	if not VFXEngine.IsWithinCameraRange(centerCF.Position) then
 		return nil
@@ -340,68 +341,45 @@ function VFXEngine.SpawnShockwaveRing(
 	ringModel.Name = "VFX_ShockwaveRing"
 	ringModel.Parent = folder
 
-	local qScale = VFXEngine.GetQualityScale()
-	local baseSegs = segmentCount or 14
-	local segs = math.max(8, math.floor(baseSegs * qScale + 0.5))
-	local segParts: { Part } = {}
-
-	local function buildSegLen(r: number): number
-		return 2 * r * math.sin(math.pi / segs) + thickness * 0.28
-	end
-
-	local initLen = buildSegLen(startRadius)
-	for i = 1, segs do
-		local ang = (i - 1) * ((math.pi * 2) / segs)
-		local localPos = Vector3.new(math.cos(ang) * startRadius, 0, math.sin(ang) * startRadius)
-		local tangent = Vector3.new(-math.sin(ang), 0, math.cos(ang))
-		local segCF = centerCF * CFrame.lookAt(localPos, localPos + tangent)
-		local seg = makeVFXPart(
-			"RingSeg_" .. tostring(i),
-			Vector3.new(thickness, thickness * 0.7, initLen),
-			segCF,
-			color,
-			Enum.Material.Neon,
-			0.12,
-			nil,
-			ringModel
-		)
-		table.insert(segParts, seg)
-	end
+	local discRot = centerCF * CFrame.Angles(0, 0, math.rad(90))
+	local startDia = math.max(0.4, startRadius * 2)
+	local endDia = math.max(startDia, endRadius * 2)
+	local outerDisc = makeVFXPart(
+		"ShockDiscOuter",
+		Vector3.new(math.max(0.08, thickness * 0.65), startDia, startDia),
+		discRot,
+		color,
+		Enum.Material.Neon,
+		0.30,
+		Enum.PartType.Cylinder,
+		ringModel
+	)
+	local innerDisc = makeVFXPart(
+		"ShockDiscCore",
+		Vector3.new(math.max(0.05, thickness * 0.35), startDia * 0.72, startDia * 0.72),
+		discRot,
+		Color3.new(1, 1, 1):Lerp(color, 0.65),
+		Enum.Material.Neon,
+		0.45,
+		Enum.PartType.Cylinder,
+		ringModel
+	)
 
 	local safeDur = math.max(0.05, duration)
-	local startTime = os.clock()
-	local conn: RBXScriptConnection
-	conn = RunService.Heartbeat:Connect(function()
-		if not ringModel.Parent then
-			conn:Disconnect()
-			return
-		end
-		local t = math.clamp((os.clock() - startTime) / safeDur, 0, 1)
-		local eased = 1 - (1 - t) * (1 - t) * (1 - t)
-		local curR = startRadius + (endRadius - startRadius) * eased
-		local curThick = math.max(0.06, thickness * (1 - 0.65 * eased))
-		local curLen = buildSegLen(curR)
-		local alpha = 0.12 + 0.88 * (t * t)
-
-		for i, seg in ipairs(segParts) do
-			local ang = (i - 1) * ((math.pi * 2) / segs)
-			local localPos = Vector3.new(math.cos(ang) * curR, 0, math.sin(ang) * curR)
-			local tangent = Vector3.new(-math.sin(ang), 0, math.cos(ang))
-			seg.CFrame = centerCF * CFrame.lookAt(localPos, localPos + tangent)
-			seg.Size = Vector3.new(curThick, curThick * 0.7, curLen)
-			seg.Transparency = alpha
-		end
-
-		if t >= 1 then
-			conn:Disconnect()
-		end
-	end)
+	TweenService:Create(outerDisc, TweenInfo.new(safeDur, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.04, endDia, endDia),
+		Transparency = 1,
+	}):Play()
+	TweenService:Create(innerDisc, TweenInfo.new(safeDur * 0.85, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.03, endDia * 0.88, endDia * 0.88),
+		Transparency = 1,
+	}):Play()
 
 	Debris:AddItem(ringModel, safeDur + 0.05)
 	return ringModel
 end
 
--- 4. SpawnMagicSeal: Concentric 3D neon polygon rings + inscribed rotating geometric star
+-- 4. SpawnMagicSeal: Smooth glowing concentric cylinder circles + inscribed hexagram star
 function VFXEngine.SpawnMagicSeal(centerCF: CFrame, radius: number, color: Color3, duration: number): Model?
 	if not VFXEngine.IsWithinCameraRange(centerCF.Position) then
 		return nil
@@ -412,29 +390,21 @@ function VFXEngine.SpawnMagicSeal(centerCF: CFrame, radius: number, color: Color
 	sealModel.Name = "VFX_MagicSeal"
 	sealModel.Parent = folder
 
-	local qScale = VFXEngine.GetQualityScale()
-	local outerSegs = math.max(8, math.floor(14 * qScale + 0.5))
-	local innerSegs = math.max(6, math.floor(10 * qScale + 0.5))
+	local outerDisc = makeVFXPart(
+		"SealOuterRing",
+		Vector3.new(0.06, radius * 2, radius * 2),
+		centerCF * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		Enum.Material.Neon,
+		0.45,
+		Enum.PartType.Cylinder,
+		sealModel
+	)
 
 	type SealPartInfo = { Part: Part, LocalCF: CFrame }
 	local sealParts: { SealPartInfo } = {}
 
-	local function addRing(segs: number, r: number, thick: number)
-		local len = 2 * r * math.sin(math.pi / segs) + 0.15
-		for i = 1, segs do
-			local ang = (i - 1) * ((math.pi * 2) / segs)
-			local lp = Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r)
-			local tan = Vector3.new(-math.sin(ang), 0, math.cos(ang))
-			local lcf = CFrame.lookAt(lp, lp + tan)
-			local p = makeVFXPart("SealRing_" .. tostring(i), Vector3.new(thick, thick * 0.5, len), centerCF * lcf, color, Enum.Material.Neon, 0.18, nil, sealModel)
-			table.insert(sealParts, { Part = p, LocalCF = lcf })
-		end
-	end
-
-	addRing(outerSegs, radius, 0.28)
-	addRing(innerSegs, radius * 0.68, 0.22)
-
-	-- Inscribed 6-point hexagram (2 triangles)
+	-- Inscribed 6-point hexagram (2 triangles) using smooth cylinders
 	for tri = 0, 1 do
 		local rotOff = tri * (math.pi / 3)
 		for edge = 0, 2 do
@@ -443,8 +413,8 @@ function VFXEngine.SpawnMagicSeal(centerCF: CFrame, radius: number, color: Color
 			local p1 = Vector3.new(math.cos(a1) * radius * 0.94, 0, math.sin(a1) * radius * 0.94)
 			local p2 = Vector3.new(math.cos(a2) * radius * 0.94, 0, math.sin(a2) * radius * 0.94)
 			local mid = (p1 + p2) * 0.5
-			local lcf = CFrame.lookAt(mid, p2)
-			local bar = makeVFXPart("SealStarBar", Vector3.new(0.22, 0.14, (p2 - p1).Magnitude), centerCF * lcf, color, Enum.Material.Neon, 0.2, nil, sealModel)
+			local lcf = CFrame.lookAt(mid, p2) * CFrame.Angles(0, math.rad(90), 0)
+			local bar = makeVFXPart("SealStarBar", Vector3.new((p2 - p1).Magnitude, 0.18, 0.18), centerCF * lcf, color, Enum.Material.Neon, 0.2, Enum.PartType.Cylinder, sealModel)
 			table.insert(sealParts, { Part = bar, LocalCF = lcf })
 		end
 	end
@@ -461,9 +431,10 @@ function VFXEngine.SpawnMagicSeal(centerCF: CFrame, radius: number, color: Color
 		local t = math.clamp(elapsed / safeDur, 0, 1)
 		local spinCF = centerCF * CFrame.Angles(0, elapsed * 2.2, 0)
 		local fade = if t > 0.72 then (t - 0.72) / 0.28 else 0
+		outerDisc.Transparency = 0.45 + 0.55 * fade
 		for _, item in ipairs(sealParts) do
 			item.Part.CFrame = spinCF * item.LocalCF
-			item.Part.Transparency = 0.18 + 0.82 * fade
+			item.Part.Transparency = 0.2 + 0.8 * fade
 		end
 		if t >= 1 then
 			conn:Disconnect()
@@ -575,9 +546,9 @@ function VFXEngine.SpawnImpactStar(
 		"ImpactCoreBall",
 		Vector3.new(size * 0.32, size * 0.32, size * 0.32),
 		CFrame.new(position),
-		coreColor,
+		coreColor:Lerp(accentColor, 0.45),
 		Enum.Material.Neon,
-		0.05,
+		0.32,
 		Enum.PartType.Ball,
 		starModel
 	)
@@ -596,9 +567,9 @@ function VFXEngine.SpawnImpactStar(
 			"StarRay_" .. tostring(i),
 			Vector3.new(size * 0.16, size * 0.18, size * 0.45),
 			dirCF * CFrame.new(0, 0, -size * 0.25),
-			if i % 2 == 0 then coreColor else accentColor,
+			if i % 2 == 0 then coreColor:Lerp(accentColor, 0.35) else accentColor,
 			Enum.Material.Neon,
-			0.08,
+			0.28,
 			starModel
 		)
 		TweenService:Create(ray, fadeInfo, {
@@ -685,7 +656,7 @@ function VFXEngine.SpawnFlameAura(
 		NumberSequenceKeypoint.new(0, 0.35),
 		NumberSequenceKeypoint.new(1, 1.0),
 	})
-	smokeEmitter.LightEmission = 1
+	smokeEmitter.LightEmission = 0.55
 	smokeEmitter.Lifetime = NumberRange.new(0.35, 0.55)
 	smokeEmitter.Rate = math.floor(24 * VFXEngine.GetQualityScale())
 	smokeEmitter.Speed = NumberRange.new(4, 9)
@@ -695,9 +666,9 @@ function VFXEngine.SpawnFlameAura(
 	local sparkEmitter = Instance.new("ParticleEmitter")
 	sparkEmitter.Name = "AuraSparkParticles"
 	sparkEmitter.Texture = TEX_SPARKLES
-	sparkEmitter.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryColor)
+	sparkEmitter.Color = ColorSequence.new(primaryColor, secondaryColor)
 	sparkEmitter.Size = NumberSequence.new(0.45, 0)
-	sparkEmitter.LightEmission = 1
+	sparkEmitter.LightEmission = 0.65
 	sparkEmitter.Lifetime = NumberRange.new(0.3, 0.5)
 	sparkEmitter.Rate = math.floor(18 * VFXEngine.GetQualityScale())
 	sparkEmitter.Speed = NumberRange.new(6, 12)

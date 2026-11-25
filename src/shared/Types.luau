@@ -146,6 +146,7 @@ export type EnemyRuntimeState = {
 	EnemyId: string,
 	WorldId: WorldId,
 	IsBoss: boolean,
+	IsTrainingDummy: boolean?,
 	CurrentHP: number,
 	MaxHP: number,
 	Position: Vector3,
@@ -187,6 +188,15 @@ export type ServiceRegistry = {
 		GetActiveBuffMultipliers: (player: Player) -> { [string]: number },
 		ApplySquadBuff: (player: Player, buffKey: string, bonusValue: number, durationSec: number) -> (),
 		RebuildSquadRuntime: (player: Player) -> (),
+		PushDamageNumber: (
+			player: Player,
+			position: Vector3,
+			damage: number,
+			isCrit: boolean?,
+			isSkill: boolean?,
+			targetEnemyUID: string?,
+			isBlackFlash: boolean?
+		) -> (),
 	},
 	EnemyAIService: {
 		GetEnemiesInRadius: (worldOrArenaId: string, center: Vector3, radius: number) -> { EnemyRuntimeState },
@@ -197,7 +207,7 @@ export type ServiceRegistry = {
 		StunEnemiesInRadius: (worldOrArenaId: string, center: Vector3, radius: number, durationSec: number) -> number,
 	},
 	SkillAndReviveService: {
-		OnPlayerValidClickCharge: (player: Player, targetEnemyUID: string?) -> (),
+		TriggerUnitUltimate: (player: Player, unitGUID: string, targetEnemyUID: string?, targetPos: Vector3?) -> (),
 		KnockOutUnit: (player: Player, unitGUID: string) -> (),
 		InstantReviveAllUnits: (player: Player) -> (),
 	},
@@ -236,8 +246,8 @@ export type UnitDefinition = {
 	SkillName: string,
 	SkillTarget: SkillTargetType,
 	SkillMultiplier: number,
-	SkillClicksRequired: number,
 	SkillAoERadius: number,
+	SkillDuration: number?,
 	SkillHealPercent: number?,
 	SkillStunSec: number?,
 	SkillBleedPercent: number?,

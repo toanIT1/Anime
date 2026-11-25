@@ -12,16 +12,20 @@ local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local BASE_WALK_SPEED = 16
 local SPRINT_WALK_SPEED = 26
-local COMMANDER_CLICK_RANGE = 55
-local UNIT_ATTACK_RANGE = 55
+local COMMANDER_CLICK_RANGE = 75
+local ENEMY_FOCUS_LEASH_RANGE = 95
+local UNIT_ATTACK_RANGE = 75
 local ENEMY_SYNC_RADIUS = 300
 local SYNC_INTERVAL_SECONDS = 0.15
-local FORMATION_RADIUS = 4.0
+local FORMATION_RADIUS = 8.0
 local TELEPORT_SNAP_DISTANCE = 60
 local IDLE_SEARCH_RETRY_SECONDS = 0.25
-local MIN_UNIT_ATTACK_INTERVAL = 0.25
-local MAX_UNIT_ATTACK_INTERVAL = 2.0
-local BASE_SPEED_DIVISOR = 18
+local MIN_UNIT_ATTACK_INTERVAL = 0.62
+local MAX_UNIT_ATTACK_INTERVAL = 1.15
+local BASE_SPEED_DIVISOR = 20
+local BASIC_ATTACKS_PER_SKILL = 8
+local BLACK_FLASH_MULT = 1.35
+local BLACK_FLASH_CHANCE = 0.10
 local MAX_DAMAGE_EVENTS_PER_SYNC = 40
 local MAX_SKILL_EVENTS_PER_SYNC = 20
 
@@ -36,6 +40,8 @@ export type DamageNumberEvent = {
 	Amount: number,
 	IsCrit: boolean,
 	IsSkill: boolean,
+	IsBlackFlash: boolean?,
+	ComboStep: number?,
 	SourceType: string,
 	AttackerUnitGUID: string?,
 	TargetEnemyUID: string?,
@@ -55,11 +61,16 @@ type PlayerCombatSession = {
 	Mode: Types.ActiveMode,
 	ArenaId: string?,
 	CurrentWorldOrArenaId: string,
+	FocusedEnemyUID: string?,
+	FocusedApproachOrigin: Vector3?,
+	ManualDisengaged: boolean,
+	AutoClickEnabled: boolean,
 	IsSprinting: boolean,
 	SquadInitialized: boolean,
 	SquadStates: { [string]: Types.UnitCombatRuntimeState },
 	SquadOrder: { string },
 	UnitNextAttackClock: { [string]: number },
+	UnitSkillEndClock: { [string]: number },
 	Buffs: { [string]: BuffEntry },
 	PendingDamageNumbers: { DamageNumberEvent },
 	PendingSkillEvents: { SkillEventPayload },
@@ -135,12 +146,12 @@ local function computeFormationPosition(cmdPos: Vector3, cmdLook: Vector3, index
 
 	local angle = 0
 	if total > 1 then
-		local halfSpread = math.rad(math.min(65, 25 * (total - 1)))
+		local halfSpread = math.rad(math.min(78, 26 * (total - 1)))
 		local t = (index - 1) / (total - 1)
 		angle = -halfSpread + (2 * halfSpread * t)
 	end
 
-	local radius = FORMATION_RADIUS + math.max(0, total - 3) * 0.7
+	local radius = FORMATION_RADIUS + math.max(0, total - 2) * 0.85
 	local offset = (-flatForward * math.cos(angle) + flatRight * math.sin(angle)) * radius
 	return cmdPos + offset
 end
@@ -208,11 +219,16 @@ local function getOrCreateSession(player: Player): PlayerCombatSession?
 		Mode = "OpenWorld",
 		ArenaId = nil,
 		CurrentWorldOrArenaId = "Lobby",
+		FocusedEnemyUID = nil,
+		FocusedApproachOrigin = nil,
+		ManualDisengaged = false,
+		AutoClickEnabled = false,
 		IsSprinting = false,
 		SquadInitialized = false,
 		SquadStates = {},
 		SquadOrder = {},
 		UnitNextAttackClock = {},
+		UnitSkillEndClock = {},
 		Buffs = {},
 		PendingDamageNumbers = {},
 		PendingSkillEvents = {},
@@ -247,6 +263,7 @@ local function cleanupPlayerSession(player: Player)
 		table.clear(session.SquadStates)
 		table.clear(session.SquadOrder)
 		table.clear(session.UnitNextAttackClock)
+		table.clear(session.UnitSkillEndClock)
 		table.clear(session.Buffs)
 		table.clear(session.PendingDamageNumbers)
 		table.clear(session.PendingSkillEvents)
@@ -471,6 +488,7 @@ function CombatService.RebuildSquadRuntime(player: Player)
 
 	local newStates: { [string]: Types.UnitCombatRuntimeState } = {}
 	local newAttackClocks: { [string]: number } = {}
+	local newSkillEndClocks: { [string]: number } = {}
 	local total = #validGUIDs
 
 	for idx, unitGUID in ipairs(validGUIDs) do
@@ -497,6 +515,7 @@ function CombatService.RebuildSquadRuntime(player: Player)
 				Position = oldState.Position,
 			}
 			newAttackClocks[unitGUID] = session.UnitNextAttackClock[unitGUID] or 0
+			newSkillEndClocks[unitGUID] = session.UnitSkillEndClock[unitGUID] or 0
 		else
 			newStates[unitGUID] = {
 				GUID = unitGUID,
@@ -510,17 +529,27 @@ function CombatService.RebuildSquadRuntime(player: Player)
 				Position = computeFormationPosition(cmdPos, cmdLook, idx, total),
 			}
 			newAttackClocks[unitGUID] = 0
+			newSkillEndClocks[unitGUID] = 0
 		end
 	end
 
 	session.SquadStates = newStates
 	session.SquadOrder = validGUIDs
 	session.UnitNextAttackClock = newAttackClocks
+	session.UnitSkillEndClock = newSkillEndClocks
 
 	applyCommanderWalkSpeed(session)
 end
 
-function CombatService.PushDamageNumber(player: Player, position: Vector3, damage: number, isCrit: boolean?, isSkill: boolean?, targetEnemyUID: string?)
+function CombatService.PushDamageNumber(
+	player: Player,
+	position: Vector3,
+	damage: number,
+	isCrit: boolean?,
+	isSkill: boolean?,
+	targetEnemyUID: string?,
+	isBlackFlash: boolean?
+)
 	local session = sessions[player]
 	if not session then
 		return
@@ -532,6 +561,7 @@ function CombatService.PushDamageNumber(player: Player, position: Vector3, damag
 		Amount = roundedDamage,
 		IsCrit = isCrit == true,
 		IsSkill = isSkill == true,
+		IsBlackFlash = isBlackFlash == true,
 		SourceType = if isSkill then "UnitSkill" else "UnitAttack",
 		TargetEnemyUID = targetEnemyUID,
 		Timestamp = os.clock(),
@@ -587,16 +617,33 @@ local function onPlayerClickAttack(player: Player, payload: any)
 	end
 
 	local requestedEnemyUID: string? = nil
+	local clearIfEmpty = false
+	local toggleOnly = false
 	if type(payload) == "string" then
 		if Remotes.Validators.IsNonEmptyString(payload, 64) then
 			requestedEnemyUID = payload :: string
 		end
 	elseif type(payload) == "table" then
 		local tbl = payload :: { [string]: any }
+		if type(tbl.AutoClickEnabled) == "boolean" then
+			local hasAutoPass = profile.OwnedGamepasses ~= nil and profile.OwnedGamepasses["GP_AutoClick"] == true
+			session.AutoClickEnabled = hasAutoPass and (tbl.AutoClickEnabled == true)
+			if session.AutoClickEnabled then
+				session.ManualDisengaged = false
+			end
+		end
+		toggleOnly = (tbl.ToggleOnly == true)
+		clearIfEmpty = (tbl.ClearIfEmpty == true)
 		local candidate = tbl.TargetEnemyUID or tbl.targetEnemyUID or tbl.EnemyUID or tbl.enemyUID
 		if Remotes.Validators.IsNonEmptyString(candidate, 64) then
 			requestedEnemyUID = candidate :: string
 		end
+	elseif payload == nil then
+		clearIfEmpty = true
+	end
+
+	if toggleOnly then
+		return
 	end
 
 	local cmdPos = cmdRoot.Position
@@ -604,7 +651,8 @@ local function onPlayerClickAttack(player: Player, payload: any)
 
 	local targetEnemy: Types.EnemyRuntimeState? = nil
 	if requestedEnemyUID then
-		local nearby = services.EnemyAIService.GetEnemiesInRadius(worldOrArenaId, cmdPos, COMMANDER_CLICK_RANGE)
+		local searchRadius = if requestedEnemyUID == session.FocusedEnemyUID then ENEMY_FOCUS_LEASH_RANGE else COMMANDER_CLICK_RANGE
+		local nearby = services.EnemyAIService.GetEnemiesInRadius(worldOrArenaId, cmdPos, searchRadius)
 		for _, enemy in ipairs(nearby) do
 			if enemy.EnemyUID == requestedEnemyUID and enemy.CurrentHP > 0 then
 				targetEnemy = enemy
@@ -613,33 +661,26 @@ local function onPlayerClickAttack(player: Player, payload: any)
 		end
 	end
 
-	if not targetEnemy then
-		targetEnemy = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, cmdPos, COMMANDER_CLICK_RANGE)
-	end
-
-	local matchedEnemyUID: string? = nil
+	local prevFocused = session.FocusedEnemyUID
 	if targetEnemy then
-		matchedEnemyUID = targetEnemy.EnemyUID
-		local activeBuffs = CombatService.GetActiveBuffMultipliers(player)
-		local cmdDmgBuff, _ = extractCombatBuffs(activeBuffs)
-		local clickDamage = StatCalculator.CalculateCommanderClickDamage(profile, session.SquadStates, cmdDmgBuff)
-
-		local applied = services.EnemyAIService.ApplyDamageToEnemy(player, targetEnemy.EnemyUID, clickDamage)
-		if applied then
-			pushDamageNumberInternal(session, {
-				Position = targetEnemy.Position,
-				Damage = clickDamage,
-				Amount = clickDamage,
-				IsCrit = false,
-				IsSkill = false,
-				SourceType = "CommanderClick",
-				TargetEnemyUID = targetEnemy.EnemyUID,
-				Timestamp = os.clock(),
-			})
+		if session.FocusedEnemyUID == targetEnemy.EnemyUID then
+			-- Second click on the same target toggles attack OFF cleanly
+			session.FocusedEnemyUID = nil
+			session.FocusedApproachOrigin = nil
+			session.ManualDisengaged = true
+		else
+			session.FocusedEnemyUID = targetEnemy.EnemyUID
+			session.FocusedApproachOrigin = cmdPos
+			session.ManualDisengaged = false
 		end
+	elseif clearIfEmpty then
+		session.FocusedEnemyUID = nil
+		session.FocusedApproachOrigin = nil
 	end
 
-	services.SkillAndReviveService.OnPlayerValidClickCharge(player, matchedEnemyUID)
+	if session.FocusedEnemyUID ~= prevFocused then
+		session.LastSyncClock = 0
+	end
 end
 
 local function onToggleSprint(player: Player, payload: any)
@@ -695,7 +736,13 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 
 	local cmdRoot, humanoid = getCommanderParts(player)
 	local cmdPos: Vector3? = nil
+	local prevWorld = session.CurrentWorldOrArenaId
 	local worldOrArenaId = getPlayerWorldOrArenaId(session, if cmdRoot then cmdRoot.Position else nil)
+	if worldOrArenaId ~= prevWorld then
+		session.ManualDisengaged = false
+		session.FocusedEnemyUID = nil
+		session.FocusedApproachOrigin = nil
+	end
 	session.CurrentWorldOrArenaId = worldOrArenaId
 	local cachedActiveBuffs: { [string]: number }? = nil
 
@@ -704,12 +751,40 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 		local rootLook = cmdRoot.CFrame.LookVector
 		cmdPos = rootPos
 
+		local focusedEnemy: Types.EnemyRuntimeState? = nil
+		if session.FocusedEnemyUID then
+			local inFocusRange = services.EnemyAIService.GetEnemiesInRadius(worldOrArenaId, rootPos, ENEMY_FOCUS_LEASH_RANGE)
+			for _, enemy in ipairs(inFocusRange) do
+				if enemy.EnemyUID == session.FocusedEnemyUID and enemy.CurrentHP > 0 then
+					focusedEnemy = enemy
+					break
+				end
+			end
+			if not focusedEnemy then
+				session.FocusedEnemyUID = nil
+				session.FocusedApproachOrigin = nil
+			end
+		end
+
+		local hasAutoClickPass = if profile and profile.OwnedGamepasses then (profile.OwnedGamepasses["GP_AutoClick"] == true) else false
+		local autoAcquire = (not session.ManualDisengaged) and ((worldOrArenaId ~= "Lobby") or (session.AutoClickEnabled and hasAutoClickPass))
+		local engageAnchorEnemy: Types.EnemyRuntimeState? = focusedEnemy
+		if not engageAnchorEnemy and autoAcquire then
+			engageAnchorEnemy = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, rootPos, UNIT_ATTACK_RANGE)
+		end
+
 		local total = #session.SquadOrder
-		local lerpAlpha = math.min(1, dt * 10)
+		local engageApproach = session.FocusedApproachOrigin or rootPos
 		for idx, unitGUID in ipairs(session.SquadOrder) do
 			local state = session.SquadStates[unitGUID]
 			if state then
-				local targetPos = computeFormationPosition(rootPos, rootLook, idx, total)
+				local isCastingSkill = (session.UnitSkillEndClock[unitGUID] or 0) > now
+				local lerpAlpha = if isCastingSkill and GameConfig.RANGED_STANDOFF_UNITS[state.UnitId]
+					then math.min(1, dt * 14)
+					else math.min(1, dt * 10)
+				local targetPos = if engageAnchorEnemy and not state.IsKnockedOut
+					then GameConfig.ComputeCombatEngagePos(engageAnchorEnemy.Position, engageApproach, idx, total, state.UnitId, isCastingSkill)
+					else computeFormationPosition(rootPos, rootLook, idx, total)
 				if (state.Position - targetPos).Magnitude > TELEPORT_SNAP_DISTANCE then
 					state.Position = targetPos
 				else
@@ -730,30 +805,51 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 					if now >= nextAttack then
 						local unit = profile.Units[unitGUID]
 						if unit then
-							local target = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, state.Position, UNIT_ATTACK_RANGE)
+							local target: Types.EnemyRuntimeState? = focusedEnemy
+							if not target and autoAcquire then
+								target = services.EnemyAIService.GetNearestAliveEnemy(worldOrArenaId, state.Position, UNIT_ATTACK_RANGE)
+							end
 							if target then
 								local stats = StatCalculator.CalculateUnitFinalStats(unit, profile, cmdDmgBuff)
 								local effectiveSpeed = math.max(1, stats.Speed * (1 + speedBuff))
 								local interval = math.clamp(BASE_SPEED_DIVISOR / effectiveSpeed, MIN_UNIT_ATTACK_INTERVAL, MAX_UNIT_ATTACK_INTERVAL)
-								session.UnitNextAttackClock[unitGUID] = now + interval
 
-								local isCrit = rng:NextNumber() < stats.CritRate
-								local rawDamage = if isCrit then stats.Damage * stats.CritDamage else stats.Damage
-								local finalDamage = math.max(1, math.floor(rawDamage + 0.5))
+								if state.ClickCharge < BASIC_ATTACKS_PER_SKILL then
+									state.ClickCharge += 1
+									local comboStep = ((state.ClickCharge - 1) % 4) + 1
+									session.UnitNextAttackClock[unitGUID] = now + interval
 
-								local applied = services.EnemyAIService.ApplyDamageToEnemy(player, target.EnemyUID, finalDamage)
-								if applied then
-									pushDamageNumberInternal(session, {
-										Position = target.Position,
-										Damage = finalDamage,
-										Amount = finalDamage,
-										IsCrit = isCrit,
-										IsSkill = false,
-										SourceType = "UnitAttack",
-										AttackerUnitGUID = unitGUID,
-										TargetEnemyUID = target.EnemyUID,
-										Timestamp = now,
-									})
+									local isJJK = string.sub(state.UnitId, 1, 4) == "JJK_"
+									local isBlackFlash = isJJK and (rng:NextNumber() < BLACK_FLASH_CHANCE)
+									local isCrit = isBlackFlash or (rng:NextNumber() < stats.CritRate)
+									local rawDamage = if isBlackFlash
+										then (stats.Damage * stats.CritDamage * BLACK_FLASH_MULT)
+										elseif isCrit then (stats.Damage * stats.CritDamage)
+										else stats.Damage
+									local finalDamage = math.max(1, math.floor(rawDamage + 0.5))
+
+									local applied = services.EnemyAIService.ApplyDamageToEnemy(player, target.EnemyUID, finalDamage)
+									if applied then
+										pushDamageNumberInternal(session, {
+											Position = target.Position,
+											Damage = finalDamage,
+											Amount = finalDamage,
+											IsCrit = isCrit,
+											IsSkill = false,
+											IsBlackFlash = isBlackFlash,
+											ComboStep = comboStep,
+											SourceType = "UnitAttack",
+											AttackerUnitGUID = unitGUID,
+											TargetEnemyUID = target.EnemyUID,
+											Timestamp = now,
+										})
+									end
+								else
+									state.ClickCharge = 0
+									local skillDur = GameConfig.GetUnitSkillDuration(state.UnitId)
+									session.UnitSkillEndClock[unitGUID] = now + skillDur
+									session.UnitNextAttackClock[unitGUID] = now + skillDur + 0.25
+									services.SkillAndReviveService.TriggerUnitUltimate(player, unitGUID, target.EnemyUID, target.Position)
 								end
 							else
 								session.UnitNextAttackClock[unitGUID] = now + IDLE_SEARCH_RETRY_SECONDS
@@ -809,6 +905,7 @@ local function stepPlayerCombat(session: PlayerCombatSession, dt: number, now: n
 			syncEvent:FireClient(player, {
 				Mode = session.Mode,
 				WorldOrArenaId = worldOrArenaId,
+				FocusedEnemyUID = session.FocusedEnemyUID,
 				SquadStates = session.SquadStates,
 				Units = session.SquadStates,
 				PlayerSquads = playerSquadsMap,
