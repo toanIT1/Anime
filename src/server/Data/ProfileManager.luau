@@ -7,14 +7,16 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
+local ProfileMigration = require(script.Parent.ProfileMigration)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-local DATASTORE_NAME = "AnimeMultiverseSquad_PlayerData_v1"
+local DATASTORE_NAME = "AnimeMultiverseSquad_PlayerData_v2"
 local SESSION_LOCK_TIMEOUT_SECONDS = 300
 local MAX_LOAD_ATTEMPTS = 8
 local LOAD_RETRY_DELAY_SECONDS = 1.5
 local BIND_TO_CLOSE_TIMEOUT_SECONDS = 25
+local MAX_OFFLINE_MINE_SECONDS = 86400 -- 24h offline cap per collection window
 
 local SERVER_SESSION_ID: string = if game.JobId ~= ""
 	then game.JobId
@@ -22,12 +24,7 @@ local SERVER_SESSION_ID: string = if game.JobId ~= ""
 
 local VALID_CURRENCIES: { [string]: boolean } = {
 	TowerCoin = true,
-	Gold = true,
 	Gems = true,
-	TrialShards = true,
-	RaidShards = true,
-	RaidTickets = true,
-	ExpEssence = true,
 }
 
 type StoredRecord = {
@@ -44,57 +41,81 @@ type PlayerSessionState = {
 	Removed: boolean,
 	LockAcquired: boolean,
 	LockReleased: boolean,
+	TeleportLocked: boolean,
 	LastSaveTime: number,
 }
 
+local function makeDefaultMineZones(): { [number]: Types.MineZoneSaveState }
+	local nowUnix = os.time()
+	return {
+		[1] = {
+			ZoneIndex = 1,
+			Unlocked = true,
+			AssignedUnitGUIDs = {},
+			StoredOres = {},
+			LastTickUnix = nowUnix,
+			StorageLevel = 1,
+			SpeedLevel = 1,
+			SlotLevel = 1,
+		},
+		[2] = {
+			ZoneIndex = 2,
+			Unlocked = false,
+			AssignedUnitGUIDs = {},
+			StoredOres = {},
+			LastTickUnix = nowUnix,
+			StorageLevel = 1,
+			SpeedLevel = 1,
+			SlotLevel = 1,
+		},
+		[3] = {
+			ZoneIndex = 3,
+			Unlocked = false,
+			AssignedUnitGUIDs = {},
+			StoredOres = {},
+			LastTickUnix = nowUnix,
+			StorageLevel = 1,
+			SpeedLevel = 1,
+			SlotLevel = 1,
+		},
+	}
+end
+
 local DEFAULT_PROFILE_TEMPLATE: Types.PlayerProfileData = {
 	Currencies = {
-		TowerCoin = 500,
-		Gold = 500,
+		TowerCoin = 600,
 		Gems = 150,
-		TrialShards = 0,
-		RaidShards = 0,
-		RaidTickets = 0,
-		ExpEssence = 5,
 	},
 	Materials = {},
-	UnlockedWorlds = {
-		Lobby = true,
-		DragonBall = true,
-		OnePiece = true,
-		JujutsuKaisen = true,
-		MiningZone = true,
-	} :: { [Types.WorldId]: boolean },
-	UnlockedMineZones = {
+	ActiveConsumableUntil = {},
+	HighestTowerFloor = 0,
+	UnlockedCheckpoints = {
 		[1] = true,
 	},
-	PickaxeLevel = 1,
-	TowerProgress = {
-		HighestClearedFloor = 0,
-		UnlockedCheckpoint = 1,
-		FirstClearedBossFloors = {},
+	ClaimedTowerMilestones = {},
+	CompletedTowerChapters = {},
+	TraitLockPrefs = {
+		Legendary = true,
+		Mythical = true,
 	},
-	MineState = {
-		MineLevel = 1,
-		StorageLevel = 1,
-		LastCollectUnix = 0,
-		MineBoostExpiresUnix = 0,
-		AssignedUnits = {},
+	BattleDropStock = {
+		FireBomb = 2,
+		FrostBomb = 2,
+		EnergyOrb = 2,
 	},
+	SoulTowerLevel = 1,
+	ForgeLevel = 1,
+	ForgeXP = 0,
+	MineZones = makeDefaultMineZones(),
+	TowerFormation = {},
 
 	Units = {},
 	Equipments = {},
 	ActiveSquad = {},
 	SquadPresets = {},
-	EquippedCommanderSkill = "HealShield" :: Types.CommanderSkillId,
-	CommanderSkillLevels = {
-		HealShield = 1,
-		RageBuff = 0,
-		ShockwaveStun = 0,
-	} :: { [Types.CommanderSkillId]: number },
 
 	DiscoveredIndex = {},
-	ClaimedWorldIndexRewards = {},
+	ClaimedSeriesIndexRewards = {},
 	PityCounters = {
 		Legendary = 0,
 		Mythical = 0,
@@ -110,21 +131,22 @@ local DEFAULT_PROFILE_TEMPLATE: Types.PlayerProfileData = {
 	Achievements = {
 		PlaytimeSeconds = 0,
 		MonstersKilled = 0,
-		HighestTrialWave = 0,
-		TotalEggsOpened = 0,
-		TotalRaidsCleared = 0,
+		HighestTowerFloor = 0,
+		TotalSummons = 0,
+		TotalBossesCleared = 0,
 		ClaimedTiers = {
 			Playtime = 0,
 			Kills = 0,
-			Trial = 0,
-			Eggs = 0,
-			Raids = 0,
+			TowerFloor = 0,
+			Summons = 0,
+			TowerBosses = 0,
 		} :: { [Types.AchievementBranch]: number },
 	},
 
 	DailyTracking = {
 		LastDayKeyUTC = 0,
 		PotentialResetBPlusCountToday = 0,
+		DailyRaidRunsToday = 0,
 		LoginStreak = 1,
 		ClaimedDailyLoginToday = false,
 		OnlineSecondsToday = 0,
@@ -144,12 +166,12 @@ local DEFAULT_PROFILE_TEMPLATE: Types.PlayerProfileData = {
 		HideOtherVFX = false,
 		HideAuras = false,
 		ShowDamageNumbers = true,
+		VFXQuality = "High",
 	},
 }
 
 local ProfileManager = {}
 
-local serviceRegistry: Types.ServiceRegistry? = nil
 local initialized = false
 local started = false
 local isShuttingDown = false
@@ -238,14 +260,11 @@ end
 
 local function serializeProfileForStore(profile: Types.PlayerProfileData): { [string]: any }
 	local serialized = sanitizeForDataStore(profile) :: { [string]: any }
-	serialized.UnlockedMineZones = serializeNumberMap(profile.UnlockedMineZones)
+	serialized.UnlockedCheckpoints = serializeNumberMap(profile.UnlockedCheckpoints)
+	serialized.ClaimedTowerMilestones = serializeNumberMap(profile.ClaimedTowerMilestones or {})
+	serialized.CompletedTowerChapters = serializeNumberMap(profile.CompletedTowerChapters or {})
+	serialized.MineZones = serializeNumberMap(profile.MineZones)
 	serialized.SquadPresets = serializeNumberMap(profile.SquadPresets)
-	if type(serialized.TowerProgress) == "table" and profile.TowerProgress then
-		serialized.TowerProgress.FirstClearedBossFloors = serializeNumberMap(profile.TowerProgress.FirstClearedBossFloors)
-	end
-	if type(serialized.MineState) == "table" and profile.MineState then
-		serialized.MineState.AssignedUnits = serializeNumberMap(profile.MineState.AssignedUnits)
-	end
 	if type(serialized.DailyTracking) == "table" then
 		serialized.DailyTracking.ClaimedOnlineRewardsToday =
 			serializeNumberMap(profile.DailyTracking.ClaimedOnlineRewardsToday)
@@ -282,19 +301,91 @@ local function reconcileTable(targetRaw: any, templateRaw: any)
 	end
 end
 
-local function reconcileProfileData(rawData: any): Types.PlayerProfileData
+local function grantStarterUnitsIfEmpty(profile: Types.PlayerProfileData)
+	if next(profile.Units) ~= nil then
+		return
+	end
+	local starterIds = { "Luffy", "Gon" }
+	local nowUnix = os.time()
+	for idx, unitId in ipairs(starterIds) do
+		if GameConfig.Units[unitId] then
+			local guid = HttpService:GenerateGUID(false)
+			profile.Units[guid] = {
+				GUID = guid,
+				UnitId = unitId,
+				Potential = "C",
+				StatRanks = { Damage = "C", HP = "C", Speed = "C" },
+				IsEvolved = false,
+				IsLocked = false,
+				EquippedGear = {},
+				ObtainedAt = nowUnix,
+			}
+			profile.DiscoveredIndex[unitId] = true
+			table.insert(profile.ActiveSquad, guid)
+			profile.TowerFormation[guid] = { Row = idx + 1, Col = 3 }
+		end
+	end
+end
+
+local function applyOfflineMineProgress(profile: Types.PlayerProfileData, nowUnix: number)
+	local luckyBonus = if profile.OwnedGamepasses and profile.OwnedGamepasses.GP_LuckyMiner == true then 1.5 else 1.0
+
+	for zoneIndex = 1, 3 do
+		local zoneCfg = GameConfig.Mining.Zones[zoneIndex]
+		local zoneState = profile.MineZones[zoneIndex]
+		if zoneCfg and zoneState and zoneState.Unlocked then
+			local lastTick = zoneState.LastTickUnix or nowUnix
+			local elapsed = math.clamp(nowUnix - lastTick, 0, MAX_OFFLINE_MINE_SECONDS)
+			if elapsed >= 1 and #zoneState.AssignedUnitGUIDs > 0 then
+				local speedMult = GameConfig.Mining.GetSpeedMultiplier(zoneState.SpeedLevel) * luckyBonus
+				local totalUnitMult = 0
+				for _, unitGUID in ipairs(zoneState.AssignedUnitGUIDs) do
+					local unit = profile.Units[unitGUID]
+					if unit then
+						local def = GameConfig.Units[unit.UnitId]
+						local rMult = if def then (GameConfig.Mining.RaritySpeedMultiplier[def.Rarity] or 1.0) else 1.0
+						totalUnitMult += rMult
+					end
+				end
+
+				if totalUnitMult > 0 then
+					local storageCap = GameConfig.Mining.GetZoneStorageCap(zoneIndex, zoneState.StorageLevel)
+					local currentStoredTotal = 0
+					for _, amt in pairs(zoneState.StoredOres) do
+						currentStoredTotal += math.max(0, amt)
+					end
+					local remainingCap = math.max(0, storageCap - currentStoredTotal)
+					if remainingCap > 0 then
+						local minutes = elapsed / 60
+						for _, oreEntry in ipairs(zoneCfg.Ores) do
+							if remainingCap <= 0 then
+								break
+							end
+							local produced = math.floor(oreEntry.BasePerMinPerUnit * totalUnitMult * speedMult * minutes)
+							if produced > 0 then
+								local add = math.min(produced, remainingCap)
+								zoneState.StoredOres[oreEntry.OreId] = (zoneState.StoredOres[oreEntry.OreId] or 0) + add
+								remainingCap -= add
+							end
+						end
+					end
+				end
+			end
+			zoneState.LastTickUnix = nowUnix
+		end
+	end
+end
+
+local function reconcileProfileData(rawData: any, atUnix: number?): ProfileMigration.ServerProfile
 	local working: { [string]: any } = if type(rawData) == "table"
 		then deepCopy(rawData)
 		else {}
 
-	working.UnlockedMineZones = deserializeNumberMap(working.UnlockedMineZones)
+	working.UnlockedCheckpoints = deserializeNumberMap(working.UnlockedCheckpoints)
+	working.ClaimedTowerMilestones = deserializeNumberMap(working.ClaimedTowerMilestones)
+	working.CompletedTowerChapters = deserializeNumberMap(working.CompletedTowerChapters)
+	working.MineZones = deserializeNumberMap(working.MineZones)
 	working.SquadPresets = deserializeNumberMap(working.SquadPresets)
-	if type(working.TowerProgress) == "table" then
-		working.TowerProgress.FirstClearedBossFloors = deserializeNumberMap(working.TowerProgress.FirstClearedBossFloors)
-	end
-	if type(working.MineState) == "table" then
-		working.MineState.AssignedUnits = deserializeNumberMap(working.MineState.AssignedUnits)
-	end
 	if type(working.DailyTracking) == "table" then
 		working.DailyTracking.ClaimedOnlineRewardsToday =
 			deserializeNumberMap(working.DailyTracking.ClaimedOnlineRewardsToday)
@@ -302,63 +393,24 @@ local function reconcileProfileData(rawData: any): Types.PlayerProfileData
 
 	reconcileTable(working, DEFAULT_PROFILE_TEMPLATE)
 
-	local profile = (working :: any) :: Types.PlayerProfileData
+	local now = atUnix or os.time()
+	local profile = ProfileMigration.Normalize(working :: Types.PlayerProfileData, now)
 
-	-- v2 Migration: sync TowerCoin <-> Gold, migrate legacy PickaxeLevel, strip legacy Boots/Necklace
-	local rawCurrencies = profile.Currencies :: any
-	if (rawCurrencies.TowerCoin or 0) == 0 and (rawCurrencies.Gold or 0) > 0 then
-		rawCurrencies.TowerCoin = rawCurrencies.Gold
-	end
-	rawCurrencies.Gold = rawCurrencies.TowerCoin or 0
+	-- Core Tower, Soul Tower, Forge & Mine invariants
+	profile.UnlockedCheckpoints[1] = true
+	profile.SoulTowerLevel = math.clamp(math.floor(profile.SoulTowerLevel or 1), 1, GameConfig.ServerLimits.MaxSoulTowerLevel)
+	profile.ForgeLevel = math.clamp(math.floor(profile.ForgeLevel or 1), 1, GameConfig.ServerLimits.MaxForgeLevel)
+	profile.ForgeXP = math.max(0, math.floor(profile.ForgeXP or 0))
+	profile.HighestTowerFloor = math.clamp(math.floor(profile.HighestTowerFloor or 0), 0, GameConfig.ServerLimits.TowerMaxFloor)
 
-	if profile.MineState then
-		if profile.MineState.LastCollectUnix <= 0 then
-			profile.MineState.LastCollectUnix = os.time()
+	for z = 1, 3 do
+		if not profile.MineZones[z] then
+			profile.MineZones[z] = makeDefaultMineZones()[z]
 		end
-		if profile.MineState.MineLevel <= 1 and (profile.PickaxeLevel or 1) > 1 then
-			profile.MineState.MineLevel = math.clamp(math.ceil(profile.PickaxeLevel / 2), 1, 5)
+		profile.MineZones[z].ZoneIndex = z
+		if z == 1 then
+			profile.MineZones[z].Unlocked = true
 		end
-	end
-
-	-- Ensure every unit has Stars >= 1 and clean legacy Boots/Necklace
-	for _, u in pairs(profile.Units) do
-		if type(u.Stars) ~= "number" or u.Stars < 1 then
-			u.Stars = 1
-		end
-		if u.EquippedGear then
-			local g = u.EquippedGear :: any
-			g.Boots = nil
-			g.Necklace = nil
-		end
-	end
-	for equipGUID, eq in pairs(profile.Equipments) do
-		local slotStr = tostring(eq.Slot)
-		if slotStr == "Boots" or slotStr == "Necklace" then
-			profile.Equipments[equipGUID] = nil
-			rawCurrencies.TowerCoin = (rawCurrencies.TowerCoin or 0) + 600
-			rawCurrencies.Gold = rawCurrencies.TowerCoin
-		else
-			eq.Rarity = "Standard"
-		end
-	end
-
-	-- Core world/mining/commander invariants
-	profile.UnlockedWorlds.Lobby = true
-	profile.UnlockedWorlds.DragonBall = true
-	profile.UnlockedWorlds.MiningZone = true
-	if profile.UnlockedMineZones[1] ~= true then
-		profile.UnlockedMineZones[1] = true
-	end
-	if profile.PickaxeLevel < 1 then
-		profile.PickaxeLevel = 1
-	end
-
-	local skillsTable = (GameConfig.CommanderSkills :: any) :: { [string]: any }
-	if not skillsTable[profile.EquippedCommanderSkill] then
-		profile.EquippedCommanderSkill = "HealShield"
-	end
-	if (profile.CommanderSkillLevels.HealShield or 0) < 1 then
-		profile.CommanderSkillLevels.HealShield = 1
 	end
 
 	-- Alternating single-bar pity invariant (Legendary <-> Mythical)
@@ -375,7 +427,7 @@ local function reconcileProfileData(rawData: any): Types.PlayerProfileData
 	end
 
 	-- Clamp numeric currency floors
-	local currenciesMap = (profile.Currencies :: any) :: { [string]: number }
+	local currenciesMap = profile.Currencies :: { [string]: number }
 	for currencyKey, _ in pairs(VALID_CURRENCIES) do
 		local val = currenciesMap[currencyKey]
 		if type(val) ~= "number" or not isFiniteNumber(val) or val < 0 then
@@ -388,6 +440,9 @@ local function reconcileProfileData(rawData: any): Types.PlayerProfileData
 	elseif profile.DailyTracking.LoginStreak > 7 then
 		profile.DailyTracking.LoginStreak = 7
 	end
+
+	grantStarterUnitsIfEmpty(profile)
+	applyOfflineMineProgress(profile, now)
 
 	return profile
 end
@@ -403,6 +458,7 @@ local function reconcileDailyTracking(profile: Types.PlayerProfileData): boolean
 
 	if currentDayKey > lastDay then
 		daily.PotentialResetBPlusCountToday = 0
+		daily.DailyRaidRunsToday = 0
 		daily.ClaimedDailyLoginToday = false
 		daily.OnlineSecondsToday = 0
 		daily.ClaimedOnlineRewardsToday = {}
@@ -453,6 +509,9 @@ local function extractDeltaData(profile: Types.PlayerProfileData, category: stri
 			Equipments = profile.Equipments,
 			ActiveSquad = profile.ActiveSquad,
 			SquadPresets = profile.SquadPresets,
+			Currencies = profile.Currencies,
+			Materials = profile.Materials,
+			ActiveConsumableUntil = profile.ActiveConsumableUntil,
 		}
 	elseif category == "Gacha" then
 		return {
@@ -462,26 +521,39 @@ local function extractDeltaData(profile: Types.PlayerProfileData, category: stri
 			DiscoveredIndex = profile.DiscoveredIndex,
 			AutoGacha = profile.AutoGacha,
 		}
-	elseif category == "Commander" or category == "CommanderSkills" then
-		return {
-			EquippedCommanderSkill = profile.EquippedCommanderSkill,
-			CommanderSkillLevels = profile.CommanderSkillLevels,
-		}
 	elseif category == "Mining" or category == "Mine" then
 		return {
-			UnlockedMineZones = profile.UnlockedMineZones,
-			PickaxeLevel = profile.PickaxeLevel,
+			MineZones = profile.MineZones,
 			Materials = profile.Materials,
 			Currencies = profile.Currencies,
 		}
 	elseif category == "Daily" then
 		return profile.DailyTracking
-	elseif category == "Progression" or category == "Evolution" then
+	elseif category == "Progression" or category == "Evolution" or category == "SoulTower" or category == "Traits" then
 		return {
 			Units = profile.Units,
+			SoulTowerLevel = profile.SoulTowerLevel,
 			Materials = profile.Materials,
 			Currencies = profile.Currencies,
 			DiscoveredIndex = profile.DiscoveredIndex,
+			TraitLockPrefs = profile.TraitLockPrefs,
+		}
+	elseif category == "Tower" or category == "Raid" then
+		return {
+			HighestTowerFloor = profile.HighestTowerFloor,
+			UnlockedCheckpoints = profile.UnlockedCheckpoints,
+			ClaimedTowerMilestones = profile.ClaimedTowerMilestones,
+			CompletedTowerChapters = profile.CompletedTowerChapters,
+			BattleDropStock = profile.BattleDropStock,
+			DailyTracking = profile.DailyTracking,
+			TowerFormation = profile.TowerFormation,
+			Currencies = profile.Currencies,
+			Materials = profile.Materials,
+			Units = profile.Units,
+			Equipments = profile.Equipments,
+			DiscoveredIndex = profile.DiscoveredIndex,
+			CompletedTutorial = profile.CompletedTutorial,
+			ActiveConsumableUntil = profile.ActiveConsumableUntil,
 		}
 	elseif category == "Monetization" or category == "Retention" then
 		return {
@@ -493,16 +565,27 @@ local function extractDeltaData(profile: Types.PlayerProfileData, category: stri
 			ClaimedGroupReward = profile.ClaimedGroupReward,
 			CompletedTutorial = profile.CompletedTutorial,
 			PendingBPlusResetUnitGUID = profile.PendingBPlusResetUnitGUID,
+			ActiveConsumableUntil = profile.ActiveConsumableUntil,
 			Settings = profile.Settings,
 		}
 	end
 
-	local directField = ((profile :: any) :: { [string]: any })[category]
+	local fields = profile :: { [string]: unknown }
+	local directField = fields[category]
 	if directField ~= nil then
 		return directField
 	end
 
 	return profile
+end
+
+function ProfileManager.BuildSyncPayload(profile: Types.PlayerProfileData, category: string)
+	local snapshot = ProfileMigration.ClientSnapshot(profile)
+	return {
+		Category = category,
+		Data = extractDeltaData(snapshot, category),
+		FullProfile = snapshot,
+	}
 end
 
 function ProfileManager.SyncProfile(player: Player, syncCategory: string?)
@@ -527,11 +610,7 @@ function ProfileManager.SyncProfile(player: Player, syncCategory: string?)
 		else "Full"
 
 	local deltaEvent = Remotes.GetEvent(Remotes.EventNames.ProfileDeltaSync)
-	deltaEvent:FireClient(player, {
-		Category = resolvedCategory,
-		Data = extractDeltaData(profile, resolvedCategory),
-		FullProfile = profile,
-	})
+	deltaEvent:FireClient(player, ProfileManager.BuildSyncPayload(profile, resolvedCategory))
 end
 
 function ProfileManager.GetProfileData(player: Player): Types.PlayerProfileData?
@@ -562,6 +641,9 @@ function ProfileManager.MutateProfile(
 	end
 
 	local session = playerSessions[player]
+	if session and session.TeleportLocked then
+		return false
+	end
 	local dailyRolledOver = reconcileDailyTracking(profile)
 	if dailyRolledOver and session then
 		session.IsDirty = true
@@ -607,7 +689,7 @@ function ProfileManager.AddCurrency(player: Player, currency: string, amount: nu
 	end
 
 	return ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		local currenciesMap = (data.Currencies :: any) :: { [string]: number }
+		local currenciesMap = data.Currencies :: { [string]: number }
 		local current = currenciesMap[currency] or 0
 		currenciesMap[currency] = current + amount
 		return true
@@ -623,7 +705,7 @@ function ProfileManager.TrySpendCurrency(player: Player, currency: string, amoun
 	end
 
 	return ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		local currenciesMap = (data.Currencies :: any) :: { [string]: number }
+		local currenciesMap = data.Currencies :: { [string]: number }
 		local current = currenciesMap[currency] or 0
 		if not isFiniteNumber(current) or current < amount then
 			return false
@@ -834,6 +916,7 @@ local function loadPlayerProfile(player: Player)
 		Removed = false,
 		LockAcquired = false,
 		LockReleased = false,
+		TeleportLocked = false,
 		LastSaveTime = 0,
 	}
 	playerSessions[player] = session
@@ -879,9 +962,10 @@ local function loadPlayerProfile(player: Player)
 
 					local rawInner: any = nil
 					if type(oldValue) == "table" then
-						if type(oldValue.Data) == "table" then
-							rawInner = oldValue.Data
-						elseif oldValue.Currencies ~= nil then
+						local record = oldValue :: { [string]: unknown }
+						if type(record.Data) == "table" then
+							rawInner = record.Data
+						elseif record.Currencies ~= nil then
 							rawInner = oldValue
 						end
 					end
@@ -955,7 +1039,7 @@ local function loadPlayerProfile(player: Player)
 	activeProfiles[player] = loadedProfile
 
 	local fullSyncEvent = Remotes.GetEvent(Remotes.EventNames.ProfileFullSync)
-	fullSyncEvent:FireClient(player, loadedProfile)
+	fullSyncEvent:FireClient(player, ProfileMigration.ClientSnapshot(loadedProfile))
 end
 
 local function onPlayerRemoving(player: Player)
@@ -971,11 +1055,12 @@ local function onPlayerRemoving(player: Player)
 		task.wait(0.05)
 	end
 
-	-- Defer one frame so synchronous PlayerRemoving listeners in other services can read/mutate final state
 	task.wait()
 
 	if session.Profile then
-		savePlayerProfile(player, true)
+		if not (session.TeleportLocked and session.LockReleased and not session.IsDirty) then
+			savePlayerProfile(player, true)
+		end
 	elseif session.LockAcquired and not session.LockReleased then
 		session.LockReleased = true
 		releaseLockInStore(getStoreKey(player))
@@ -988,14 +1073,15 @@ end
 
 local function handleRequestProfileSync(player: Player): Types.PlayerProfileData?
 	if not Remotes.CheckRateLimit(player, "RequestProfileSync", 10, 5) then
-		return activeProfiles[player]
+		local current = activeProfiles[player]
+		return if current then ProfileMigration.ClientSnapshot(current) else nil
 	end
 
 	local waitElapsed = 0
 	while player:IsDescendantOf(Players) do
 		local session = playerSessions[player]
 		if activeProfiles[player] then
-			return ProfileManager.GetProfileData(player)
+			break
 		end
 		if not session or not session.IsLoading or waitElapsed >= 10 then
 			break
@@ -1004,20 +1090,84 @@ local function handleRequestProfileSync(player: Player): Types.PlayerProfileData
 		waitElapsed += 0.05
 	end
 
-	return ProfileManager.GetProfileData(player)
+	local current = ProfileManager.GetProfileData(player)
+	return if current then ProfileMigration.ClientSnapshot(current) else nil
 end
 
-function ProfileManager.Init(services: Types.ServiceRegistry)
+ProfileManager.ReconcileProfileData = reconcileProfileData
+ProfileManager.SerializeProfileForStore = serializeProfileForStore
+
+function ProfileManager.WaitForProfile(player: Player, timeoutSec: number?): Types.PlayerProfileData?
+	local limit = math.clamp(timeoutSec or 15, 0.5, 30)
+	local startedAt = os.clock()
+	while player.Parent == Players do
+		local existing = activeProfiles[player]
+		if existing then
+			return existing
+		end
+		local session = playerSessions[player]
+		if session and not session.IsLoading then
+			return activeProfiles[player]
+		end
+		if (os.clock() - startedAt) >= limit then
+			break
+		end
+		task.wait(0.05)
+	end
+	return activeProfiles[player]
+end
+
+function ProfileManager.FreezeAndReleaseForTeleport(player: Player): boolean
+	local session = playerSessions[player]
+	if not session or session.Removed then
+		return false
+	end
+	while session.IsLoading do
+		if session.Removed or player.Parent ~= Players then
+			return false
+		end
+		task.wait(0.05)
+	end
+	if not session.Profile then
+		return false
+	end
+	session.TeleportLocked = true
+	local ok = savePlayerProfile(player, true)
+	if not ok then
+		session.TeleportLocked = false
+		return false
+	end
+	return true
+end
+
+function ProfileManager.UnfreezeAfterTeleportFailed(player: Player): boolean
+	local session = playerSessions[player]
+	if not session or session.Removed or player.Parent ~= Players then
+		return false
+	end
+	session.LockReleased = false
+	session.IsDirty = true
+	local ok = savePlayerProfile(player, false)
+	session.TeleportLocked = false
+	return ok
+end
+
+function ProfileManager.Init(_services: Types.ServiceRegistry)
 	if initialized then
 		return
 	end
 	initialized = true
-	serviceRegistry = services
 
-	local ok, storeOrErr = pcall(function()
+	local ok, storeOrErr = pcall(function(): DataStore?
+		if RunService:IsStudio() and game:GetService("ServerStorage"):GetAttribute("IsolatedCombatQA") == true then
+			useMockStore = true
+			return nil
+		end
 		return DataStoreService:GetDataStore(DATASTORE_NAME)
 	end)
-	if ok and storeOrErr then
+	if useMockStore then
+		dataStore = nil
+	elseif ok and storeOrErr then
 		dataStore = storeOrErr
 	else
 		switchToMockStore(tostring(storeOrErr))
@@ -1048,7 +1198,6 @@ function ProfileManager.Start()
 		onPlayerRemoving(player)
 	end)
 
-	-- Periodic Autosave & Session Lock Heartbeat
 	task.spawn(function()
 		local interval = GameConfig.ServerLimits.AutosaveIntervalSeconds
 		while not isShuttingDown do
@@ -1068,9 +1217,14 @@ function ProfileManager.Start()
 		end
 	end)
 
-	-- Save all remaining active players and release session locks on shutdown
 	game:BindToClose(function()
 		isShuttingDown = true
+		if playerAddedConn then
+			playerAddedConn:Disconnect()
+		end
+		if playerRemovingConn then
+			playerRemovingConn:Disconnect()
+		end
 
 		local pendingCount = 0
 		local snapshotPlayers: { Player } = {}

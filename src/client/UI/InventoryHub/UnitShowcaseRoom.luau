@@ -11,6 +11,9 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 
 local PortraitAndIconRenderer = require(script.Parent.Parent.PortraitAndIconRenderer)
+local AnimeTheme = require(script.Parent.Parent.AnimeTheme)
+local UITheme = require(script.Parent.Parent.UITheme)
+local Palette = UITheme.Palette
 local TowerTacticalController = require(script.Parent.Parent.Parent.Combat.TowerTacticalController)
 
 type SavedCameraState = {
@@ -52,15 +55,44 @@ local PEDESTAL_TOP_Y = ROOM_ORIGIN.Y + 0.08
 local DEFAULT_YAW = math.rad(20)
 local STUDIO_FOV = 40
 
-local COLOR_BACKDROP_BASE = Color3.fromHex("#05030A")
-local COLOR_BACKDROP_MID = Color3.fromHex("#1E1038")
-local COLOR_BACKDROP_LOW = Color3.fromHex("#080512")
+local COLOR_BACKDROP_BASE = Palette.Scene.BackdropTop
+local COLOR_BACKDROP_MID = Palette.Scene.BackdropMid
+local COLOR_BACKDROP_LOW = Palette.Scene.BackdropLow
 
 local localPlayer = Players.LocalPlayer
 
 local roomModel: Model? = nil
 local roomLights: { Light } = {}
 local roomMotesEmitter: ParticleEmitter? = nil
+
+-- Animated 3D outer-space showcase elements (updated inside idleConn RenderStepped)
+type TwinkleStarEntry = {
+	Core: Frame,
+	RayH: Frame?,
+	RayV: Frame?,
+	BaseAlpha: number,
+	Amp: number,
+	Speed: number,
+	Phase: number,
+}
+type FloatingAsteroidEntry = {
+	Model: Model,
+	BasePos: Vector3,
+	RotAxis: Vector3,
+	SpinSpeed: number,
+	BobAmp: number,
+	BobSpeed: number,
+	Phase: number,
+}
+local orbitalPlanetPart: Part? = nil
+local orbitalPlanetRingPart: Part? = nil
+local orbitalPlanetOrigin = ROOM_ORIGIN + Vector3.new(8.2, 8.6, 28)
+local orbitalPlanetTilt = CFrame.Angles(math.rad(16), 0, math.rad(-22))
+local orbitalPlanetSpin = 0
+local orbitalRingSpin = 0
+local twinkleStars: { TwinkleStarEntry } = {}
+local floatingAsteroids: { FloatingAsteroidEntry } = {}
+local spaceAnimClock = 0
 
 local activeRig: Model? = nil
 local activeAuraFolder: Folder? = nil
@@ -146,17 +178,244 @@ local function ensureRoom(): Model
 	model.Parent = Workspace
 	roomModel = model
 
-	-- Seamless single curved SmoothPlastic Cylinder backdrop (wide 160-stud span, rich royal violet)
-	makeStudioPart(
+	-- Realistic Deep Outer Space Orbital Vista (planetary horizon + crescent ringed planet + starfield)
+	local galaxyPanel = makeStudioPart(
 		model,
-		"StudioCurvedBackdrop",
-		Vector3.new(120, 160, 160),
-		CFrame.new(ROOM_ORIGIN + Vector3.new(0, 4, 92)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromHex("#3B2B76"),
-		Enum.PartType.Cylinder,
+		"StudioGalaxyBackdrop",
+		Vector3.new(124, 70, 1),
+		CFrame.new(ROOM_ORIGIN + Vector3.new(0, 5, 42)),
+		Palette.Scene.Space,
+		Enum.PartType.Block,
 		0,
 		0
 	)
+	galaxyPanel.Material = Enum.Material.SmoothPlastic
+
+	local galaxyGui = Instance.new("SurfaceGui")
+	galaxyGui.Name = "GalaxyBackdropGui"
+	galaxyGui.Face = Enum.NormalId.Front
+	galaxyGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	galaxyGui.PixelsPerStud = 12
+	galaxyGui.LightInfluence = 0
+	galaxyGui.Brightness = 1.0
+	galaxyGui.ClipsDescendants = true
+	galaxyGui.Parent = galaxyPanel
+
+	local spaceCanvas = Instance.new("Frame")
+	spaceCanvas.Name = "SpaceCanvas"
+	spaceCanvas.Size = UDim2.fromScale(1, 1)
+	spaceCanvas.BorderSizePixel = 0
+	spaceCanvas.BackgroundColor3 = Palette.Scene.Space
+	spaceCanvas.Parent = galaxyGui
+
+	local spaceVista = Instance.new("ImageLabel")
+	spaceVista.Name = "OuterSpaceVista"
+	spaceVista.Size = UDim2.fromScale(1, 1)
+	spaceVista.BackgroundTransparency = 1
+	spaceVista.BorderSizePixel = 0
+	spaceVista.Image = "rbxassetid://95191954346666"
+	spaceVista.ScaleType = Enum.ScaleType.Crop
+	spaceVista.ZIndex = 2
+	spaceVista.Parent = spaceCanvas
+
+	-- Real twinkling pinpoint stars overlay (organic independent shimmer in RenderStepped)
+	table.clear(twinkleStars)
+	local starRng = Random.new(90210)
+	local realStarPalette = {
+		Palette.Scene.StarCore,
+		Palette.Scene.NebulaHigh,
+		Palette.Scene.NebulaMid,
+		Palette.Scene.NebulaWarm,
+		Palette.Scene.NebulaEmber,
+	}
+	for i = 1, 48 do
+		local sx = starRng:NextNumber(0.14, 0.86)
+		local sy = starRng:NextNumber(0.06, 0.78)
+		local isBright = i <= 10
+		local sz = if isBright then starRng:NextNumber(3.0, 4.2) else starRng:NextNumber(1.8, 3.0)
+		local col = realStarPalette[starRng:NextInteger(1, #realStarPalette)]
+
+		local core = Instance.new("Frame")
+		core.Name = "TwinkleStar_" .. tostring(i)
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Position = UDim2.fromScale(sx, sy)
+		core.Size = UDim2.fromOffset(sz, sz)
+		core.BorderSizePixel = 0
+		core.BackgroundColor3 = col
+		core.BackgroundTransparency = 0.2
+		core.ZIndex = 4
+		core.Parent = spaceCanvas
+		local cc = Instance.new("UICorner")
+		cc.CornerRadius = UITheme.Radii.Pill
+		cc.Parent = core
+
+		local rayH: Frame? = nil
+		local rayV: Frame? = nil
+		if isBright then
+			local span = starRng:NextNumber(10, 16)
+			local h = Instance.new("Frame")
+			h.AnchorPoint = Vector2.new(0.5, 0.5)
+			h.Position = UDim2.fromScale(sx, sy)
+			h.Size = UDim2.fromOffset(span, 1)
+			h.BorderSizePixel = 0
+			h.BackgroundColor3 = col
+			h.BackgroundTransparency = 0.55
+			h.ZIndex = 3
+			h.Parent = spaceCanvas
+			rayH = h
+
+			local v = Instance.new("Frame")
+			v.AnchorPoint = Vector2.new(0.5, 0.5)
+			v.Position = UDim2.fromScale(sx, sy)
+			v.Size = UDim2.fromOffset(1, span)
+			v.BorderSizePixel = 0
+			v.BackgroundColor3 = col
+			v.BackgroundTransparency = 0.55
+			v.ZIndex = 3
+			v.Parent = spaceCanvas
+			rayV = v
+		end
+
+		table.insert(twinkleStars, {
+			Core = core,
+			RayH = rayH,
+			RayV = rayV,
+			BaseAlpha = if isBright then 0.14 else starRng:NextNumber(0.28, 0.55),
+			Amp = if isBright then 0.26 else starRng:NextNumber(0.24, 0.40),
+			Speed = starRng:NextNumber(1.4, 4.2),
+			Phase = starRng:NextNumber(0, math.pi * 2),
+		})
+	end
+
+	-- Real 3D Rotating Gas-Giant Planet with Tilted Icy Rings & Solar Crescent Lighting
+	local planetCenter = orbitalPlanetOrigin
+	local planetPart = makeStudioPart(
+		model,
+		"OrbitalGasGiant",
+		Vector3.new(7.2, 7.2, 7.2),
+		CFrame.new(planetCenter) * orbitalPlanetTilt,
+		Palette.Scene.SkyDeep,
+		Enum.PartType.Ball,
+		0,
+		0
+	)
+	planetPart.Material = Enum.Material.SmoothPlastic
+	for _, face in ipairs({
+		Enum.NormalId.Front,
+		Enum.NormalId.Back,
+		Enum.NormalId.Left,
+		Enum.NormalId.Right,
+		Enum.NormalId.Top,
+		Enum.NormalId.Bottom,
+	}) do
+		local dec = Instance.new("Decal")
+		dec.Face = face
+		dec.Texture = "rbxassetid://96642737774346"
+		dec.Parent = planetPart
+	end
+	orbitalPlanetPart = planetPart
+
+	-- Subtle translucent atmospheric halo shell around the planet
+	local atmoPart = makeStudioPart(
+		model,
+		"OrbitalPlanetAtmosphere",
+		Vector3.new(7.65, 7.65, 7.65),
+		CFrame.new(planetCenter),
+		Palette.Scene.SkyGlow,
+		Enum.PartType.Ball,
+		0.86,
+		0
+	)
+	atmoPart.Material = Enum.Material.SmoothPlastic
+
+	-- Real 3D tilted Saturn-style icy planetary ring disc
+	local ringPart = makeStudioPart(
+		model,
+		"OrbitalPlanetRings",
+		Vector3.new(15.6, 0.06, 15.6),
+		CFrame.new(planetCenter) * orbitalPlanetTilt,
+		UITheme.Effects.Bevel.Color,
+		Enum.PartType.Block,
+		1,
+		0
+	)
+	for _, face in ipairs({ Enum.NormalId.Top, Enum.NormalId.Bottom }) do
+		local dec = Instance.new("Decal")
+		dec.Face = face
+		dec.Texture = "rbxassetid://131044461672347"
+		dec.Transparency = 0.08
+		dec.Parent = ringPart
+	end
+	orbitalPlanetRingPart = ringPart
+
+	-- Dedicated Solar Rim Light to give the 3D planet a realistic sunlit crescent + dark night side
+	local planetSunAnchor = makeStudioPart(
+		model,
+		"PlanetSunLight_Anchor",
+		Vector3.new(0.4, 0.4, 0.4),
+		CFrame.new(planetCenter + Vector3.new(6.8, 5.2, -5.2)),
+		UITheme.Effects.Bevel.Color,
+		Enum.PartType.Block,
+		1,
+		0
+	)
+	local planetSun = Instance.new("PointLight")
+	planetSun.Name = "PlanetSunLight"
+	planetSun.Color = Palette.Scene.Sun
+	planetSun.Brightness = 1.35
+	planetSun.Range = 20
+	planetSun.Shadows = false
+	planetSun.Enabled = false
+	planetSun.Parent = planetSunAnchor
+	table.insert(roomLights, planetSun)
+
+	-- Real 3D floating meteorites in midground deep space (kept clear of planet silhouette)
+	table.clear(floatingAsteroids)
+	local spacePropsFolder = Instance.new("Folder")
+	spacePropsFolder.Name = "FloatingSpaceAsteroids"
+	spacePropsFolder.Parent = model
+
+	local asteroidSpecs = {
+		{ name = "Meteorite_01", offset = Vector3.new(-11.5, 3.8, 23), targetSize = 2.4, rot = Vector3.new(0.3, 0.8, 0.2), spin = 0.14, bob = 0.25 },
+		{ name = "Meteorite_02", offset = Vector3.new(14.5, 2.2, 24),  targetSize = 2.2, rot = Vector3.new(-0.4, 0.6, 0.5), spin = 0.11, bob = 0.22 },
+		{ name = "Meteorite_03", offset = Vector3.new(-13.8, 1.0, 25), targetSize = 1.8, rot = Vector3.new(0.5, -0.5, 0.3), spin = 0.17, bob = 0.18 },
+		{ name = "Meteorite_04", offset = Vector3.new(-8.5, 9.8, 26),  targetSize = 1.6, rot = Vector3.new(-0.3, 0.9, -0.2), spin = 0.13, bob = 0.20 },
+	}
+	for idx, spec in ipairs(asteroidSpecs) do
+		local srcModel = Workspace:FindFirstChild(spec.name)
+		if srcModel and srcModel:IsA("Model") then
+			local clone = srcModel:Clone()
+			clone.Name = "Showcase_" .. spec.name
+			for _, desc in ipairs(clone:GetDescendants()) do
+				if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript") then
+					desc:Destroy()
+				elseif desc:IsA("BasePart") then
+					desc.Anchored = true
+					desc.CanCollide = false
+					desc.CanTouch = false
+					desc.CanQuery = false
+					desc.CastShadow = false
+				end
+			end
+			local _, boundsSize = clone:GetBoundingBox()
+			local maxDim = math.max(boundsSize.X, boundsSize.Y, boundsSize.Z, 0.1)
+			pcall(function()
+				clone:ScaleTo(spec.targetSize / maxDim)
+			end)
+			local basePos = ROOM_ORIGIN + spec.offset
+			clone:PivotTo(CFrame.new(basePos))
+			clone.Parent = spacePropsFolder
+			table.insert(floatingAsteroids, {
+				Model = clone,
+				BasePos = basePos,
+				RotAxis = spec.rot.Unit,
+				SpinSpeed = spec.spin,
+				BobAmp = spec.bob,
+				BobSpeed = 0.65 + idx * 0.18,
+				Phase = idx * 1.4,
+			})
+		end
+	end
 
 	-- Studio Backdrop Wash Lights (Shadows = false) + 3-Point Hero Rig (Key + Fill + Dual Rim)
 	local function makeLightAnchor(name: string, cf: CFrame): Part
@@ -165,7 +424,7 @@ local function ensureRoom(): Model
 			name .. "_Anchor",
 			Vector3.new(0.4, 0.4, 0.4),
 			cf,
-			Color3.new(1, 1, 1),
+			UITheme.Effects.Bevel.Color,
 			Enum.PartType.Block,
 			1,
 			0
@@ -180,9 +439,9 @@ local function ensureRoom(): Model
 	local backdropWash = Instance.new("SpotLight")
 	backdropWash.Name = "BackdropWashLight"
 	backdropWash.Face = Enum.NormalId.Front
-	backdropWash.Color = Color3.fromHex("#8B6CF6")
-	backdropWash.Brightness = 1.15
-	backdropWash.Range = 75
+	backdropWash.Color = Palette.Scene.WashViolet
+	backdropWash.Brightness = 0.25
+	backdropWash.Range = 40
 	backdropWash.Angle = 78
 	backdropWash.Shadows = false
 	backdropWash.Enabled = false
@@ -192,9 +451,9 @@ local function ensureRoom(): Model
 	local backdropAmbientAnchor = makeLightAnchor("BackdropUpperAmbient", CFrame.new(ROOM_ORIGIN + Vector3.new(0, 12, 4)))
 	local backdropAmbient = Instance.new("PointLight")
 	backdropAmbient.Name = "BackdropUpperAmbient"
-	backdropAmbient.Color = Color3.fromHex("#A78BFA")
-	backdropAmbient.Brightness = 0.38
-	backdropAmbient.Range = 65
+	backdropAmbient.Color = Palette.Scene.HaloViolet
+	backdropAmbient.Brightness = 0.20
+	backdropAmbient.Range = 35
 	backdropAmbient.Shadows = false
 	backdropAmbient.Enabled = false
 	backdropAmbient.Parent = backdropAmbientAnchor
@@ -203,10 +462,10 @@ local function ensureRoom(): Model
 	local keyAnchor = makeLightAnchor("KeyLight", CFrame.new(ROOM_ORIGIN + Vector3.new(5.2, 6.4, -6.2)))
 	local keyLight = Instance.new("PointLight")
 	keyLight.Name = "KeyLight"
-	keyLight.Color = Color3.fromRGB(255, 244, 232)
-	keyLight.Brightness = 0.68
+	keyLight.Color = Palette.Scene.KeyLight
+	keyLight.Brightness = 0.85
 	keyLight.Range = 30
-	keyLight.Shadows = true
+	keyLight.Shadows = false
 	keyLight.Enabled = false
 	keyLight.Parent = keyAnchor
 	table.insert(roomLights, keyLight)
@@ -214,8 +473,8 @@ local function ensureRoom(): Model
 	local fillAnchor = makeLightAnchor("FillLight", CFrame.new(ROOM_ORIGIN + Vector3.new(-5.6, 4.2, -5.8)))
 	local fillLight = Instance.new("PointLight")
 	fillLight.Name = "FillLight"
-	fillLight.Color = Color3.fromRGB(184, 198, 255)
-	fillLight.Brightness = 0.32
+	fillLight.Color = Palette.Scene.FillLight
+	fillLight.Brightness = 0.45
 	fillLight.Range = 28
 	fillLight.Shadows = false
 	fillLight.Enabled = false
@@ -230,11 +489,11 @@ local function ensureRoom(): Model
 	local rimViolet = Instance.new("SpotLight")
 	rimViolet.Name = "RimSpotViolet"
 	rimViolet.Face = Enum.NormalId.Front
-	rimViolet.Color = Color3.fromHex("#C084FC")
-	rimViolet.Brightness = 0.95
-	rimViolet.Range = 28
+	rimViolet.Color = AnimeTheme.Colors.AccentViolet
+	rimViolet.Brightness = 0.85
+	rimViolet.Range = 26
 	rimViolet.Angle = 56
-	rimViolet.Shadows = true
+	rimViolet.Shadows = false
 	rimViolet.Enabled = false
 	rimViolet.Parent = rimVioletAnchor
 	table.insert(roomLights, rimViolet)
@@ -247,11 +506,11 @@ local function ensureRoom(): Model
 	local rimCyan = Instance.new("SpotLight")
 	rimCyan.Name = "RimSpotCyan"
 	rimCyan.Face = Enum.NormalId.Front
-	rimCyan.Color = Color3.fromHex("#60A5FA")
-	rimCyan.Brightness = 0.48
-	rimCyan.Range = 26
+	rimCyan.Color = Palette.Scene.SkyGlow
+	rimCyan.Brightness = 0.65
+	rimCyan.Range = 24
 	rimCyan.Angle = 48
-	rimCyan.Shadows = true
+	rimCyan.Shadows = false
 	rimCyan.Enabled = false
 	rimCyan.Parent = rimCyanAnchor
 	table.insert(roomLights, rimCyan)
@@ -277,7 +536,7 @@ local function ensureRoom(): Model
 	emitter.Speed = NumberRange.new(0.25, 0.75)
 	emitter.SpreadAngle = Vector2.new(35, 35)
 	emitter.EmissionDirection = Enum.NormalId.Top
-	emitter.Color = ColorSequence.new(Color3.fromRGB(224, 206, 255), Color3.fromRGB(165, 132, 255))
+	emitter.Color = ColorSequence.new(Palette.Scene.EmitterWarm, Palette.Scene.EmitterCool)
 	emitter.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.0, 0.04),
 		NumberSequenceKeypoint.new(0.5, 0.13),
@@ -400,8 +659,8 @@ local function applyStudioLighting()
 					Intensity = ch.Intensity,
 					Threshold = ch.Threshold,
 				})
-				ch.Intensity = 0.02
-				ch.Threshold = 2.5
+				ch.Intensity = math.min(ch.Intensity, 0.08)
+				ch.Threshold = 2.0
 			end
 		end
 
@@ -423,31 +682,32 @@ local function applyStudioLighting()
 			SavedBlooms = savedBlooms,
 		}
 		isLightingControlled = true
-	else
-		local prev = savedLightingState
-		if prev then
-			for _, b in ipairs(prev.SavedBlooms) do
-				if b.Instance and b.Instance.Parent then
-					b.Instance.Intensity = 0.02
-					b.Instance.Threshold = 2.5
-				end
+	end
+
+	-- Always suppress Bloom inside the space showcase (prevents intermittent white glare/blowout)
+	local activePrev = savedLightingState
+	if activePrev then
+		for _, b in ipairs(activePrev.SavedBlooms) do
+			if b.Instance and b.Instance.Parent then
+				b.Instance.Enabled = false
 			end
 		end
 	end
 
-	Lighting.GlobalShadows = true
-	Lighting.ClockTime = 21.5
-	Lighting.Ambient = Color3.fromRGB(66, 64, 82)
-	Lighting.OutdoorAmbient = Color3.fromRGB(52, 50, 70)
-	Lighting.Brightness = 0.20
-	Lighting.EnvironmentDiffuseScale = 0.22
-	Lighting.EnvironmentSpecularScale = 0.20
-	Lighting.ColorShift_Top = Color3.new(0, 0, 0)
-	Lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
-	Lighting.FogColor = Color3.fromHex("#1B123A")
-	Lighting.FogStart = 36
-	Lighting.FogEnd = 105
-	Lighting.ExposureCompensation = -0.18
+	-- Balanced night-space studio lighting (no midday sun clipping on skin/planet)
+	Lighting.GlobalShadows = false
+	Lighting.ClockTime = 0.5
+	Lighting.Ambient = Palette.Scene.Ambient
+	Lighting.OutdoorAmbient = Palette.Scene.OutdoorAmbient
+	Lighting.Brightness = 0.25
+	Lighting.EnvironmentDiffuseScale = 0.25
+	Lighting.EnvironmentSpecularScale = 0.18
+	Lighting.ColorShift_Top = UITheme.Palette.Surfaces.Scrim
+	Lighting.ColorShift_Bottom = UITheme.Palette.Surfaces.Scrim
+	Lighting.FogColor = Palette.Scene.Fog
+	Lighting.FogStart = 140
+	Lighting.FogEnd = 360
+	Lighting.ExposureCompensation = -0.15
 end
 
 local function restoreStudioLighting()
@@ -546,6 +806,44 @@ local function applyUnitPoseTransform(dt: number)
 	end
 end
 
+local function updateOuterSpaceMotion(dt: number)
+	spaceAnimClock += dt
+	orbitalPlanetSpin = (orbitalPlanetSpin + dt * 0.22) % (math.pi * 2)
+	orbitalRingSpin = (orbitalRingSpin + dt * 0.05) % (math.pi * 2)
+
+	if orbitalPlanetPart and orbitalPlanetPart.Parent then
+		orbitalPlanetPart.CFrame = CFrame.new(orbitalPlanetOrigin)
+			* orbitalPlanetTilt
+			* CFrame.Angles(0, orbitalPlanetSpin, 0)
+	end
+	if orbitalPlanetRingPart and orbitalPlanetRingPart.Parent then
+		orbitalPlanetRingPart.CFrame = CFrame.new(orbitalPlanetOrigin)
+			* orbitalPlanetTilt
+			* CFrame.Angles(0, orbitalRingSpin, 0)
+	end
+
+	for _, s in ipairs(twinkleStars) do
+		if s.Core.Parent then
+			local wave = 0.5 + 0.5 * math.sin(spaceAnimClock * s.Speed + s.Phase)
+			local alpha = math.clamp(s.BaseAlpha + s.Amp * (1.0 - wave), 0.02, 0.94)
+			s.Core.BackgroundTransparency = alpha
+			if s.RayH and s.RayV then
+				local rayAlpha = math.clamp(0.45 + 0.45 * (1.0 - wave), 0.35, 0.95)
+				s.RayH.BackgroundTransparency = rayAlpha
+				s.RayV.BackgroundTransparency = rayAlpha
+			end
+		end
+	end
+
+	for _, ast in ipairs(floatingAsteroids) do
+		if ast.Model.Parent then
+			local bobY = math.sin(spaceAnimClock * ast.BobSpeed + ast.Phase) * ast.BobAmp
+			local spinCF = CFrame.fromAxisAngle(ast.RotAxis, spaceAnimClock * ast.SpinSpeed + ast.Phase)
+			ast.Model:PivotTo(CFrame.new(ast.BasePos + Vector3.new(0, bobY, 0)) * spinCF)
+		end
+	end
+end
+
 local function startIdleLoop()
 	if idleConn then
 		return
@@ -554,7 +852,9 @@ local function startIdleLoop()
 		if not isStageActive then
 			return
 		end
-		applyUnitPoseTransform(math.min(dt, 0.05))
+		local stepDt = math.min(dt, 0.05)
+		applyUnitPoseTransform(stepDt)
+		updateOuterSpaceMotion(stepDt)
 	end)
 end
 
@@ -572,7 +872,7 @@ local function spawnGroundAura(unit: Types.UnitInstance, unitDef: Types.UnitDefi
 	end
 
 	-- Silhouette rim glow + upward subtle motes only (ZERO exposed circular discs or floor planes)
-	local auraColor = if unitDef then unitDef.PrimaryColor else Color3.fromRGB(168, 85, 247)
+	local auraColor = if unitDef then unitDef.PrimaryColor else Palette.Scene.AuraFallback
 	local folder = Instance.new("Folder")
 	folder.Name = "ShowcaseUnitAura"
 	folder.Parent = roomModel
@@ -598,7 +898,7 @@ local function spawnGroundAura(unit: Types.UnitInstance, unitDef: Types.UnitDefi
 	emitter.Speed = NumberRange.new(0.8, 1.8)
 	emitter.SpreadAngle = Vector2.new(25, 25)
 	emitter.EmissionDirection = Enum.NormalId.Top
-	emitter.Color = ColorSequence.new(auraColor:Lerp(Color3.new(1, 1, 1), 0.35), auraColor)
+	emitter.Color = ColorSequence.new(auraColor:Lerp(UITheme.Effects.Bevel.Color, 0.35), auraColor)
 	emitter.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.0, 0.03),
 		NumberSequenceKeypoint.new(0.4, 0.10),
@@ -670,7 +970,8 @@ local function tweenStudioCamera(instant: boolean?)
 		return
 	end
 
-	if not isCameraControlled then
+	local isFirstEnter = not isCameraControlled
+	if isFirstEnter then
 		savedCamState = {
 			CameraType = cam.CameraType,
 			CFrame = cam.CFrame,
@@ -689,7 +990,7 @@ local function tweenStudioCamera(instant: boolean?)
 		activeCamTween = nil
 	end
 
-	if instant then
+	if instant or isFirstEnter then
 		cam.CFrame = targetCF
 	else
 		local tw = TweenService:Create(
@@ -891,7 +1192,7 @@ function UnitShowcaseRoom.Enter(fallbackViewportParent: Frame?, unit: Types.Unit
 		activeShownEvolved = nil
 		UnitShowcaseRoom.ShowUnit(unit)
 		startIdleLoop()
-		tweenStudioCamera(false)
+		tweenStudioCamera(true)
 	else
 		restoreStudioLighting()
 		setRoomEnvironmentActive(false)
@@ -924,5 +1225,7 @@ function UnitShowcaseRoom.Exit()
 	end
 end
 
-return UnitShowcaseRoom
+-- Pre-build showcase room & Galaxy backdrop so opening Inventory is instantaneous
+task.defer(ensureRoom)
 
+return UnitShowcaseRoom

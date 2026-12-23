@@ -135,6 +135,7 @@ local modalLayer: Frame? = nil
 local popupLayer: Frame? = nil
 local currencyLayer: Frame? = nil
 local toastLayer: Frame? = nil
+local previewHostFrame: Frame? = nil
 
 local hudScale: UIScale? = nil
 local modalScale: UIScale? = nil
@@ -142,6 +143,16 @@ local popupScale: UIScale? = nil
 local currencyScale: UIScale? = nil
 local toastScale: UIScale? = nil
 local viewportConn: RBXScriptConnection? = nil
+
+function UIComponents.SetPreviewHost(host: Frame?)
+	previewHostFrame = host
+	rootScreenGui = nil
+	hudLayer = nil
+	modalLayer = nil
+	popupLayer = nil
+	currencyLayer = nil
+	backdropDim = nil
+end
 
 local function applyFullLayerScale(layer: Frame?, scaleObj: UIScale?, targetScale: number)
 	if scaleObj then
@@ -164,21 +175,26 @@ local function computeSpecScale(vp: Vector2): number
 	-- Ensures 1040x610 Units modal + protruding header/close button occupy ~82-88% on 720p/900p/1080p
 	-- while auto-fitting smaller/mobile viewports without edge clipping.
 	local s = math.min(vp.X / 1240, vp.Y / 720)
-	return math.clamp(s, 0.50, 1.60)
+	return math.clamp(s, 0.32, 1.60)
 end
 
 local function updateResponsiveScale()
-	local cam = Workspace.CurrentCamera
-	if not cam then
-		return
+	local vp: Vector2
+	if previewHostFrame then
+		vp = previewHostFrame.AbsoluteSize
+	else
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		vp = cam.ViewportSize
 	end
-	local vp = cam.ViewportSize
 	if vp.X <= 0 or vp.Y <= 0 then
 		return
 	end
 
 	local modalS = computeSpecScale(vp)
-	local hudS = math.clamp(math.min(vp.X / 1280, vp.Y / 760) * 1.02, 0.58, 1.12)
+	local hudS = math.clamp(math.min(vp.X / 1200, vp.Y / 735), if game:GetService("UserInputService").TouchEnabled then 0.62 else 0.56, 1.14)
 
 	applyFullLayerScale(hudLayer, hudScale, hudS)
 	applyFullLayerScale(modalLayer, modalScale, modalS)
@@ -194,28 +210,40 @@ function UIComponents.GetRootGui(): ScreenGui
 		return rootScreenGui
 	end
 
-	local localPlayer = Players.LocalPlayer
-	local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+	local gui: Instance
+	if previewHostFrame then
+		local frame = Instance.new("Frame")
+		frame.Name = "SimulatorUIRoot"
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.BackgroundTransparency = 1
+		frame.ClipsDescendants = true
+		frame.Parent = previewHostFrame
+		gui = frame
+	else
+		local localPlayer = Players.LocalPlayer
+		local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
 
-	local existing = playerGui:FindFirstChild("SimulatorUIRoot")
-	if existing and existing:IsA("ScreenGui") then
-		existing:Destroy()
-	end
-
-	for _, oldName in ipairs({ "CoreAndInventoryGui", "FeaturePanelsGui", "AutoBattlerCoreGui", "MainScreenGui" }) do
-		local legacy = playerGui:FindFirstChild(oldName)
-		if legacy then
-			legacy:Destroy()
+		local existing = playerGui:FindFirstChild("SimulatorUIRoot")
+		if existing and existing:IsA("ScreenGui") then
+			existing:Destroy()
 		end
-	end
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "SimulatorUIRoot"
-	gui.IgnoreGuiInset = true
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 20
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = playerGui
+		for _, oldName in ipairs({ "CoreAndInventoryGui", "FeaturePanelsGui", "AutoBattlerCoreGui", "MainScreenGui" }) do
+			local legacy = playerGui:FindFirstChild(oldName)
+			if legacy then
+				legacy:Destroy()
+			end
+		end
+
+		local screenGui = Instance.new("ScreenGui")
+		screenGui.Name = "SimulatorUIRoot"
+		screenGui.IgnoreGuiInset = true
+		screenGui.ResetOnSpawn = false
+		screenGui.DisplayOrder = 20
+		screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		screenGui.Parent = playerGui
+		gui = screenGui
+	end
 
 	-- Layer 1: Ambient HUD (ZIndex 10-25)
 	local hud = Instance.new("Frame")
@@ -233,7 +261,7 @@ function UIComponents.GetRootGui(): ScreenGui
 	local dim = Instance.new("TextButton")
 	dim.Name = "ModalBackdrop"
 	dim.Size = UDim2.fromScale(1, 1)
-	dim.BackgroundColor3 = Color3.fromHex("#04060A")
+	dim.BackgroundColor3 = UITheme.Palette.Surfaces.Void
 	dim.BackgroundTransparency = 1
 	dim.BorderSizePixel = 0
 	dim.Text = ""
@@ -306,28 +334,33 @@ function UIComponents.GetRootGui(): ScreenGui
 	toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	toastLayout.Parent = toasts
 
-	rootScreenGui = gui
+	rootScreenGui = gui :: any
 	updateResponsiveScale()
 
 	if viewportConn then
 		viewportConn:Disconnect()
 	end
-	local cam = Workspace.CurrentCamera
-	if cam then
-		viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+	if previewHostFrame then
+		viewportConn = previewHostFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateResponsiveScale)
+		task.defer(updateResponsiveScale)
+	else
+		local cam = Workspace.CurrentCamera
+		if cam then
+			viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+		end
+		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+			if viewportConn then
+				viewportConn:Disconnect()
+			end
+			local newCam = Workspace.CurrentCamera
+			if newCam then
+				updateResponsiveScale()
+				viewportConn = newCam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+			end
+		end)
 	end
-	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-		if viewportConn then
-			viewportConn:Disconnect()
-		end
-		local newCam = Workspace.CurrentCamera
-		if newCam then
-			updateResponsiveScale()
-			viewportConn = newCam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
-		end
-	end)
 
-	return gui
+	return gui :: any
 end
 
 function UIComponents.GetHUDLayer(): Frame
@@ -433,6 +466,9 @@ function UIComponents.SetSelectedUnitGUID(guid: string?)
 end
 
 function UIComponents.EnsureProfileSyncStarted()
+	if Players.LocalPlayer == nil then
+		return
+	end
 	if syncStarted then
 		return
 	end
@@ -557,15 +593,14 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 	closeBtn.Position = UDim2.new(1, -24, 0, 26)
 	closeBtn.Size = UDim2.fromOffset(32, 32)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
-	closeBtn.BackgroundTransparency = 0.25
+	closeBtn.BackgroundColor3 = UITheme.Palette.Surfaces.CardHover
+	closeBtn.BackgroundTransparency = 1
 	closeBtn.BorderSizePixel = 0
 	closeBtn.AutoButtonColor = false
 	closeBtn.Text = ""
 	closeBtn.ZIndex = 96
 	closeBtn.Parent = parent
-	AnimeTheme.AddCorner(closeBtn, UDim.new(1, 0))
-	local _closeStroke = AnimeTheme.AddGlassStroke(closeBtn, AnimeTheme.Colors.GlassEdge, 1.0, 0.80)
+	AnimeTheme.AddCorner(closeBtn, UITheme.Radii.Chip)
 
 	local xLbl = Instance.new("TextLabel")
 	xLbl.Name = "XLabel"
@@ -573,22 +608,23 @@ function UIComponents.CreateCloseButton(parent: Instance, onActivated: () -> ())
 	xLbl.Position = UDim2.fromScale(0.5, 0.5)
 	xLbl.Size = UDim2.fromScale(0.7, 0.7)
 	xLbl.BackgroundTransparency = 1
-	xLbl.Font = Enum.Font.BuilderSansMedium
+	xLbl.Font = Enum.Font.BuilderSansExtraBold
 	xLbl.Text = "X"
 	xLbl.TextSize = 15
 	xLbl.TextXAlignment = Enum.TextXAlignment.Center
 	xLbl.TextYAlignment = Enum.TextYAlignment.Center
-	xLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+	xLbl.TextColor3 = UITheme.Palette.Text.Secondary
+	xLbl.TextStrokeTransparency = 1
 	xLbl.ZIndex = 98
 	xLbl.Parent = closeBtn
 
 	closeBtn.MouseEnter:Connect(function()
-		closeBtn.BackgroundColor3 = Color3.fromRGB(200, 48, 58)
-		closeBtn.BackgroundTransparency = 0.08
+		closeBtn.BackgroundTransparency = 0.65
+		xLbl.TextColor3 = UITheme.Palette.Text.Bright
 	end)
 	closeBtn.MouseLeave:Connect(function()
-		closeBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
-		closeBtn.BackgroundTransparency = 0.25
+		closeBtn.BackgroundTransparency = 1
+		xLbl.TextColor3 = UITheme.Palette.Text.Secondary
 	end)
 	closeBtn.MouseButton1Click:Connect(onActivated)
 	return closeBtn
@@ -629,7 +665,7 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	bloom.Position = UDim2.fromScale(0.5, 0.5)
 	bloom.Size = UDim2.new(1, 6, 1, 6)
 	bloom.BackgroundColor3 = preset.Bottom
-	bloom.BackgroundTransparency = 0.72
+	bloom.BackgroundTransparency = .94
 	bloom.BorderSizePixel = 0
 	bloom.Active = false
 	bloom.ZIndex = btn.ZIndex
@@ -640,8 +676,8 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	bloomStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	bloomStroke.LineJoinMode = Enum.LineJoinMode.Round
 	bloomStroke.Color = preset.Bottom
-	bloomStroke.Thickness = 2.2
-	bloomStroke.Transparency = 0.36
+	bloomStroke.Thickness = 1
+	bloomStroke.Transparency = .85
 	bloomStroke.Parent = bloom
 
 	local face = Instance.new("Frame")
@@ -668,31 +704,9 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	stroke.Thickness = 2.0
-	stroke.Color = preset.Stroke or Color3.fromHex("#080A10")
+	stroke.Color = preset.Stroke or UITheme.Palette.Surfaces.Outline
 	stroke.Transparency = 0
 	stroke.Parent = face
-
-	-- Layer 3: Crisp inner top specular gloss rim
-	local topGloss = Instance.new("Frame")
-	topGloss.Name = "TopSpecular"
-	topGloss.Size = UDim2.new(1, -4, 0.44, 0)
-	topGloss.Position = UDim2.fromOffset(2, 2)
-	topGloss.BackgroundColor3 = Color3.new(1, 1, 1)
-	topGloss.BackgroundTransparency = 0
-	topGloss.BorderSizePixel = 0
-	topGloss.Active = false
-	topGloss.ZIndex = btn.ZIndex + 2
-	topGloss.Parent = face
-	AnimeTheme.AddCorner(topGloss, UDim.new(cornerRadius.Scale, math.max(4, cornerRadius.Offset - 2)))
-
-	local glossGrad = Instance.new("UIGradient")
-	glossGrad.Rotation = 90
-	glossGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.00, 0.58),
-		NumberSequenceKeypoint.new(0.45, 0.88),
-		NumberSequenceKeypoint.new(1.00, 1.00),
-	})
-	glossGrad.Parent = topGloss
 
 	local textLeft = 8
 	local textSub = -16
@@ -716,7 +730,7 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	label.Size = UDim2.new(1, textSub, 1, 0)
 	label.Position = UDim2.fromOffset(textLeft, 0)
 	label.BackgroundTransparency = 1
-	AnimeTheme.ApplyBoldItalicFont(label)
+	label.Font = Enum.Font.BuilderSansBold
 	label.Text = string.upper(props.Text)
 	label.TextColor3 = preset.TextColor
 	label.TextSize = props.TextSize or 16
@@ -733,7 +747,7 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 	lblPad.Parent = label
 
 	AnimeTheme.ApplyTextConstraint(label, 9, props.TextSize or 17)
-	AnimeTheme.ApplyTextStroke(label, 2.2, Color3.new(0, 0, 0))
+	label.TextStrokeTransparency = 1
 
 	AnimeTheme.AttachInteractiveButton(btn, {
 		ScaleTarget = btn,
@@ -770,7 +784,7 @@ function UIComponents.CreateGlossyButton(props: GlossyButtonProps): GlossyButton
 		bloom.BackgroundColor3 = p.Bottom
 		bloomStroke.Color = p.Bottom
 		bloom.Visible = showGlow
-		AnimeTheme.SetButtonBaseStroke(btn, rimCol, 2.0, rimTrans)
+		AnimeTheme.SetButtonBaseStroke(btn, rimCol, 1, rimTrans)
 	end
 
 	applyPresetVisual(presetName)
@@ -849,11 +863,13 @@ end
 
 function UIComponents.SetModalVisualBackdrop(blurSize: number, dimAlpha: number?)
 	UIComponents.GetRootGui()
-	local blur = getOrCreateBlur()
-	local blurDur = if blurSize <= 0 then 0.12 else 0.18
-	TweenService:Create(blur, TweenInfo.new(blurDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = math.max(0, blurSize),
-	}):Play()
+	if not previewHostFrame then
+		local blur = getOrCreateBlur()
+		local blurDur = if blurSize <= 0 then 0.12 else 0.18
+		TweenService:Create(blur, TweenInfo.new(blurDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = math.max(0, blurSize),
+		}):Play()
+	end
 
 	local dim = backdropDim
 	if dim then
@@ -961,9 +977,9 @@ local function ensureTooltipBox(): Frame
 
 	local box = Instance.new("Frame")
 	box.Name = "FloatingHoverTooltip"
-	box.Size = UDim2.fromOffset(380, 0)
+	box.Size = UDim2.fromOffset(450, 0)
 	box.AutomaticSize = Enum.AutomaticSize.Y
-	box.BackgroundColor3 = Color3.fromHex("#0A090B")
+	box.BackgroundColor3 = UITheme.Palette.Surfaces.InsetDeep
 	box.BackgroundTransparency = 0.05
 	box.BorderSizePixel = 0
 	box.Active = false
@@ -978,7 +994,7 @@ local function ensureTooltipBox(): Frame
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	stroke.Thickness = 1.8
-	stroke.Color = Color3.fromHex("#5C4B2C")
+	stroke.Color = UITheme.Palette.Accents.Gold.Dark
 	stroke.Transparency = 0
 	stroke.Parent = box
 	tooltipStroke = stroke
@@ -987,8 +1003,8 @@ local function ensureTooltipBox(): Frame
 	local flare = Instance.new("Frame")
 	flare.Name = "HeaderFlare"
 	flare.Position = UDim2.fromScale(0, 0)
-	flare.Size = UDim2.new(1, 0, 0, 78)
-	flare.BackgroundColor3 = Color3.fromHex("#FAC14D")
+	flare.Size = UDim2.new(1, 0, 0, 92)
+	flare.BackgroundColor3 = AnimeTheme.Colors.TextGold
 	flare.BackgroundTransparency = 0
 	flare.BorderSizePixel = 0
 	flare.Active = false
@@ -1006,12 +1022,12 @@ local function ensureTooltipBox(): Frame
 	tooltipFlare = flare
 	tooltipFlareCore = nil
 
-	-- Top-right overlapping 68x68 icon breaking slightly outside header corner
+	-- Top-right overlapping 86x86 icon breaking slightly outside header corner
 	local icon = Instance.new("ImageLabel")
 	icon.Name = "TooltipIcon"
 	icon.AnchorPoint = Vector2.new(1, 0)
-	icon.Position = UDim2.new(1, -10, 0, -12)
-	icon.Size = UDim2.fromOffset(68, 68)
+	icon.Position = UDim2.new(1, -10, 0, -14)
+	icon.Size = UDim2.fromOffset(86, 86)
 	icon.BackgroundTransparency = 1
 	icon.BorderSizePixel = 0
 	icon.ScaleType = Enum.ScaleType.Fit
@@ -1020,13 +1036,13 @@ local function ensureTooltipBox(): Frame
 	icon.Parent = box
 	tooltipIcon = icon
 
-	-- Top-right 72x72 framed 3D Unit Model Preview inside the hover tooltip
+	-- Top-right 86x86 framed 3D Unit Model Preview inside the hover tooltip
 	local mFrame = Instance.new("Frame")
 	mFrame.Name = "TooltipUnitModelPreview"
 	mFrame.AnchorPoint = Vector2.new(1, 0)
 	mFrame.Position = UDim2.new(1, -12, 0, 10)
-	mFrame.Size = UDim2.fromOffset(72, 72)
-	mFrame.BackgroundColor3 = Color3.fromHex("#0D0F18")
+	mFrame.Size = UDim2.fromOffset(86, 86)
+	mFrame.BackgroundColor3 = UITheme.Palette.Surfaces.Panel
 	mFrame.BackgroundTransparency = 0.06
 	mFrame.BorderSizePixel = 0
 	mFrame.ClipsDescendants = true
@@ -1038,7 +1054,7 @@ local function ensureTooltipBox(): Frame
 	local mStroke = Instance.new("UIStroke")
 	mStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	mStroke.Thickness = 1.6
-	mStroke.Color = Color3.fromHex("#F59E0B")
+	mStroke.Color = UITheme.Palette.Accents.Gold.Base
 	mStroke.Transparency = 0.12
 	mStroke.Parent = mFrame
 	local mInner = Instance.new("Frame")
@@ -1063,22 +1079,22 @@ local function ensureTooltipBox(): Frame
 	stack.Parent = box
 
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 14)
-	pad.PaddingBottom = UDim.new(0, 14)
-	pad.PaddingLeft = UDim.new(0, 16)
-	pad.PaddingRight = UDim.new(0, 16)
+	pad.PaddingTop = UDim.new(0, 16)
+	pad.PaddingBottom = UDim.new(0, 16)
+	pad.PaddingLeft = UDim.new(0, 18)
+	pad.PaddingRight = UDim.new(0, 18)
 	pad.Parent = stack
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Vertical
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 8)
+	layout.Padding = UDim.new(0, 10)
 	layout.Parent = stack
 
 	local headerWrap = Instance.new("Frame")
 	headerWrap.Name = "HeaderWrap"
 	headerWrap.LayoutOrder = 1
-	headerWrap.Size = UDim2.new(1, -72, 0, 0)
+	headerWrap.Size = UDim2.new(1, -92, 0, 0)
 	headerWrap.AutomaticSize = Enum.AutomaticSize.Y
 	headerWrap.BackgroundTransparency = 1
 	headerWrap.ZIndex = 118
@@ -1093,10 +1109,10 @@ local function ensureTooltipBox(): Frame
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "Title"
 	titleLbl.LayoutOrder = 1
-	titleLbl.Size = UDim2.new(1, 0, 0, 26)
+	titleLbl.Size = UDim2.new(1, 0, 0, 30)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.BuilderSansExtraBold
-	titleLbl.TextSize = 20
+	titleLbl.TextSize = 24
 	titleLbl.TextColor3 = Color3.new(1, 1, 1)
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1108,10 +1124,10 @@ local function ensureTooltipBox(): Frame
 	local subLbl = Instance.new("TextLabel")
 	subLbl.Name = "Subtitle"
 	subLbl.LayoutOrder = 2
-	subLbl.Size = UDim2.new(1, 0, 0, 18)
+	subLbl.Size = UDim2.new(1, 0, 0, 22)
 	subLbl.BackgroundTransparency = 1
 	subLbl.Font = Enum.Font.BuilderSansBold
-	subLbl.TextSize = 14
+	subLbl.TextSize = 16
 	subLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	subLbl.TextXAlignment = Enum.TextXAlignment.Left
 	subLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1123,7 +1139,7 @@ local function ensureTooltipBox(): Frame
 	local tagsRow = Instance.new("Frame")
 	tagsRow.Name = "TagsRow"
 	tagsRow.LayoutOrder = 2
-	tagsRow.Size = UDim2.new(1, 0, 0, 24)
+	tagsRow.Size = UDim2.new(1, 0, 0, 28)
 	tagsRow.BackgroundTransparency = 1
 	tagsRow.Visible = false
 	tagsRow.ZIndex = 118
@@ -1142,8 +1158,9 @@ local function ensureTooltipBox(): Frame
 	descLbl.AutomaticSize = Enum.AutomaticSize.Y
 	descLbl.BackgroundTransparency = 1
 	descLbl.Font = Enum.Font.BuilderSansMedium
-	descLbl.TextSize = 14
-	descLbl.TextColor3 = Color3.fromHex("#E2E8F0")
+	descLbl.TextSize = 17
+	descLbl.LineHeight = 1.2
+	descLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	descLbl.TextWrapped = true
 	descLbl.TextXAlignment = Enum.TextXAlignment.Left
 	descLbl.Visible = false
@@ -1154,15 +1171,15 @@ local function ensureTooltipBox(): Frame
 	local statsBox = Instance.new("Frame")
 	statsBox.Name = "StatsStrip"
 	statsBox.LayoutOrder = 4
-	statsBox.Size = UDim2.new(1, 0, 0, 56)
-	statsBox.BackgroundColor3 = Color3.fromHex("#111118")
+	statsBox.Size = UDim2.new(1, 0, 0, 68)
+	statsBox.BackgroundColor3 = AnimeTheme.Colors.PanelBg
 	statsBox.BackgroundTransparency = 0.08
 	statsBox.BorderSizePixel = 0
 	statsBox.Visible = false
 	statsBox.ZIndex = 118
 	statsBox.Parent = stack
 	AnimeTheme.AddCorner(statsBox, UDim.new(0, 9))
-	AnimeTheme.AddGlassStroke(statsBox, Color3.fromHex("#5C4B2C"), 1.0, 0.25)
+	AnimeTheme.AddGlassStroke(statsBox, UITheme.Palette.Accents.Gold.Dark, 1.0, 0.25)
 
 	local sLayout = Instance.new("UIListLayout")
 	sLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -1176,15 +1193,15 @@ local function ensureTooltipBox(): Frame
 	local footer = Instance.new("Frame")
 	footer.Name = "FooterPill"
 	footer.LayoutOrder = 5
-	footer.Size = UDim2.new(1, 0, 0, 28)
-	footer.BackgroundColor3 = Color3.fromHex("#060608")
+	footer.Size = UDim2.new(1, 0, 0, 34)
+	footer.BackgroundColor3 = UITheme.Palette.Surfaces.Void
 	footer.BackgroundTransparency = 0.06
 	footer.BorderSizePixel = 0
 	footer.Visible = false
 	footer.ZIndex = 118
 	footer.Parent = stack
 	AnimeTheme.AddCorner(footer, UDim.new(0, 7))
-	AnimeTheme.AddGlassStroke(footer, Color3.fromHex("#2D2D3A"), 1.0, 0.45)
+	AnimeTheme.AddGlassStroke(footer, AnimeTheme.Colors.Divider, 1.0, 0.45)
 
 	local fLbl = Instance.new("TextLabel")
 	fLbl.Name = "FooterText"
@@ -1192,8 +1209,8 @@ local function ensureTooltipBox(): Frame
 	fLbl.Position = UDim2.fromOffset(7, 0)
 	fLbl.BackgroundTransparency = 1
 	fLbl.Font = Enum.Font.BuilderSansBold
-	fLbl.TextSize = 13
-	fLbl.TextColor3 = Color3.fromHex("#9CA3AF")
+	fLbl.TextSize = 15
+	fLbl.TextColor3 = AnimeTheme.Colors.TextMuted
 	fLbl.TextXAlignment = Enum.TextXAlignment.Center
 	fLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	fLbl.ZIndex = 119
@@ -1227,17 +1244,17 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 	local box = ensureTooltipBox()
 	tooltipOwner = spec.Owner
 
-	local accent = spec.AccentColor or spec.SubtitleColor or Color3.fromHex("#5C4B2C")
+	local accent = spec.AccentColor or spec.SubtitleColor or UITheme.Palette.Accents.Gold.Dark
 	if tooltipStroke then
 		tooltipStroke.Color = accent
 	end
 	local hasModelPreview = (spec.PreviewUnitId ~= nil and spec.PreviewUnitId ~= "")
 	if tooltipFlare then
-		tooltipFlare.BackgroundColor3 = spec.AccentColor or spec.SubtitleColor or Color3.fromHex("#FAC14D")
+		tooltipFlare.BackgroundColor3 = spec.AccentColor or spec.SubtitleColor or AnimeTheme.Colors.TextGold
 		tooltipFlare.Visible = hasModelPreview or (spec.IconKey ~= nil and spec.IconKey ~= "")
 	end
 	if tooltipFlareCore then
-		tooltipFlareCore.BackgroundColor3 = (spec.AccentColor or Color3.fromHex("#FAC14D")):Lerp(Color3.new(1, 1, 1), 0.4)
+		tooltipFlareCore.BackgroundColor3 = (spec.AccentColor or AnimeTheme.Colors.TextGold):Lerp(Color3.new(1, 1, 1), 0.4)
 	end
 	if tooltipModelFrame and tooltipModelInner then
 		if hasModelPreview and spec.PreviewUnitId then
@@ -1304,9 +1321,9 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 				local pill = Instance.new("Frame")
 				pill.Name = "Tag_" .. idx
 				pill.LayoutOrder = idx
-				pill.Size = UDim2.fromOffset(0, 22)
+				pill.Size = UDim2.fromOffset(0, 26)
 				pill.AutomaticSize = Enum.AutomaticSize.X
-				pill.BackgroundColor3 = tCol:Lerp(Color3.fromHex("#0B0B10"), 0.78)
+				pill.BackgroundColor3 = tCol:Lerp(AnimeTheme.Colors.ShellBg, 0.78)
 				pill.BackgroundTransparency = 0.08
 				pill.BorderSizePixel = 0
 				pill.ZIndex = 119
@@ -1324,7 +1341,7 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 				tl.AutomaticSize = Enum.AutomaticSize.X
 				tl.BackgroundTransparency = 1
 				tl.Font = Enum.Font.BuilderSansExtraBold
-				tl.TextSize = 12
+				tl.TextSize = 14
 				tl.TextColor3 = tCol:Lerp(Color3.new(1, 1, 1), 0.30)
 				tl.Text = tag.Text
 				tl.ZIndex = 120
@@ -1352,7 +1369,7 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 				cell.Name = "StatCell_" .. idx
 				cell.LayoutOrder = idx
 				cell.Size = UDim2.new(cellScale, -5, 1, -6)
-				cell.BackgroundColor3 = Color3.fromHex("#090A0F")
+				cell.BackgroundColor3 = UITheme.Palette.Surfaces.InsetDeep
 				cell.BackgroundTransparency = 0.15
 				cell.BorderSizePixel = 0
 				cell.ZIndex = 119
@@ -1360,11 +1377,11 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 				AnimeTheme.AddCorner(cell, UDim.new(0, 6))
 
 				local headLbl = Instance.new("TextLabel")
-				headLbl.Position = UDim2.fromOffset(4, 3)
-				headLbl.Size = UDim2.new(1, -8, 0, 16)
+				headLbl.Position = UDim2.fromOffset(4, 4)
+				headLbl.Size = UDim2.new(1, -8, 0, 18)
 				headLbl.BackgroundTransparency = 1
 				headLbl.Font = Enum.Font.BuilderSansBold
-				headLbl.TextSize = 12
+				headLbl.TextSize = 14
 				headLbl.TextColor3 = stCol
 				headLbl.Text = if st.Grade and st.Grade ~= "" then (st.Label .. " [" .. st.Grade .. "]") else st.Label
 				headLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1372,11 +1389,11 @@ function UIComponents.ShowHoverTooltip(spec: HoverTooltipSpec)
 				headLbl.Parent = cell
 
 				local valLbl = Instance.new("TextLabel")
-				valLbl.Position = UDim2.fromOffset(4, 21)
-				valLbl.Size = UDim2.new(1, -8, 0, 22)
+				valLbl.Position = UDim2.fromOffset(4, 24)
+				valLbl.Size = UDim2.new(1, -8, 0, 26)
 				valLbl.BackgroundTransparency = 1
 				valLbl.Font = Enum.Font.BuilderSansExtraBold
-				valLbl.TextSize = 16
+				valLbl.TextSize = 19
 				valLbl.TextColor3 = Color3.new(1, 1, 1)
 				valLbl.Text = st.Value
 				valLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1486,12 +1503,19 @@ function UIComponents.OpenModal(modalId: string, context: any?)
 
 	activeModalId = resolvedId
 	if hudLayer then
-		hudLayer.Visible = (resolvedId ~= "Inventory" and resolvedId ~= "ForgeFullscreen")
+		hudLayer.Visible = false
 	end
 	if target.SkipGlobalBlur ~= true then
 		UIComponents.SetModalBlurActive(true, target.BlurSize)
 	end
 	target.Open(resolvedContext)
+	local window = UIComponents.GetModalLayer():FindFirstChild(resolvedId .. "Modal")
+	local title = window and window:FindFirstChild("RibbonHeader", true)
+	if title and title:IsA("Frame") then
+		local rest = UDim2.fromOffset(-10, -32)
+		title.Position = rest - UDim2.fromOffset(18, 0)
+		TweenService:Create(title, TweenInfo.new(.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = rest}):Play()
+	end
 	notifyModalStateListeners(resolvedId)
 end
 
@@ -1714,7 +1738,7 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	local overlay = Instance.new("TextButton")
 	overlay.Name = "ConfirmDialogOverlay"
 	overlay.Size = UDim2.fromScale(1, 1)
-	overlay.BackgroundColor3 = Color3.fromHex("#04060A")
+	overlay.BackgroundColor3 = UITheme.Palette.Surfaces.Void
 	overlay.BackgroundTransparency = 0.42
 	overlay.Text = ""
 	overlay.AutoButtonColor = false
@@ -1729,14 +1753,15 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
 	card.Size = UDim2.fromOffset(412, 212)
-	card.BackgroundColor3 = Color3.fromHex("#0B0B10")
+	card.BackgroundColor3 = AnimeTheme.Colors.ShellBg
 	card.BackgroundTransparency = 0.05
 	card.BorderSizePixel = 0
 	card.ZIndex = 122
 	card.Parent = overlay
 	AnimeTheme.AddCorner(card, UDim.new(0, 14))
-	AnimeTheme.AddGradient(card, Color3.fromHex("#0E1018"), Color3.fromHex("#060608"), 90)
-	AnimeTheme.AddNeonStroke(card, accent, accent:Lerp(Color3.new(1, 1, 1), 0.35), 2.2, 54)
+	AnimeTheme.AddGradient(card, UITheme.Palette.Surfaces.Panel, UITheme.Palette.Surfaces.Void, 90)
+	AnimeTheme.AddGlassStroke(card, accent, 1, .32)
+	AnimeTheme.AddRibbon(card, "Confirm", UDim2.fromOffset(-6,-33), 205, AnimeTheme.Colors.Store.Dark, 127)
 
 	local scale = Instance.new("UIScale")
 	scale.Scale = 0.84
@@ -1768,7 +1793,7 @@ function UIComponents.ShowConfirmDialog(cfg: ConfirmDialogConfig)
 	msgLbl.TextWrapped = true
 	msgLbl.TextXAlignment = Enum.TextXAlignment.Left
 	msgLbl.TextYAlignment = Enum.TextYAlignment.Top
-	msgLbl.TextColor3 = Color3.fromHex("#E2E8F0")
+	msgLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 	msgLbl.Text = cfg.Message
 	msgLbl.ZIndex = 124
 	msgLbl.Parent = card
@@ -1928,14 +1953,14 @@ function UIComponents.ShowToast(message: string, kind: string?)
 	pill.LayoutOrder = toastOrderCounter
 	pill.Size = UDim2.fromOffset(0, 40)
 	pill.AutomaticSize = Enum.AutomaticSize.X
-	pill.BackgroundColor3 = Color3.fromHex("#0B0B10")
+	pill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
 	pill.BackgroundTransparency = 0.06
 	pill.BorderSizePixel = 0
 	pill.Active = false
 	pill.ZIndex = 131
 	pill.Parent = container
 	AnimeTheme.AddCorner(pill, UDim.new(0, 10))
-	AnimeTheme.AddGradient(pill, Color3.fromHex("#0E1018"), Color3.fromHex("#060608"), 90)
+	AnimeTheme.AddGradient(pill, UITheme.Palette.Surfaces.Panel, UITheme.Palette.Surfaces.Void, 90)
 	local stroke, _toastGrad = AnimeTheme.AddNeonStroke(
 		pill,
 		tintColor,
@@ -2004,4 +2029,3 @@ function UIComponents.ShowToast(message: string, kind: string?)
 end
 
 return UIComponents
-

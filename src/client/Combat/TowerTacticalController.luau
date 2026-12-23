@@ -1,6 +1,5 @@
 --!strict
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,36 +7,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local GridPathfinder = require(ReplicatedStorage.Shared.GridPathfinder)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-
--- The live place still ships the v1 tower contract (GameConfig.Tower + GridPathfinder
--- values) while newer builds ship TowerConfig. Prefer TowerConfig when it exists and
--- fall back to GameConfig.Tower so this one controller runs on both servers.
-local towerConfigChild = ReplicatedStorage.Shared:FindFirstChild("TowerConfig")
-local towerConfigModule: any = nil
-if towerConfigChild then
-	local okTowerConfig, required = pcall(require, towerConfigChild)
-	if okTowerConfig then
-		towerConfigModule = required
-	end
-end
-local TowerConfig = if type(towerConfigModule) == "table" then towerConfigModule else nil
-
-local GridCfg = if TowerConfig and TowerConfig.Grid then {
-	Rows = TowerConfig.Grid.Rows,
-	Cols = TowerConfig.Grid.Cols,
-	PlayerMaxDeployCol = TowerConfig.Grid.PlayerMaxDeployCol,
-	CellSizeStuds = TowerConfig.Grid.CellSizeStuds,
-} else {
-	Rows = GameConfig.Tower.Grid.Rows,
-	Cols = GameConfig.Tower.Grid.Cols,
-	PlayerMaxDeployCol = GameConfig.Tower.Grid.PlayerMaxCol,
-	CellSizeStuds = GameConfig.Tower.Grid.TileSize,
-}
-
-local MAX_FLOOR = if TowerConfig and type(TowerConfig.VersionMaxFloor) == "number"
-	then TowerConfig.VersionMaxFloor
-	else GameConfig.Tower.MaxFloor
+local Types = require(ReplicatedStorage.Shared.Types)
 
 local UIComponents = require(script.Parent.Parent.UI.UIComponents)
 
@@ -46,16 +18,22 @@ export type TowerClientState = {
 	Floor: number,
 	MaxFloor: number,
 	RoomType: string,
+	IsMiniBoss: boolean?,
 	Phase: string,
-	SpeedMult: number?,
-	Ready: boolean?,
-	Raw: any?,
 	ArenaId: string?,
 	ArenaOrigin: Vector3?,
-	Obstacles: { { Row: number, Col: number } }?,
-	Placements: { [string]: { Row: number, Col: number } }?,
+	ChapterIndex: number?,
+	ChapterName: string?,
+	ChapterSubtitle: string?,
+	ChapterThemeId: string?,
+	ChapterColor: Color3?,
+	StoryBeat: { Floor: number, Speaker: string, Title: string, Line: string, AccentColor: Color3 }?,
+	ChapterMechanic: { Id: string, Name: string, ActionLabel: string, Description: string, CooldownSec: number, ReadyIn: number, AccentColor: Color3 }?,
+	BattleDropStock: { [string]: number }?,
+	Obstacles: { Types.TowerObstacle }?,
+	Placements: { [string]: Types.TowerTileCoord }?,
 	MaxPlaceable: number?,
-	RunBuffs: { [string]: any }?,
+	RunBuffs: Types.TowerRunBuffs?,
 	ActiveEventId: string?,
 	ActiveEventOptions: { { OptionId: string, Label: string, Subtext: string?, TowerCoinCost: number?, GemCost: number? } }?,
 	ActiveEventMeta: { Name: string?, Category: string?, Description: string? }?,
@@ -65,24 +43,15 @@ export type TowerClientState = {
 	TotalCoinEarned: number?,
 	TotalGemsEarned: number?,
 	LastChestSummary: { [string]: any }?,
+	BattleSummary: Types.BattleSummary?,
+	TeamSynergies: { { Id: string, Name: string, Description: string } }?,
 	EndedReason: string?,
 }
 
-local ROWS = GridCfg.Rows
-local COLS = GridCfg.Cols
-local PLAYER_MAX_COL = GridCfg.PlayerMaxDeployCol
-local TILE_SIZE = GridCfg.CellSizeStuds
-
--- Local grid math (no shared GridPathfinder module exists on the server contract)
-local GridUtil = {}
-function GridUtil.CellKey(row: number, col: number): string
-	return string.format("%d_%d", row, col)
-end
-function GridUtil.GridToWorld(origin: Vector3, row: number, col: number): Vector3
-	local xOffset = (col - (COLS + 1) * 0.5) * TILE_SIZE
-	local zOffset = (row - (ROWS + 1) * 0.5) * TILE_SIZE
-	return origin + Vector3.new(xOffset, 0.24, zOffset)
-end
+local ROWS = GameConfig.Tower.Grid.Rows
+local COLS = GameConfig.Tower.Grid.Cols
+local PLAYER_MAX_COL = GameConfig.Tower.Grid.PlayerMaxCol
+local TILE_SIZE = GameConfig.Tower.Grid.TileSize
 
 local DEFAULT_PITCH = math.rad(52) -- 45°-60° isometric sweet spot
 local DEFAULT_YAW = math.rad(14)
@@ -96,7 +65,7 @@ local controllersRef: { [string]: any } = {}
 local currentState: TowerClientState = {
 	InTower = false,
 	Floor = 1,
-	MaxFloor = MAX_FLOOR,
+	MaxFloor = GameConfig.Tower.MaxFloor,
 	RoomType = "Monster",
 	Phase = "Ended",
 }
@@ -111,6 +80,7 @@ local directViewEnabled = false
 
 -- Camera rig state
 local wasInTower = false
+local externalRaidOrigin: Vector3? = nil
 local camYaw = DEFAULT_YAW
 local camPitch = DEFAULT_PITCH
 local camDist = DEFAULT_DIST
@@ -191,7 +161,7 @@ local function buildBlockedSet(): { [string]: boolean }
 	local blocked: { [string]: boolean } = {}
 	if currentState.Obstacles then
 		for _, obs in ipairs(currentState.Obstacles) do
-			blocked[GridUtil.CellKey(obs.Row, obs.Col)] = true
+			blocked[GridPathfinder.CellKey(obs.Row, obs.Col)] = true
 		end
 	end
 	return blocked
@@ -202,7 +172,7 @@ local function buildArcaneMap(): { [string]: string }
 	local buffs = currentState.RunBuffs
 	if buffs and buffs.ArcaneTiles then
 		for _, tile in ipairs(buffs.ArcaneTiles) do
-			map[GridUtil.CellKey(tile.Row, tile.Col)] = tile.BuffType
+			map[GridPathfinder.CellKey(tile.Row, tile.Col)] = tile.BuffType
 		end
 	end
 	return map
@@ -243,7 +213,7 @@ local function refreshGridVisuals()
 
 		for r = 1, ROWS do
 			for c = 1, COLS do
-				local key = GridUtil.CellKey(r, c)
+				local key = GridPathfinder.CellKey(r, c)
 				local part = Instance.new("Part")
 				part.Name = "Tile_" .. key
 				part.Anchored = true
@@ -251,7 +221,7 @@ local function refreshGridVisuals()
 				part.CanQuery = true
 				part.Material = Enum.Material.SmoothPlastic
 				part.Size = Vector3.new(TILE_SIZE - 0.4, 0.14, TILE_SIZE - 0.4)
-				part.Position = GridUtil.GridToWorld(origin, r, c) + Vector3.new(0, 0.08, 0)
+				part.Position = GridPathfinder.GridToWorld(origin, r, c) + Vector3.new(0, 0.08, 0)
 				part:SetAttribute("GridTile", true)
 				part:SetAttribute("TileRow", r)
 				part:SetAttribute("TileCol", c)
@@ -275,17 +245,17 @@ local function refreshGridVisuals()
 	local occupiedByKey: { [string]: string } = {}
 	if currentState.Placements then
 		for guid, coord in pairs(currentState.Placements) do
-			occupiedByKey[GridUtil.CellKey(coord.Row, coord.Col)] = guid
+			occupiedByKey[GridPathfinder.CellKey(coord.Row, coord.Col)] = guid
 		end
 	end
 
 	for r = 1, ROWS do
 		for c = 1, COLS do
-			local key = GridUtil.CellKey(r, c)
+			local key = GridPathfinder.CellKey(r, c)
 			local part = tileParts[key]
 			if part then
 				-- Reposition cleanly when jumping between arena slots or floors
-				part.Position = GridUtil.GridToWorld(origin, r, c) + Vector3.new(0, 0.08, 0)
+				part.Position = GridPathfinder.GridToWorld(origin, r, c) + Vector3.new(0, 0.08, 0)
 				local outline = part:FindFirstChild("CellBorder") :: SelectionBox?
 
 				local isBlocked = blocked[key] == true
@@ -364,7 +334,7 @@ local function refreshGridVisuals()
 	if overlayFolder and isPlacement and selectedUnitGUID and currentState.Placements and currentState.Placements[selectedUnitGUID] then
 		local coord = currentState.Placements[selectedUnitGUID]
 		local halo = ensureSelectionHalo(overlayFolder)
-		local worldPos = GridUtil.GridToWorld(origin, coord.Row, coord.Col)
+		local worldPos = GridPathfinder.GridToWorld(origin, coord.Row, coord.Col)
 		halo.CFrame = CFrame.new(worldPos + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		halo.Transparency = 0.25
 	elseif selectionHalo then
@@ -418,6 +388,24 @@ function TowerTacticalController.SetDirectView(enabled: boolean)
 	notifyListeners()
 end
 
+function TowerTacticalController.SetExternalRaidOrigin(origin: Vector3?)
+	local had = externalRaidOrigin ~= nil
+	externalRaidOrigin = origin
+	if origin then
+		if not had and not currentState.InTower then
+			directViewEnabled = false
+			camYaw = DEFAULT_YAW
+			camPitch = DEFAULT_PITCH
+			camDist = DEFAULT_DIST
+			camPanOffset = Vector3.zero
+			currentCamPos = nil
+			currentCamLook = nil
+		end
+	elseif had and not currentState.InTower then
+		restoreCustomCamera()
+	end
+end
+
 function TowerTacticalController.ResetCameraView()
 	directViewEnabled = false
 	camYaw = DEFAULT_YAW
@@ -427,73 +415,19 @@ function TowerTacticalController.ResetCameraView()
 	notifyListeners()
 end
 
--- v1 servers expose Leave/ReadyCombat/ClaimTreasure/ResolveEvent under different
--- names. Retry once with the legacy action name when the server reports an
--- unknown action, so the same HUD works on both server contracts.
-local ACTION_ALIASES: { [string]: string } = {
-	Leave = "ExitTower",
-	ReadyCombat = "StartFloorBattle",
-	ClaimTreasure = "ClaimChestAndAdvance",
-	ResolveEvent = "ResolveEventChoice",
-}
-
-local function isUnknownActionMessage(message: string): boolean
-	local lower = string.lower(message)
-	return string.find(lower, "unknown", 1, true) ~= nil and string.find(lower, "action", 1, true) ~= nil
-end
-
-local function buildAliasPayload(payload: { [string]: any }, alias: string): { [string]: any }
-	local out: { [string]: any } = { Action = alias }
-	for key, value in pairs(payload) do
-		if key ~= "Action" then
-			out[key] = value
-		end
-	end
-	-- v1 ResolveEventChoice reads OptionId; newer servers read ChoiceId.
-	if out.OptionId == nil and out.ChoiceId ~= nil then
-		out.OptionId = out.ChoiceId
-	end
-	if out.ChoiceId == nil and out.OptionId ~= nil then
-		out.ChoiceId = out.OptionId
-	end
-	return out
-end
-
 function TowerTacticalController.InvokeAction(payload: { [string]: any }): (boolean, string, any)
 	local fn = Remotes.GetFunction(Remotes.FunctionNames.TowerAction)
-	local function invoke(data: { [string]: any }): (boolean, any)
-		local invoked, result = pcall(function()
-			return fn:InvokeServer(data)
-		end)
-		return invoked, result
-	end
-
-	local ok, result = invoke(payload)
+	local ok, result = pcall(function()
+		return fn:InvokeServer(payload)
+	end)
 	if not ok then
 		local msg = tostring(result)
 		UIComponents.ShowToast("Tower error: " .. msg, "Error")
 		return false, msg, nil
 	end
-
-	if type(result) == "table" and result.Success ~= true and type(result.Message) == "string" then
-		local alias = ACTION_ALIASES[tostring(payload.Action or "")]
-		if alias and isUnknownActionMessage(result.Message) then
-			ok, result = invoke(buildAliasPayload(payload, alias))
-			if not ok then
-				local msg = tostring(result)
-				UIComponents.ShowToast("Tower error: " .. msg, "Error")
-				return false, msg, nil
-			end
-		end
-	end
-
 	if type(result) == "table" then
 		if not result.Success and result.Message then
-			-- ToggleSpeed has no v1 equivalent; the HUD shows one friendly note.
-			local quiet = tostring(payload.Action or "") == "ToggleSpeed" and isUnknownActionMessage(result.Message)
-			if not quiet then
-				UIComponents.ShowToast(result.Message, "Warning")
-			end
+			UIComponents.ShowToast(result.Message, "Warning")
 		end
 		return result.Success == true, tostring(result.Message or ""), result
 	end
@@ -508,11 +442,7 @@ local function raycastGridTile(screenPos: Vector2): (number?, number?, string?)
 	if not camera then
 		return nil, nil, nil
 	end
-	-- UserInputService:GetMouseLocation() is offset by the GUI inset while
-	-- ViewportPointToRay works in viewport space; without this the ray lands
-	-- ~58px below the cursor and units deploy two rows off.
-	local inset = GuiService:GetGuiInset()
-	local ray = camera:ViewportPointToRay(screenPos.X - inset.X, screenPos.Y - inset.Y)
+	local ray = camera:ViewportPointToRay(screenPos.X, screenPos.Y)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { overlayFolder }
@@ -523,7 +453,7 @@ local function raycastGridTile(screenPos: Vector2): (number?, number?, string?)
 	local row = hit.Instance:GetAttribute("TileRow")
 	local col = hit.Instance:GetAttribute("TileCol")
 	if type(row) == "number" and type(col) == "number" then
-		return row, col, GridUtil.CellKey(row, col)
+		return row, col, GridPathfinder.CellKey(row, col)
 	end
 	return nil, nil, nil
 end
@@ -538,7 +468,7 @@ local function handleTileLeftClick(row: number, col: number)
 	end
 
 	local blocked = buildBlockedSet()
-	if blocked[GridUtil.CellKey(row, col)] then
+	if blocked[GridPathfinder.CellKey(row, col)] then
 		UIComponents.ShowToast("That tile is blocked by an obstacle!", "Warning")
 		return
 	end
@@ -552,7 +482,7 @@ local function handleTileLeftClick(row: number, col: number)
 			refreshGridVisuals()
 			notifyListeners()
 		else
-			UIComponents.ShowToast("Chọn tướng -> bấm ô XANH để đặt hoặc đổi vị trí.", "Info")
+			UIComponents.ShowToast("Select a Squad unit below, then click a tile to deploy!", "Info")
 		end
 		return
 	end
@@ -593,13 +523,10 @@ local function handleTileRightClick(row: number, col: number)
 	end
 	local occupant = getOccupantAtCell(row, col)
 	if not occupant then
-		UIComponents.ShowToast("Ô này trống — chọn tướng trong TÚI rồi bấm ô XANH để đặt.", "Info")
 		return
 	end
 	task.spawn(function()
 		playSFX("Button")
-		-- v1 servers support RemoveUnit; newer ones reject it and the action layer
-		-- falls back to a clear toast instead of leaving a stuck unit.
 		local ok = TowerTacticalController.InvokeAction({
 			Action = "RemoveUnit",
 			UnitGUID = occupant,
@@ -612,7 +539,10 @@ local function handleTileRightClick(row: number, col: number)
 end
 
 local function stepCamera(dt: number)
-	if not currentState.InTower or not currentState.ArenaOrigin then
+	local activeOrigin = if currentState.InTower and currentState.ArenaOrigin
+		then currentState.ArenaOrigin
+		else externalRaidOrigin
+	if not activeOrigin then
 		return
 	end
 	local camera = Workspace.CurrentCamera
@@ -657,7 +587,7 @@ local function stepCamera(dt: number)
 
 	local targetPitch = camPitch
 	local targetDist = camDist
-	local focusBase = currentState.ArenaOrigin + Vector3.new(0, 1.8, 0)
+	local focusBase = activeOrigin + Vector3.new(0, 1.8, 0)
 
 	if directViewEnabled then
 		-- Close-up view dynamically leans slightly toward action center unless user panned manually
@@ -691,154 +621,37 @@ local function onTowerStateSync(payload: any)
 		return
 	end
 
-	-- v1 servers (live place) send Placement/Combat/EventChoice/RewardChest and
-	-- stop firing Phase on the final "left the tower" sync; newer servers send
-	-- Prep/Combat/BuffPick/MysteryEvent/Treasure/Exited. Accept both.
-	local phaseMap: { [string]: string } = {
-		Prep = "Placement",
-		Placement = "Placement",
-		Combat = "Battle",
-		Battle = "Battle",
-		BuffPick = "BuffPick",
-		MysteryEvent = "EventChoice",
-		EventChoice = "EventChoice",
-		Treasure = "RewardChest",
-		RewardChest = "RewardChest",
-		Lobby = "Lobby",
-		Victory = "Victory",
-		Defeat = "Defeat",
-		Exited = "Ended",
-		Ended = "Ended",
-	}
-
 	local prevFloor = currentState.Floor
 	local prevPhase = currentState.Phase
 	local prevOrigin = currentState.ArenaOrigin
 
-	local inTower = if type(payload.InTower) == "boolean"
-		then payload.InTower
-		else tostring(payload.Phase or "") ~= "Exited" and tostring(payload.Phase or "") ~= "Ended"
-	local rawPhase = tostring(payload.Phase or (if inTower then currentState.Phase else "Ended"))
-	if not inTower and tostring(payload.Phase or "") == "" then
-		rawPhase = "Ended"
-	end
-
-	-- Obstacles: v1 servers send { [n] = { Row, Col } }, newer servers Walls { col, row }.
-	local obstacles: { { Row: number, Col: number } } = {}
-	if type(payload.Obstacles) == "table" then
-		for _, obs in ipairs(payload.Obstacles) do
-			if type(obs) == "table" and type(obs.Row) == "number" and type(obs.Col) == "number" then
-				table.insert(obstacles, { Row = obs.Row, Col = obs.Col })
-			end
-		end
-	end
-	if #obstacles == 0 and type(payload.Walls) == "table" then
-		for _, w in ipairs(payload.Walls) do
-			if type(w) == "table" and type(w[1]) == "number" and type(w[2]) == "number" then
-				table.insert(obstacles, { Row = w[2], Col = w[1] })
-			end
-		end
-	end
-
-	-- Placements: server sends an ARRAY of { UnitGUID, OwnerUserId, Col, Row }
-	-- on newer builds and a dictionary { [guid] = { Row, Col } } on v1.
-	local placements: { [string]: { Row: number, Col: number } } = {}
-	local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
-	if type(payload.Placements) == "table" then
-		for key, p in pairs(payload.Placements) do
-			if type(p) == "table" and type(p.Row) == "number" and type(p.Col) == "number" then
-				if type(p.UnitGUID) == "string" then
-					if p.OwnerUserId == nil or p.OwnerUserId == localUserId then
-						placements[p.UnitGUID] = { Row = p.Row, Col = p.Col }
-					end
-				elseif type(key) == "string" then
-					placements[key] = { Row = p.Row, Col = p.Col }
-				end
-			end
-		end
-	end
-
-	local eventMeta: { Name: string?, Category: string?, Description: string? }? = nil
-	local eventOptions: { { OptionId: string, Label: string, Subtext: string?, TowerCoinCost: number?, GemCost: number? } }? = nil
-	local eventId: string? = nil
-
-	local activeEventMeta = payload.ActiveEventMeta
-	local activeEventOptions = payload.ActiveEventOptions
-	if type(activeEventMeta) == "table" or type(activeEventOptions) == "table" then
-		-- v1 shape
-		if type(activeEventMeta) == "table" then
-			eventMeta = {
-				Name = activeEventMeta.Name,
-				Category = activeEventMeta.Category,
-				Description = activeEventMeta.Description,
-			}
-		end
-		eventId = if type(payload.ActiveEventId) == "string" then payload.ActiveEventId else nil
-		if type(activeEventOptions) == "table" then
-			local options: { { OptionId: string, Label: string, Subtext: string?, TowerCoinCost: number?, GemCost: number? } } = {}
-			for _, option in ipairs(activeEventOptions) do
-				if type(option) == "table" then
-					table.insert(options, {
-						OptionId = tostring(option.OptionId or ""),
-						Label = tostring(option.Label or "Lựa chọn"),
-						Subtext = option.Subtext,
-						TowerCoinCost = option.TowerCoinCost,
-						GemCost = option.GemCost,
-					})
-				end
-			end
-			eventOptions = options
-		end
-	else
-		-- newer shape
-		local currentEvent = payload.CurrentEvent
-		if type(currentEvent) == "table" then
-			eventMeta = {
-				Name = currentEvent.Title,
-				Description = currentEvent.Description,
-			}
-			eventId = if type(currentEvent.Id) == "string" then currentEvent.Id else currentEvent.EventId
-			if type(currentEvent.Choices) == "table" then
-				local options: { { OptionId: string, Label: string, Subtext: string?, TowerCoinCost: number?, GemCost: number? } } = {}
-				for _, choice in ipairs(currentEvent.Choices) do
-					if type(choice) == "table" then
-						table.insert(options, {
-							OptionId = tostring(choice.ChoiceId or choice.OptionId or ""),
-							Label = tostring(choice.Label or "Lựa chọn"),
-							Subtext = choice.Description,
-						})
-					end
-				end
-				eventOptions = options
-			end
-		end
-	end
-
-	local defaultMaxDeploy = if type(GameConfig.MaxTowerSquadSlots) == "number"
-		then GameConfig.MaxTowerSquadSlots
-		elseif GameConfig.ServerLimits then GameConfig.ServerLimits.DefaultSquadSlots
-		else 4
-
 	currentState = {
-		InTower = inTower,
-		Floor = tonumber(payload.Floor) or currentState.Floor or 1,
-		MaxFloor = tonumber(payload.MaxFloor) or MAX_FLOOR,
-		RoomType = tostring(payload.RoomType or currentState.RoomType or "Monster"),
-		Phase = phaseMap[rawPhase] or rawPhase,
-		SpeedMult = tonumber(payload.SpeedMult) or 1,
-		Ready = payload.Ready == true,
-		Raw = payload,
-		ArenaId = payload.ArenaId or payload.SessionId,
+		InTower = payload.InTower == true,
+		Floor = payload.Floor or currentState.Floor or 1,
+		MaxFloor = payload.MaxFloor or 30,
+		RoomType = payload.RoomType or "Monster",
+		IsMiniBoss = payload.IsMiniBoss == true,
+		Phase = payload.Phase or (if payload.InTower then "Placement" else "Ended"),
+		ArenaId = payload.ArenaId,
 		ArenaOrigin = payload.ArenaOrigin,
-		Obstacles = obstacles,
-		Placements = placements,
-		MaxPlaceable = tonumber(payload.MaxPlaceable) or tonumber(payload.MaxDeployUnits) or defaultMaxDeploy,
-		RunBuffs = if type(payload.RunBuffs) == "table" then payload.RunBuffs elseif type(payload.MyBuffs) == "table" then payload.MyBuffs else {},
-		ActiveEventId = eventId,
-		ActiveEventOptions = eventOptions,
-		ActiveEventMeta = eventMeta,
+		ChapterIndex = payload.ChapterIndex,
+		ChapterName = payload.ChapterName,
+		ChapterSubtitle = payload.ChapterSubtitle,
+		ChapterThemeId = payload.ChapterThemeId,
+		ChapterColor = payload.ChapterColor,
+		StoryBeat = payload.StoryBeat,
+		ChapterMechanic = payload.ChapterMechanic,
+		BattleDropStock = payload.BattleDropStock,
+		Obstacles = payload.Obstacles,
+		Placements = payload.Placements,
+		MaxPlaceable = payload.MaxPlaceable,
+		RunBuffs = payload.RunBuffs,
+		ActiveEventId = payload.ActiveEventId,
+		ActiveEventOptions = payload.ActiveEventOptions,
+		ActiveEventMeta = payload.ActiveEventMeta,
+		EnemyMeta = payload.EnemyMeta,
 		BattleModifierKind = payload.BattleModifierKind,
-		BattleTimeRemaining = tonumber(payload.BattleTimeRemaining) or tonumber(payload.TimeLeftSec) or 0,
+		BattleTimeRemaining = payload.BattleTimeRemaining,
 		TotalCoinEarned = payload.TotalCoinEarned,
 		TotalGemsEarned = payload.TotalGemsEarned,
 		LastChestSummary = payload.LastChestSummary,
@@ -877,15 +690,13 @@ local function onTowerStateSync(payload: any)
 			destroyGridOverlay()
 			restoreCustomCamera()
 
-			local reason = tostring(payload.EndedReason or "")
-			if prevPhase == "Victory" or reason == "TowerCleared60" then
-				UIComponents.ShowToast(string.format("CHIẾN THẮNG! Đã chinh phục Tầng %d!", prevFloor), "Success")
-			elseif prevPhase == "Defeat" or reason == "Defeated" then
-				UIComponents.ShowToast(string.format("Thất bại tại Tầng %d! Mốc đã được lưu.", prevFloor), "Warning")
-			elseif reason == "TimedOut" then
-				UIComponents.ShowToast(string.format("Hết giờ tại Tầng %d!", prevFloor), "Warning")
-			elseif reason == "Retreated" then
-				UIComponents.ShowToast("Đã rời tháp.", "Info")
+			local ended = currentState.EndedReason
+			if ended == "Completed" or ended == "TowerCleared30" or ended == "TowerCleared60" then
+				UIComponents.ShowToast("VICTORY! Conquered all 30 Floors of Season 1 Story Tower!", "Success")
+			elseif ended == "Defeated" then
+				UIComponents.ShowToast(string.format("Defeated on Floor %d! Checkpoints saved.", currentState.Floor), "Warning")
+			elseif ended == "TimedOut" then
+				UIComponents.ShowToast(string.format("Time expired on Floor %d!", currentState.Floor), "Warning")
 			end
 		end
 	end
@@ -950,7 +761,7 @@ function TowerTacticalController.Start()
 	end)
 
 	UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
-		if not currentState.InTower then
+		if not currentState.InTower and externalRaidOrigin == nil then
 			return
 		end
 
@@ -1035,21 +846,10 @@ function TowerTacticalController.Start()
 	end)
 
 	RunService.RenderStepped:Connect(function(dt: number)
-		if currentState.InTower then
+		if currentState.InTower or externalRaidOrigin ~= nil then
 			stepCamera(dt)
 		end
 	end)
-
-	-- In-tower HUD bootstrap (single entry point; Main.client stays untouched)
-	local okHud, hudErr = pcall(function()
-		local TowerBattleHUD = require(script.Parent.Parent.UI.TowerBattleHUD)
-		TowerBattleHUD.Init(controllersRef)
-		TowerBattleHUD.Start()
-	end)
-	if not okHud then
-		warn("[TowerTacticalController] TowerBattleHUD bootstrap failed: " .. tostring(hudErr))
-	end
 end
 
 return TowerTacticalController
-

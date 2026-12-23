@@ -1162,12 +1162,14 @@ function VillageBuildUtils.CreateMedievalLeaderboardStand(
 	listFrame.Parent = surfaceGui
 
 	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 4)
 	layout.Parent = listFrame
 
 	for i = 1, 10 do
 		local row = Instance.new("TextLabel")
 		row.Name = "Row" .. tostring(i)
+		row.LayoutOrder = i
 		row.Size = UDim2.new(1, 0, 0.088, 0)
 		row.BackgroundColor3 = if i <= 3 then Color3.fromRGB(30, 34, 48) else Color3.fromRGB(22, 24, 34)
 		row.BorderSizePixel = 0
@@ -1257,11 +1259,10 @@ local function ensureNpcAccessoryWelds(model: Model)
 
 				local hasWeld = false
 				for _, child in ipairs(handle:GetChildren()) do
-					if (child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint")) and child.Part0 and child.Part1 then
-						if child.Part1:IsDescendantOf(model) and not child.Part1:IsDescendantOf(desc) then
-							hasWeld = true
-							break
-						elseif child.Part0:IsDescendantOf(model) and not child.Part0:IsDescendantOf(desc) then
+					if child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint") then
+						local p0, p1 = child.Part0, child.Part1
+						if p0 and p1 and ((p1:IsDescendantOf(model) and not p1:IsDescendantOf(desc))
+							or (p0:IsDescendantOf(model) and not p0:IsDescendantOf(desc))) then
 							hasWeld = true
 							break
 						end
@@ -1350,9 +1351,11 @@ local function measureNpcSoleOffsetY(model: Model, targetScale: number): number
 	end
 
 	for _, desc in ipairs(model:GetDescendants()) do
-		if desc:IsA("JointInstance") and desc.Part0 and desc.Part1 and desc.Part0:IsDescendantOf(model) and desc.Part1:IsDescendantOf(model) then
-			local p0 = desc.Part0 :: BasePart
-			local p1 = desc.Part1 :: BasePart
+		if desc:IsA("JointInstance") then
+			local p0, p1 = desc.Part0, desc.Part1
+			if not p0 or not p1 or not p0:IsDescendantOf(model) or not p1:IsDescendantOf(model) then
+				continue
+			end
 			local tf = if desc:IsA("Motor6D") then desc.Transform else CFrame.identity
 			addEdge(p0, p1, desc.C0 * tf * desc.C1:Inverse())
 		elseif desc:IsA("AnimationConstraint") and desc.Attachment0 and desc.Attachment1 then
@@ -1521,9 +1524,10 @@ function VillageBuildUtils.SpawnStationHeroNPC(
 				animator.Parent = hum
 			end
 			if RunService:IsRunning() and animator then
+				local activeAnimator = animator
 				task.spawn(function()
 					task.wait(0.08)
-					if not cloned.Parent or not animator.Parent then
+					if not cloned.Parent or not activeAnimator.Parent then
 						return
 					end
 					local animsFolder = cloned:FindFirstChild("R15Anims")
@@ -1540,7 +1544,7 @@ function VillageBuildUtils.SpawnStationHeroNPC(
 						createdTemp = true
 					end
 					local okTrack, track = pcall(function()
-						return animator:LoadAnimation(animToLoad)
+						return activeAnimator:LoadAnimation(animToLoad)
 					end)
 					if okTrack and track then
 						track.Priority = Enum.AnimationPriority.Idle

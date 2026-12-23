@@ -7,69 +7,23 @@ local Workspace = game:GetService("Workspace")
 
 local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
 
+local VisualTheme = require(script.Parent.Parent.Visuals.VisualTheme)
+local Motion = VisualTheme.Motion
 local LivingUIMotion = {}
 
--- Exact pixel-measured ColorSequence presets (1207-frame Anime Crusaders audit)
-LivingUIMotion.Palettes = {
-	UnitsFireGold = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#BF000F")),
-		ColorSequenceKeypoint.new(0.25, Color3.fromHex("#E67E22")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#F4FF3E")),
-		ColorSequenceKeypoint.new(0.75, Color3.fromHex("#E67E22")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#BF000F")),
-	}),
-	VioletOrbit = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#521982")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#C49BDF")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#521982")),
-	}),
-	FrostCyan = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#0E6BFF")),
-		ColorSequenceKeypoint.new(0.25, Color3.fromHex("#5CE1FF")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#D5E8F6")),
-		ColorSequenceKeypoint.new(0.75, Color3.fromHex("#38BDF8")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#0E6BFF")),
-	}),
-	AnniversaryGold = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#B45309")),
-		ColorSequenceKeypoint.new(0.25, Color3.fromHex("#FAC14D")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#FFF3C4")),
-		ColorSequenceKeypoint.new(0.75, Color3.fromHex("#E6A82E")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#B45309")),
-	}),
-	SummonGlobal = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#6192EE")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#73D0F9")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#9199EA")),
-	}),
-	SummonSelection = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#E19CD2")),
-		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#EA5ABC")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#E68767")),
-	}),
-	IridescentSlot = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#2B8D52")),
-		ColorSequenceKeypoint.new(0.35, Color3.fromHex("#338A7A")),
-		ColorSequenceKeypoint.new(0.70, Color3.fromHex("#1E4B74")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#3B1177")),
-	}),
-	EmeraldForge = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, Color3.fromHex("#15803D")),
-		ColorSequenceKeypoint.new(0.35, Color3.fromHex("#4ADE80")),
-		ColorSequenceKeypoint.new(0.70, Color3.fromHex("#2DD4BF")),
-		ColorSequenceKeypoint.new(1.00, Color3.fromHex("#15803D")),
-	}),
-}
+LivingUIMotion.Palettes = VisualTheme.Palettes
 
+-- Calm policy: cycling gradients at 48-75 units read as glare on a dark panel and
+-- cost a tween per frame per element. Slower cycles keep the accent readable.
 LivingUIMotion.PaletteSpeeds = {
-	UnitsFireGold = 54,
-	VioletOrbit = 75,
-	FrostCyan = 60,
-	AnniversaryGold = 48,
-	SummonGlobal = 24,
-	SummonSelection = 24,
-	IridescentSlot = 50,
-	EmeraldForge = 54,
+	UnitsFireGold = 30,
+	VioletOrbit = 40,
+	FrostCyan = 34,
+	AnniversaryGold = 28,
+	SummonGlobal = 18,
+	SummonSelection = 18,
+	IridescentSlot = 28,
+	EmeraldForge = 30,
 }
 
 type BokehOrb = {
@@ -83,8 +37,20 @@ type BokehOrb = {
 	Phase: number,
 }
 
+type EmberSpec = {
+	Frame: Frame,
+	BaseX: number,
+	SwayAmt: number,
+	SwayFreq: number,
+	SwayPhase: number,
+	Speed: number,
+	Phase: number,
+	Spin: number,
+	SpinSpeed: number,
+}
+
 type MotionEntry = {
-	Kind: "RotateGradient" | "RainbowHue" | "SheenSweep" | "AmbientBokeh" | "HorizontalPingPong" | "OceanWave" | "SpiritFlame",
+	Kind: "RotateGradient" | "FlowingText" | "RainbowHue" | "SheenSweep" | "ChromaSweep" | "AmbientBokeh" | "HorizontalPingPong" | "OceanWave" | "SpiritFlame" | "DualComet" | "SubtleAura" | "RarityEmbers",
 	Target: Instance,
 	Speed: number,
 	Phase: number,
@@ -94,17 +60,74 @@ type MotionEntry = {
 	Duration: number?,
 	Amp: number?,
 	BaseColor: Color3?,
+	PeakColor: Color3?,
 	FlameImg: ImageLabel?,
 	CoreFlameImg: ImageLabel?,
 	BaseSwirlImg: ImageLabel?,
 	FlameGrad: UIGradient?,
 	BaseSwirlGrad: UIGradient?,
 	Orbs: { BokehOrb }?,
+	Embers: { EmberSpec }?,
+	StrokeRef: UIStroke?,
+	Pulse: boolean?,
+	PulsePhase: number?,
+	Colors: { Color3 }?,
+	Host: GuiObject?,
+	Cleanup: (() -> ())?,
 }
 
 local entries: { MotionEntry } = {}
 local heartbeatConn: RBXScriptConnection? = nil
 local elapsed = 0
+
+-- Sheen sweep travel (in normalized gradient space). Both ends sit fully outside
+-- the frame, so the wrap back to -SHEEN_TRAVEL is invisible: no reset snap.
+local SHEEN_DEFAULT_INTERVAL = 2.6
+local SHEEN_DEFAULT_SWEEP = 1.0
+local SHEEN_TRAVEL = 1.35
+local COMET_PULSE_PERIOD = 2.2
+local COMET_PULSE_MIN = 0.05
+local COMET_PULSE_MAX = 0.28
+local EMBER_FADE_IN = 0.18
+local EMBER_FADE_OUT = 0.62
+local EMBER_MIN_ALPHA = 0.25
+
+-- Closed-loop palette sampler for the periodic text gradient. The last color
+-- wraps back to the first, so u = 0 and u = 1 land on the same color and the
+-- phase shift never shows a seam. No UIGradient.Offset.X scrolling is used.
+local function sampleClosedLoop(colors: { Color3 }, u: number): Color3
+	local count = #colors
+	if count == 0 then
+		return Motion.White
+	elseif count == 1 then
+		return colors[1] :: Color3
+	end
+	local wrapped = u % 1
+	if wrapped < 0 then
+		wrapped += 1
+	end
+	local pos = wrapped * count
+	local base = math.floor(pos)
+	local i0 = base % count
+	local i1 = (i0 + 1) % count
+	return colors[i0 + 1]:Lerp(colors[i1 + 1], pos - base)
+end
+
+-- Six evenly spaced stops sampled from the closed palette at the current phase:
+-- the gradient content itself travels, so the loop has no reset frame.
+local function flowingTextColorSequence(palette: { Color3 }, phase: number): ColorSequence
+	local function at(t: number): Color3
+		return sampleClosedLoop(palette, (t - phase) % 1)
+	end
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, at(0.0)),
+		ColorSequenceKeypoint.new(0.2, at(0.2)),
+		ColorSequenceKeypoint.new(0.4, at(0.4)),
+		ColorSequenceKeypoint.new(0.6, at(0.6)),
+		ColorSequenceKeypoint.new(0.8, at(0.8)),
+		ColorSequenceKeypoint.new(1.0, at(1.0)),
+	})
+end
 
 local function isTargetVisible(inst: Instance): boolean
 	if not inst:IsDescendantOf(game) then
@@ -140,8 +163,9 @@ local function ensureLoop()
 	if heartbeatConn then
 		return
 	end
-	heartbeatConn = RunService.Heartbeat:Connect(function(dt: number)
+	heartbeatConn = RunService.RenderStepped:Connect(function(dt: number)
 		elapsed += dt
+		local now = os.clock()
 		local count = #entries
 		if count == 0 then
 			if heartbeatConn then
@@ -157,22 +181,82 @@ local function ensureLoop()
 			if not target or not target.Parent then
 				table.remove(entries, i)
 			elseif isTargetVisible(target) then
-				if e.Kind == "RotateGradient" then
+				if e.Kind == "RotateGradient" or e.Kind == "SubtleAura" then
 					if target:IsA("UIGradient") then
-						target.Rotation = (elapsed * e.Speed + e.Phase) % 360
+						-- One-direction continuous spin: the angle accumulates per frame, so
+						-- the 360 -> 0 wrap is just a modulo of the same visual state.
+						e.Phase = (e.Phase + e.Speed * dt) % 360
+						target.Rotation = e.Phase
+					end
+				elseif e.Kind == "ChromaSweep" then
+					if target:IsA("UIGradient") then
+						local cycle = (now * e.Speed + e.Phase) % 2.0
+						target.Offset = Vector2.new(-1.0 + cycle, 0)
+					end
+				elseif e.Kind == "FlowingText" then
+					local palette = e.Colors
+					local host = e.Host
+					if palette and host and target:IsA("UIGradient") and host.AbsoluteSize.X > 0 then
+						-- Periodic ColorSequence phase shift: colors travel around a closed
+						-- loop, no Offset.X modulo, no end-of-cycle snap or pause.
+						e.Phase = (e.Phase + dt * e.Speed) % 1
+						target.Offset = Vector2.zero
+						target.Color = flowingTextColorSequence(palette, e.Phase)
 					end
 				elseif e.Kind == "RainbowHue" then
 					applyRainbowAt(target, e.Speed, e.Phase, e.Sat or 0.85, e.Val or 1.0)
 				elseif e.Kind == "SheenSweep" then
 					if target:IsA("UIGradient") then
-						local interval = e.Interval or 3.5
-						local duration = e.Duration or 0.28
+						local interval = e.Interval or SHEEN_DEFAULT_INTERVAL
+						local duration = e.Duration or SHEEN_DEFAULT_SWEEP
 						local cycle = (elapsed + e.Phase) % interval
 						if cycle <= duration then
-							local alpha = cycle / duration
-							target.Offset = Vector2.new(-1.25 + alpha * 2.5, 0)
+							local a = cycle / duration
+							-- Smoothstep in-out: gentle start and stop instead of a hard slide.
+							local eased = a * a * (3 - 2 * a)
+							target.Offset = Vector2.new(-SHEEN_TRAVEL + 2 * SHEEN_TRAVEL * eased, 0)
 						else
-							target.Offset = Vector2.new(-1.5, 0)
+							-- Parked fully outside the clipped frame, fully transparent.
+							target.Offset = Vector2.new(-SHEEN_TRAVEL, 0)
+						end
+					end
+				elseif e.Kind == "DualComet" then
+					if target:IsA("UIGradient") then
+						-- Two symmetric bright heads chase each other around the border.
+						e.Phase = (e.Phase + e.Speed * dt) % 360
+						target.Rotation = e.Phase
+						local strokeRef = e.StrokeRef
+						if e.Pulse == true and strokeRef and strokeRef.Parent then
+							local pulse = 0.5 + 0.5 * math.sin(elapsed * (math.pi * 2 / COMET_PULSE_PERIOD) + (e.PulsePhase or 0))
+							strokeRef.Transparency = COMET_PULSE_MIN + (COMET_PULSE_MAX - COMET_PULSE_MIN) * pulse
+						end
+					end
+				elseif e.Kind == "RarityEmbers" and e.Embers then
+					local layer = target
+					local layerReady = true
+					if layer:IsA("GuiObject") then
+						layerReady = layer.AbsoluteSize.Y > 0
+					end
+					if layerReady then
+						for _, ember in ipairs(e.Embers) do
+							local frame = ember.Frame
+							if frame.Parent then
+								local rise = (ember.Phase + elapsed * ember.Speed) % 1
+								local sway = math.sin(elapsed * ember.SwayFreq + ember.SwayPhase) * ember.SwayAmt
+								frame.Position = UDim2.fromScale(ember.BaseX + sway, 1 - rise)
+								frame.Rotation = ember.Spin + elapsed * ember.SpinSpeed
+								local alpha
+								if rise < EMBER_FADE_IN then
+									-- Fade in from the bottom edge: invisible -> steady ember.
+									alpha = 1 - (1 - EMBER_MIN_ALPHA) * (rise / EMBER_FADE_IN)
+								elseif rise > EMBER_FADE_OUT then
+									-- Melt away before touching the top edge.
+									alpha = EMBER_MIN_ALPHA + (1 - EMBER_MIN_ALPHA) * ((rise - EMBER_FADE_OUT) / (1 - EMBER_FADE_OUT))
+								else
+									alpha = EMBER_MIN_ALPHA
+								end
+								frame.BackgroundTransparency = math.clamp(alpha, 0, 1)
+							end
 						end
 					end
 				elseif e.Kind == "HorizontalPingPong" then
@@ -238,11 +322,45 @@ local function findEntry(target: Instance, kind: string): MotionEntry?
 	return nil
 end
 
+local CALM_STATIC_BORDER = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Motion.SteelDark),
+	ColorSequenceKeypoint.new(1.00, Motion.SteelLight),
+})
+
+function LivingUIMotion.AttachChromaSweep(
+	parent: Instance,
+	colorSeq: ColorSequence?,
+	_speed: number?,
+	_phase: number?,
+	rotationDeg: number?
+): UIGradient
+	if parent:IsA("UIStroke") then
+		parent.Color = Motion.White
+	end
+	local existing = parent:FindFirstChild("ChromaSweepGradient")
+	local grad: UIGradient
+	if existing and existing:IsA("UIGradient") then
+		grad = existing
+	else
+		grad = Instance.new("UIGradient")
+		grad.Name = "ChromaSweepGradient"
+		grad.Parent = parent
+	end
+
+	local resolved = if (not colorSeq or colorSeq == LivingUIMotion.Palettes.IridescentChroma or colorSeq == LivingUIMotion.Palettes.IridescentSlot)
+		then CALM_STATIC_BORDER
+		else colorSeq
+	grad.Color = resolved
+	grad.Rotation = rotationDeg or 0
+	grad.Offset = Vector2.new(0, 0)
+	return grad
+end
+
 function LivingUIMotion.AttachRotatingGradient(
 	parent: Instance,
 	colorSeq: ColorSequence,
-	degPerSec: number?,
-	phaseDeg: number?
+	_degPerSec: number?,
+	_phaseDeg: number?
 ): UIGradient
 	local existing = parent:FindFirstChild("LivingRotGradient")
 	local grad: UIGradient
@@ -254,24 +372,11 @@ function LivingUIMotion.AttachRotatingGradient(
 		grad.Parent = parent
 	end
 
-	local speed = degPerSec or 54
-	local phase = phaseDeg or 0
-	grad.Color = colorSeq
-	grad.Rotation = (elapsed * speed + phase) % 360
-
-	local entry = findEntry(grad, "RotateGradient")
-	if entry then
-		entry.Speed = speed
-		entry.Phase = phase
-	else
-		table.insert(entries, {
-			Kind = "RotateGradient",
-			Target = grad,
-			Speed = speed,
-			Phase = phase,
-		})
-	end
-	ensureLoop()
+	local resolved = if (colorSeq == LivingUIMotion.Palettes.IridescentChroma or colorSeq == LivingUIMotion.Palettes.IridescentSlot)
+		then CALM_STATIC_BORDER
+		else colorSeq
+	grad.Color = resolved
+	grad.Rotation = 45
 	return grad
 end
 
@@ -309,7 +414,7 @@ function LivingUIMotion.AttachMythicRainbow(
 		entry.Val = 1.0
 	else
 		table.insert(entries, {
-			Kind = "RainbowHue",
+			Kind = "RainbowHue" :: "RainbowHue",
 			Target = gradient,
 			Speed = speed,
 			Phase = phase,
@@ -337,7 +442,7 @@ function LivingUIMotion.AttachHorizontalPingPong(
 		entry.Phase = phaseVal
 	else
 		table.insert(entries, {
-			Kind = "HorizontalPingPong",
+			Kind = "HorizontalPingPong" :: "HorizontalPingPong",
 			Target = gradient,
 			Speed = speed,
 			Amp = ampVal,
@@ -359,7 +464,7 @@ function LivingUIMotion.AttachOceanWave(waveFrame: GuiObject, speedRadPerSec: nu
 		entry.Phase = phaseVal
 	else
 		table.insert(entries, {
-			Kind = "OceanWave",
+			Kind = "OceanWave" :: "OceanWave",
 			Target = waveFrame,
 			Speed = speed,
 			Phase = phaseVal,
@@ -372,9 +477,9 @@ function LivingUIMotion.AttachOceanWave(waveFrame: GuiObject, speedRadPerSec: nu
 end
 
 local function buildFlameColorSeq(baseColor: Color3): ColorSequence
-	local hotTip = baseColor:Lerp(Color3.fromHex("#FFF8DC"), 0.58)
-	local mid = baseColor:Lerp(Color3.new(1, 1, 1), 0.18)
-	local richBase = baseColor:Lerp(Color3.fromHex("#3B1008"), 0.18)
+	local hotTip = baseColor:Lerp(Motion.FlameTip, 0.58)
+	local mid = baseColor:Lerp(Motion.White, 0.18)
+	local richBase = baseColor:Lerp(Motion.FlameBase, 0.18)
 	return ColorSequence.new({
 		ColorSequenceKeypoint.new(0.00, hotTip),
 		ColorSequenceKeypoint.new(0.45, mid),
@@ -383,7 +488,7 @@ local function buildFlameColorSeq(baseColor: Color3): ColorSequence
 end
 
 local function applySpiritFlamePalette(entry: MotionEntry, paletteOrColor: ColorSequence | Color3, accentColor: Color3?)
-	local col = accentColor or (if typeof(paletteOrColor) == "Color3" then paletteOrColor :: Color3 else Color3.fromHex("#F87171"))
+	local col = accentColor or (if typeof(paletteOrColor) == "Color3" then paletteOrColor :: Color3 else Motion.Alert)
 	entry.BaseColor = col
 
 	local host = entry.Target
@@ -392,7 +497,7 @@ local function applySpiritFlamePalette(entry: MotionEntry, paletteOrColor: Color
 		if disc and disc:IsA("Frame") then
 			local stroke = disc:FindFirstChild("CloseRingStroke")
 			if stroke and stroke:IsA("UIStroke") then
-				stroke.Color = col:Lerp(Color3.fromHex("#F87171"), 0.35)
+				stroke.Color = col:Lerp(Motion.Alert, 0.35)
 			end
 		end
 	end
@@ -423,85 +528,51 @@ function LivingUIMotion.CreateSpiritFlameButton(
 	end
 
 	local z = baseZIndex or host.ZIndex
-	local col = accentColor or (if typeof(paletteOrColor) == "Color3" then paletteOrColor :: Color3 else Color3.fromHex("#F87171"))
-	local restBg = Color3.fromHex("#161722")
-	local hoverBg = Color3.fromHex("#DC2626")
-	local restRing = col:Lerp(Color3.fromHex("#F87171"), 0.35)
+	local col = accentColor or (if typeof(paletteOrColor) == "Color3" then paletteOrColor :: Color3 else Motion.Alert)
+	local hoverBg = Motion.Hover
 
-	-- Clean AAA Obsidian-Glass Circular Close Disc (zero noisy flipbook blob, 44px+ hit target on host)
+	-- Minimal ghost close disc: borderless transparent hit-target, gentle hover wash only.
 	local disc = Instance.new("Frame")
 	disc.Name = "CloseDisc"
 	disc.AnchorPoint = Vector2.new(0.5, 0.5)
 	disc.Position = UDim2.fromScale(0.5, 0.5)
-	disc.Size = UDim2.fromOffset(38, 38)
-	disc.BackgroundColor3 = restBg
-	disc.BackgroundTransparency = 0.05
+	disc.Size = UDim2.fromOffset(34, 34)
+	disc.BackgroundColor3 = hoverBg
+	disc.BackgroundTransparency = 1
 	disc.BorderSizePixel = 0
 	disc.Active = false
 	disc.ZIndex = z + 1
 	disc.Parent = host
 
 	local discCorner = Instance.new("UICorner")
-	discCorner.CornerRadius = UDim.new(0.5, 0)
+	discCorner.CornerRadius = UDim.new(0, 8)
 	discCorner.Parent = disc
 
-	local discGrad = Instance.new("UIGradient")
-	discGrad.Rotation = 90
-	discGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHex("#B4B8C8"))
-	discGrad.Parent = disc
-
-	local ringStroke = Instance.new("UIStroke")
-	ringStroke.Name = "CloseRingStroke"
-	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ringStroke.LineJoinMode = Enum.LineJoinMode.Round
-	ringStroke.Thickness = 1.8
-	ringStroke.Color = restRing
-	ringStroke.Transparency = 0.12
-	ringStroke.Parent = disc
-
-	-- Crisp centered white "X"
+	-- Crisp centered borderless "X"
 	local xLbl = Instance.new("TextLabel")
 	xLbl.Name = "XLabel"
 	xLbl.AnchorPoint = Vector2.new(0.5, 0.5)
-	xLbl.Position = UDim2.fromScale(0.50, 0.49)
+	xLbl.Position = UDim2.fromScale(0.5, 0.5)
 	xLbl.Size = UDim2.fromOffset(24, 24)
 	xLbl.BackgroundTransparency = 1
 	xLbl.Font = Enum.Font.BuilderSansExtraBold
 	xLbl.TextSize = 18
-	xLbl.TextColor3 = Color3.new(1, 1, 1)
+	xLbl.TextColor3 = Motion.White
+	xLbl.TextStrokeTransparency = 1
 	xLbl.Text = "X"
 	xLbl.Active = false
 	xLbl.ZIndex = z + 3
 	xLbl.Parent = disc
-	local xs = Instance.new("UIStroke")
-	xs.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	xs.LineJoinMode = Enum.LineJoinMode.Round
-	xs.Thickness = 1.6
-	xs.Color = Color3.fromHex("#08080C")
-	xs.Transparency = 0.15
-	xs.Parent = xLbl
 
 	if host:IsA("GuiButton") then
 		host.MouseEnter:Connect(function()
 			TweenService:Create(disc, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BackgroundColor3 = hoverBg,
-			}):Play()
-			TweenService:Create(ringStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Color = Color3.fromHex("#FCA5A5"),
-				Thickness = 2.0,
+				BackgroundTransparency = 0.62,
 			}):Play()
 		end)
 		host.MouseLeave:Connect(function()
-			local currentEntry = findEntry(host, "SpiritFlame")
-			local currentRing = if currentEntry and currentEntry.BaseColor
-				then currentEntry.BaseColor:Lerp(Color3.fromHex("#F87171"), 0.35)
-				else restRing
 			TweenService:Create(disc, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BackgroundColor3 = restBg,
-			}):Play()
-			TweenService:Create(ringStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Color = currentRing,
-				Thickness = 1.8,
+				BackgroundTransparency = 1,
 			}):Play()
 		end)
 	end
@@ -538,7 +609,7 @@ function LivingUIMotion.AttachSpecularSheen(
 	local clip = Instance.new("Frame")
 	clip.Name = "SheenOverlay"
 	clip.Size = UDim2.fromScale(1, 1)
-	clip.BackgroundColor3 = Color3.new(1, 1, 1)
+	clip.BackgroundColor3 = Motion.White
 	clip.BackgroundTransparency = 0
 	clip.BorderSizePixel = 0
 	clip.Active = false
@@ -571,7 +642,7 @@ function LivingUIMotion.AttachSpecularSheen(
 	grad.Parent = clip
 
 	table.insert(entries, {
-		Kind = "SheenSweep",
+		Kind = "SheenSweep" :: "SheenSweep",
 		Target = grad,
 		Speed = 0,
 		Phase = math.random() * 1.5,
@@ -582,11 +653,469 @@ function LivingUIMotion.AttachSpecularSheen(
 	return clip
 end
 
+-- ============================================================================
+-- Đợt 2.6 motion helpers: rotating stroke, flowing text gradient, sheen sweep.
+-- Every helper registers into the single shared RenderStepped pass above and
+-- returns cleanup() so a unit swap or a grid rebuild stops the work instead of
+-- leaking a motion entry for an instance that is about to be destroyed.
+-- ============================================================================
+
+local ROTATING_STROKE_DEFAULT_DEG = 50 -- one revolution every 7.2 s
+local FLOWING_TEXT_DEFAULT_CYCLES = 1 / 2.6 -- ~2.6 s per closed multi-hue color loop
+local FLOWING_TEXT_DEFAULT_ROTATION = 18
+local SHEEN_REST_PEAK_ALPHA = 0.76
+local SHEEN_HOVER_PEAK_ALPHA = 0.62
+
+local function removeEntry(entry: MotionEntry)
+	local idx = table.find(entries, entry)
+	if idx then
+		table.remove(entries, idx)
+	end
+end
+
+-- A closed caller sequence repeats its first color at the last stop; drop the
+-- duplicate so the loop does not dwell twice on the same color.
+local function paletteFromSequence(colorSeq: ColorSequence): { Color3 }
+	local palette: { Color3 } = {}
+	for _, keypoint in ipairs(colorSeq.Keypoints) do
+		table.insert(palette, keypoint.Value)
+	end
+	if #palette > 1 and palette[#palette] == palette[1] then
+		table.remove(palette)
+	end
+	return palette
+end
+
+-- Registers one entry and wires auto-removal when its host is destroyed.
+-- The returned cleanup() is safe to call twice.
+local function attachTrackedEntry(entry: MotionEntry, host: Instance): () -> ()
+	table.insert(entries, entry)
+	ensureLoop()
+	local cleaned = false
+	local conn: RBXScriptConnection? = nil
+	local function cleanup()
+		if cleaned then
+			return
+		end
+		cleaned = true
+		if conn then
+			conn:Disconnect()
+		end
+		removeEntry(entry)
+	end
+	entry.Cleanup = cleanup
+	conn = host.Destroying:Connect(cleanup)
+	return cleanup
+end
+
+local function buildSheenTransparency(peakAlpha: number): NumberSequence
+	-- 0.00 and 1.00 are always fully invisible, so the band can enter/leave the
+	-- frame without a hard edge and the parked position never shows.
+	return NumberSequence.new({
+		NumberSequenceKeypoint.new(0.00, 1.0),
+		NumberSequenceKeypoint.new(0.35, 1.0),
+		NumberSequenceKeypoint.new(0.50, peakAlpha),
+		NumberSequenceKeypoint.new(0.65, 1.0),
+		NumberSequenceKeypoint.new(1.00, 1.0),
+	})
+end
+
+function LivingUIMotion.AttachRotatingStroke(
+	stroke: UIStroke,
+	colorSeq: ColorSequence,
+	degPerSec: number?
+): () -> ()
+	local gradName = "LivingRotatingStrokeGrad"
+	local existing = stroke:FindFirstChild(gradName)
+	local grad: UIGradient
+	if existing and existing:IsA("UIGradient") then
+		grad = existing
+	else
+		grad = Instance.new("UIGradient")
+		grad.Name = gradName
+		grad.Parent = stroke
+	end
+
+	local speed = degPerSec or ROTATING_STROKE_DEFAULT_DEG
+	local running = findEntry(grad, "RotateGradient")
+	if running then
+		running.Speed = speed
+		grad.Color = colorSeq
+		return running.Cleanup or function() end
+	end
+
+	-- White = UITheme.Palette.Text.Primary. UITheme cannot be required from this
+	-- module (UITheme -> AnimeTheme -> LivingUIMotion would require recursively),
+	-- so the neutral tint the gradient multiplies against stays literal.
+	local originalColor = stroke.Color
+	stroke.Color = Motion.White
+	grad.Color = colorSeq
+	grad.Rotation = 0
+
+	local cleanup = attachTrackedEntry({
+		Kind = "RotateGradient",
+		Target = grad,
+		Speed = speed,
+		Phase = 0,
+	}, stroke)
+
+	return function()
+		cleanup()
+		if grad.Parent then
+			grad:Destroy()
+		end
+		if stroke.Parent then
+			stroke.Color = originalColor
+		end
+	end
+end
+
+function LivingUIMotion.AttachFlowingTextGradient(
+	label: TextLabel,
+	colorSeq: ColorSequence,
+	rotation: number?,
+	speed: number?
+): () -> ()
+	local gradName = "LivingFlowingTextGrad"
+	local existing = label:FindFirstChild(gradName)
+	local grad: UIGradient
+	if existing and existing:IsA("UIGradient") then
+		grad = existing
+	else
+		grad = Instance.new("UIGradient")
+		grad.Name = gradName
+		grad.Parent = label
+	end
+
+	local palette = paletteFromSequence(colorSeq)
+	local flowSpeed = speed or FLOWING_TEXT_DEFAULT_CYCLES
+	local resolvedRotation = rotation or FLOWING_TEXT_DEFAULT_ROTATION
+	local running = findEntry(grad, "FlowingText")
+	if running then
+		running.Speed = flowSpeed
+		running.Colors = palette
+		running.Host = label
+		grad.Rotation = resolvedRotation
+		grad.Offset = Vector2.zero
+		grad.Color = colorSeq
+		return running.Cleanup or function() end
+	end
+
+	-- White = UITheme.Palette.Text.Primary; see AttachRotatingStroke note.
+	local originalColor = label.TextColor3
+	label.TextColor3 = Motion.White
+	grad.Color = colorSeq
+	grad.Rotation = resolvedRotation
+	grad.Offset = Vector2.zero
+
+	local cleanup = attachTrackedEntry({
+		Kind = "FlowingText",
+		Target = grad,
+		Speed = flowSpeed,
+		Phase = math.random(), -- random start keeps labels out of lockstep
+		Colors = palette,
+		Host = label,
+	}, label)
+
+	return function()
+		cleanup()
+		if grad.Parent then
+			grad:Destroy()
+		end
+		if label.Parent then
+			label.TextColor3 = originalColor
+		end
+	end
+end
+
+function LivingUIMotion.AttachSheenSweep(
+	target: GuiObject,
+	cornerRadius: UDim,
+	intervalSec: number?,
+	sweepSec: number?
+): () -> ()
+	local stale = target:FindFirstChild("LivingSheenOverlay")
+	if stale then
+		stale:Destroy()
+	end
+	target.ClipsDescendants = true
+
+	local overlay = Instance.new("Frame")
+	overlay.Name = "LivingSheenOverlay"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Motion.White
+	overlay.BackgroundTransparency = 0
+	overlay.BorderSizePixel = 0
+	overlay.Active = false
+	overlay.ClipsDescendants = true
+	overlay.ZIndex = target.ZIndex + 2
+	overlay.Parent = target
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = cornerRadius
+	corner.Parent = overlay
+
+	local grad = Instance.new("UIGradient")
+	grad.Name = "LivingSheenGrad"
+	grad.Rotation = 30
+	grad.Offset = Vector2.new(-SHEEN_TRAVEL, 0)
+	grad.Transparency = buildSheenTransparency(SHEEN_REST_PEAK_ALPHA)
+	grad.Parent = overlay
+
+	local interval = intervalSec or SHEEN_DEFAULT_INTERVAL
+	local cleanup = attachTrackedEntry({
+		Kind = "SheenSweep",
+		Target = grad,
+		Speed = 0,
+		Phase = math.random() * interval,
+		Interval = interval,
+		Duration = sweepSec or SHEEN_DEFAULT_SWEEP,
+	}, overlay)
+
+	-- Hover brightens the band slightly without touching the animation clock.
+	-- Any GuiObject fires MouseEnter/MouseLeave; the badge is a Frame, not a button.
+	local enterConn: RBXScriptConnection? = nil
+	local leaveConn: RBXScriptConnection? = nil
+	enterConn = target.MouseEnter:Connect(function()
+		if grad.Parent then
+			grad.Transparency = buildSheenTransparency(SHEEN_HOVER_PEAK_ALPHA)
+		end
+	end)
+	leaveConn = target.MouseLeave:Connect(function()
+		if grad.Parent then
+			grad.Transparency = buildSheenTransparency(SHEEN_REST_PEAK_ALPHA)
+		end
+	end)
+
+	return function()
+		cleanup()
+		if enterConn then
+			enterConn:Disconnect()
+		end
+		if leaveConn then
+			leaveConn:Disconnect()
+		end
+		if overlay.Parent then
+			overlay:Destroy()
+		end
+	end
+end
+
+-- ============================================================================
+-- Đợt 2.7 top-tier anime helpers: dual-comet border, subtle aura wash and
+-- floating rarity embers. All register into the same shared RenderStepped pass
+-- above; the ember pool is allocated once in the attach call, never per frame.
+-- ============================================================================
+
+local COMET_STROKE_DEFAULT_DEG = 55
+local AURA_DEFAULT_DEG = 12
+local AURA_BACKGROUND_TRANSPARENCY = 0.86
+local EMBER_DEFAULT_COUNT = 7
+local EMBER_SIZE_MIN = 3
+local EMBER_SIZE_MAX = 6
+
+function LivingUIMotion.AttachDualCometStroke(
+	stroke: UIStroke,
+	baseColor: Color3,
+	peakColor: Color3,
+	degPerSec: number?,
+	pulseGlow: boolean?
+): () -> ()
+	local gradName = "LivingDualCometGrad"
+	local existing = stroke:FindFirstChild(gradName)
+	local grad: UIGradient
+	if existing and existing:IsA("UIGradient") then
+		grad = existing
+	else
+		grad = Instance.new("UIGradient")
+		grad.Name = gradName
+		grad.Parent = stroke
+	end
+
+	local speed = degPerSec or COMET_STROKE_DEFAULT_DEG
+	local cometColor = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, baseColor),
+		ColorSequenceKeypoint.new(0.25, peakColor),
+		ColorSequenceKeypoint.new(0.50, baseColor),
+		ColorSequenceKeypoint.new(0.75, peakColor),
+		ColorSequenceKeypoint.new(1.00, baseColor),
+	})
+
+	local running = findEntry(grad, "DualComet")
+	if running then
+		running.Speed = speed
+		running.Pulse = pulseGlow == true
+		running.StrokeRef = stroke
+		grad.Color = cometColor
+		return running.Cleanup or function() end
+	end
+
+	-- White = UITheme.Palette.Text.Primary; see AttachRotatingStroke note.
+	local originalColor = stroke.Color
+	local originalTransparency = stroke.Transparency
+	stroke.Color = Motion.White
+	grad.Color = cometColor
+	grad.Rotation = 0
+
+	local cleanup = attachTrackedEntry({
+		Kind = "DualComet",
+		Target = grad,
+		Speed = speed,
+		Phase = 0,
+		BaseColor = baseColor,
+		PeakColor = peakColor,
+		StrokeRef = stroke,
+		Pulse = pulseGlow == true,
+		PulsePhase = math.random() * math.pi * 2,
+	}, stroke)
+
+	return function()
+		cleanup()
+		if grad.Parent then
+			grad:Destroy()
+		end
+		if stroke.Parent then
+			stroke.Color = originalColor
+			stroke.Transparency = originalTransparency
+		end
+	end
+end
+
+function LivingUIMotion.AttachSubtleAura(
+	container: GuiObject,
+	primaryColor: Color3,
+	secondaryColor: Color3,
+	degPerSec: number?
+): () -> ()
+	local stale = container:FindFirstChild("LivingSubtleAura")
+	if stale then
+		stale:Destroy()
+	end
+	container.ClipsDescendants = true
+
+	-- Oversized wash so the rotating two-tone gradient always fills the frame;
+	-- the container clips it and the gradient alpha fades the border out.
+	local wash = Instance.new("Frame")
+	wash.Name = "LivingSubtleAura"
+	wash.AnchorPoint = Vector2.new(0.5, 0.5)
+	wash.Position = UDim2.fromScale(0.5, 0.5)
+	wash.Size = UDim2.fromScale(1.6, 1.6)
+	wash.BackgroundColor3 = Motion.White
+	wash.BackgroundTransparency = AURA_BACKGROUND_TRANSPARENCY
+	wash.BorderSizePixel = 0
+	wash.Active = false
+	wash.ZIndex = container.ZIndex
+	wash.Parent = container
+
+	local containerCorner = container:FindFirstChildOfClass("UICorner")
+	if containerCorner then
+		containerCorner:Clone().Parent = wash
+	end
+
+	local grad = Instance.new("UIGradient")
+	grad.Name = "LivingSubtleAuraGrad"
+	grad.Color = ColorSequence.new(primaryColor, secondaryColor)
+	grad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.00, 1.0),
+		NumberSequenceKeypoint.new(0.22, 0.0),
+		NumberSequenceKeypoint.new(0.50, 0.0),
+		NumberSequenceKeypoint.new(0.78, 0.0),
+		NumberSequenceKeypoint.new(1.00, 1.0),
+	})
+	grad.Rotation = 0
+	grad.Parent = wash
+
+	local cleanup = attachTrackedEntry({
+		Kind = "SubtleAura",
+		Target = grad,
+		Speed = degPerSec or AURA_DEFAULT_DEG,
+		Phase = 0,
+		BaseColor = primaryColor,
+		PeakColor = secondaryColor,
+		Host = container,
+	}, wash)
+
+	return function()
+		cleanup()
+		if wash.Parent then
+			wash:Destroy()
+		end
+	end
+end
+
+function LivingUIMotion.AttachRarityEmbers(
+	container: GuiObject,
+	colors: { Color3 },
+	count: number?
+): () -> ()
+	local stale = container:FindFirstChild("LivingRarityEmbers")
+	if stale then
+		stale:Destroy()
+	end
+
+	local total = math.clamp(math.floor(count or EMBER_DEFAULT_COUNT), 1, 12)
+	local palette = if #colors > 0 then colors else { Motion.White }
+
+	-- Clipped FX layer: above the panel background, below text whose ZIndex is higher.
+	local layer = Instance.new("Frame")
+	layer.Name = "LivingRarityEmbers"
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.BackgroundTransparency = 1
+	layer.BorderSizePixel = 0
+	layer.Active = false
+	layer.ClipsDescendants = true
+	layer.ZIndex = container.ZIndex + 1
+	layer.Parent = container
+
+	local embers: { EmberSpec } = {}
+	for i = 1, total do
+		local size = EMBER_SIZE_MIN + math.random() * (EMBER_SIZE_MAX - EMBER_SIZE_MIN)
+		local ember = Instance.new("Frame")
+		ember.Name = "RarityEmber_" .. tostring(i)
+		ember.AnchorPoint = Vector2.new(0.5, 0.5)
+		ember.Size = UDim2.fromOffset(size, size)
+		ember.BackgroundColor3 = palette[(i - 1) % #palette + 1]
+		ember.BackgroundTransparency = 1
+		ember.BorderSizePixel = 0
+		ember.Rotation = 45
+		ember.ZIndex = layer.ZIndex
+		ember.Parent = layer
+		table.insert(embers, {
+			Frame = ember,
+			BaseX = 0.08 + ((i - 0.5) / total) * 0.84 + (math.random() - 0.5) * 0.05,
+			SwayAmt = 0.012 + math.random() * 0.016,
+			SwayFreq = 0.7 + math.random() * 0.9,
+			SwayPhase = math.random() * math.pi * 2,
+			Speed = 0.055 + math.random() * 0.05, -- one slow climb every 9-18 s
+			Phase = (i - 1) / total + math.random() * 0.15,
+			Spin = 45,
+			SpinSpeed = 12 + math.random() * 16,
+		})
+	end
+
+	local cleanup = attachTrackedEntry({
+		Kind = "RarityEmbers",
+		Target = layer,
+		Speed = 0,
+		Phase = 0,
+		Embers = embers,
+		Colors = palette,
+		Host = container,
+	}, layer)
+
+	return function()
+		cleanup()
+		if layer.Parent then
+			layer:Destroy()
+		end
+	end
+end
+
 function LivingUIMotion.PlayHorizontalScanline(container: Frame, glowColor: Color3?)
 	if not container.Parent then
 		return
 	end
-	local col = glowColor or Color3.fromHex("#38BDF8")
+	local col = glowColor or Motion.Glow
 
 	-- Wrap in a clipped overlay when container allows breakout chrome so beam never spills out
 	local host: Frame = container
@@ -626,7 +1155,7 @@ function LivingUIMotion.PlayHorizontalScanline(container: Frame, glowColor: Colo
 	grad.Rotation = 90
 	grad.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0.0, col),
-		ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.5, Motion.White),
 		ColorSequenceKeypoint.new(1.0, col),
 	})
 	grad.Transparency = NumberSequence.new({
@@ -648,7 +1177,7 @@ function LivingUIMotion.PlayHorizontalScanline(container: Frame, glowColor: Colo
 end
 
 function LivingUIMotion.AttachAmbientBokeh(canvas: Frame, tintColor: Color3?, count: number?): Frame
-	local col = tintColor or Color3.fromHex("#C9972E")
+	local col = tintColor or Motion.Tint
 	local existing = canvas:FindFirstChild("AmbientBokehLayer")
 	if existing and existing:IsA("Frame") then
 		for _, ch in ipairs(existing:GetChildren()) do
@@ -656,7 +1185,7 @@ function LivingUIMotion.AttachAmbientBokeh(canvas: Frame, tintColor: Color3?, co
 				ch.BackgroundColor3 = col
 				local core = ch:FindFirstChild("Core")
 				if core and core:IsA("Frame") then
-					core.BackgroundColor3 = col:Lerp(Color3.new(1, 1, 1), 0.35)
+					core.BackgroundColor3 = col:Lerp(Motion.White, 0.35)
 				end
 			end
 		end
@@ -724,7 +1253,7 @@ function LivingUIMotion.AttachAmbientBokeh(canvas: Frame, tintColor: Color3?, co
 	end
 
 	table.insert(entries, {
-		Kind = "AmbientBokeh",
+		Kind = "AmbientBokeh" :: "AmbientBokeh",
 		Target = layer,
 		Speed = 1,
 		Phase = 0,
@@ -809,8 +1338,8 @@ function LivingUIMotion.PlaySteppedDiamondTransition(rootGui: ScreenGui, onMidpo
 	local plumTiles: { { Frame: Frame, Col: number, Row: number } } = {}
 	local blackTiles: { { Frame: Frame, Col: number, Row: number } } = {}
 
-	local plumColor = Color3.fromHex("#221833")
-	local blackColor = Color3.fromHex("#040307")
+	local plumColor = Motion.Plum
+	local blackColor = Motion.Black
 
 	for row = 1, rows do
 		for col = 1, cols do
@@ -900,4 +1429,3 @@ function LivingUIMotion.PlaySteppedDiamondTransition(rootGui: ScreenGui, onMidpo
 end
 
 return LivingUIMotion
-

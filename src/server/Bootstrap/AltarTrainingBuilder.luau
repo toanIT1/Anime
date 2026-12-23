@@ -207,10 +207,20 @@ function AltarTrainingBuilder.Build(lobbyRoot: Instance)
 		Position = Vector3.new(-82, 0.22, 68),
 		Diameter = 15,
 		RingColor = P.NeonPurple,
-		Title = "SUMMON",
-		ActionText = "Summon Heroes",
-		StationType = "Egg",
-		ExtraAttributes = { WorldId = "DragonBall" },
+		Title = "BANNER SUMMON",
+		ActionText = "Open Hourly Banner",
+		StationType = "Banner",
+	})
+
+	Utils.CreateGlowingGroundRing({
+		Parent = lobbyRoot,
+		Name = "SoulTowerRing",
+		Position = Vector3.new(-42, 0.24, 26),
+		Diameter = 10.5,
+		RingColor = P.NeonCyan,
+		Title = "SOUL TOWER",
+		ActionText = "Upgrade Squad Level",
+		StationType = "SoulTower",
 	})
 
 	-- 4. Raised Stepped Dark Stone Summoning Dais (Y=6)
@@ -367,8 +377,9 @@ function AltarTrainingBuilder.Build(lobbyRoot: Instance)
 		{ Vector3.new(-124, 0, 72), 1.2 },
 		{ Vector3.new(-88, 0, 116), 1.25 },
 	}) do
-		Utils.BuildDarkPineTree(sw, "YardPine_" .. tostring(i), pt[1], pt[2], i * 5)
-		Utils.BuildGrassTuftCluster(sw, pt[1] + Vector3.new(2.2, 0, 2.2), 1.1, i * 31)
+		local position, scale = pt[1] :: Vector3, pt[2] :: number
+		Utils.BuildDarkPineTree(sw, "YardPine_" .. tostring(i), position, scale, i * 5)
+		Utils.BuildGrassTuftCluster(sw, position + Vector3.new(2.2, 0, 2.2), 1.1, i * 31)
 	end
 
 	sw.Parent = lobbyRoot
@@ -382,8 +393,8 @@ function AltarTrainingBuilder.SpawnStationNPCs(lobbyRoot: Instance)
 	local potNpcPlinthCF = daisCF * CFrame.new(7.6, 6.08, 4.8)
 	local evoStandCF = CFrame.lookAt((evoNpcPlinthCF * CFrame.new(0, 1.42, 0)).Position, (daisCF * CFrame.new(-7.2, 7.5, -4.0)).Position)
 	local potStandCF = CFrame.lookAt((potNpcPlinthCF * CFrame.new(0, 1.42, 0)).Position, (daisCF * CFrame.new(7.2, 7.5, -4.0)).Position)
-	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Goku_TUI", "DB_Goku_Evo", evoStandCF, 1.22, P.NeonGold)
-	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Sukuna_Heian", "JJK_Sukuna_Evo", potStandCF, 1.15, P.NeonMagenta)
+	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Goku_Hero", "Goku", evoStandCF, 1.22, P.NeonGold)
+	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Sukuna_Hero", "Sukuna", potStandCF, 1.15, P.NeonMagenta)
 end
 
 return AltarTrainingBuilder

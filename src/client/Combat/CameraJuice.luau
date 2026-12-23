@@ -7,36 +7,94 @@ local Workspace = game:GetService("Workspace")
 
 local CameraJuice = {}
 
+local currentQuality = "High"
+local activeHighlights = 0
+local MAX_HIGHLIGHTS = 24
+
+function CameraJuice.SetVFXQuality(quality: string)
+	if quality == "Low" or quality == "Medium" or quality == "High" then
+		currentQuality = quality
+	end
+end
+
+local function qualityShakeScale(): number
+	if currentQuality == "Low" then
+		return 0.35
+	elseif currentQuality == "Medium" then
+		return 0.70
+	end
+	return 1.0
+end
+
+local SHAKE_PRE_KEY = "CameraJuice_ShakePre"
+local SHAKE_POST_KEY = "CameraJuice_ShakePost"
 local activeShakeEnd = 0
 local activeShakeAmp = 0
 local activeShakeDur = 0.25
 local shakeBound = false
+local lastAppliedOffset = CFrame.identity
+
+local function unbindShakeLoop()
+	if lastAppliedOffset ~= CFrame.identity then
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CFrame = cam.CFrame * lastAppliedOffset:Inverse()
+		end
+		lastAppliedOffset = CFrame.identity
+	end
+	if shakeBound then
+		shakeBound = false
+		pcall(function()
+			RunService:UnbindFromRenderStep(SHAKE_PRE_KEY)
+		end)
+		pcall(function()
+			RunService:UnbindFromRenderStep(SHAKE_POST_KEY)
+		end)
+	end
+end
 
 local function ensureShakeLoop()
-	if shakeBound then
+	if shakeBound or not RunService:IsRunning() then
 		return
 	end
 	shakeBound = true
-	RunService.RenderStepped:Connect(function()
+	pcall(function()
+		RunService:UnbindFromRenderStep(SHAKE_PRE_KEY)
+	end)
+	pcall(function()
+		RunService:UnbindFromRenderStep(SHAKE_POST_KEY)
+	end)
+	RunService:BindToRenderStep(SHAKE_PRE_KEY, Enum.RenderPriority.Camera.Value - 1, function()
 		local cam = Workspace.CurrentCamera
-		if not cam then
+		if cam and lastAppliedOffset ~= CFrame.identity then
+			cam.CFrame = cam.CFrame * lastAppliedOffset:Inverse()
+			lastAppliedOffset = CFrame.identity
+		end
+	end)
+	RunService:BindToRenderStep(SHAKE_POST_KEY, Enum.RenderPriority.Camera.Value + 1, function()
+		local cam = Workspace.CurrentCamera
+		local now = os.clock()
+		if not cam or not RunService:IsRunning() or now >= activeShakeEnd or activeShakeAmp <= 0.001 then
+			unbindShakeLoop()
 			return
 		end
-		local now = os.clock()
-		if now < activeShakeEnd and activeShakeAmp > 0.001 then
-			local remain = math.clamp((activeShakeEnd - now) / math.max(0.01, activeShakeDur), 0, 1)
-			local amp = activeShakeAmp * remain
-			local offset = Vector3.new(
-				(math.random() * 2 - 1) * amp,
-				(math.random() * 2 - 1) * amp,
-				(math.random() * 2 - 1) * amp * 0.4
-			)
-			cam.CFrame = cam.CFrame * CFrame.new(offset)
-		end
+		local remain = math.clamp((activeShakeEnd - now) / math.max(0.01, activeShakeDur), 0, 1)
+		local amp = activeShakeAmp * remain
+		local offset = Vector3.new(
+			(math.random() * 2 - 1) * amp,
+			(math.random() * 2 - 1) * amp,
+			(math.random() * 2 - 1) * amp * 0.4
+		)
+		local offsetCF = CFrame.new(offset)
+		cam.CFrame = cam.CFrame * offsetCF
+		lastAppliedOffset = offsetCF
 	end)
 end
 
 local function applyCameraShake(epicenter: Vector3, maxAmp: number, maxRange: number, duration: number)
+	if not RunService:IsRunning() then
+		return
+	end
 	local cam = Workspace.CurrentCamera
 	if not cam then
 		return
@@ -47,7 +105,10 @@ local function applyCameraShake(epicenter: Vector3, maxAmp: number, maxRange: nu
 	end
 	ensureShakeLoop()
 	local atten = 1 - (dist / maxRange) * 0.45
-	local amp = math.min(maxAmp, 0.30) * atten
+	local amp = math.min(maxAmp, 0.30) * atten * qualityShakeScale()
+	if amp <= 0.005 then
+		return
+	end
 	if amp > activeShakeAmp or os.clock() >= activeShakeEnd then
 		activeShakeAmp = amp
 		activeShakeDur = duration
@@ -56,9 +117,10 @@ local function applyCameraShake(epicenter: Vector3, maxAmp: number, maxRange: nu
 end
 
 local function applyHighlightFlash(model: Model?, flashColor: Color3, duration: number)
-	if not model or not model.Parent then
+	if not model or not model.Parent or activeHighlights >= MAX_HIGHLIGHTS then
 		return
 	end
+	activeHighlights += 1
 	local hl = Instance.new("Highlight")
 	hl.Name = "SkillImpactFlash"
 	hl.FillColor = flashColor
@@ -67,6 +129,14 @@ local function applyHighlightFlash(model: Model?, flashColor: Color3, duration: 
 	hl.OutlineTransparency = 0.25
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.Parent = model
+
+	local released = false
+	hl.Destroying:Connect(function()
+		if not released then
+			released = true
+			activeHighlights = math.max(0, activeHighlights - 1)
+		end
+	end)
 
 	TweenService:Create(hl, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		FillTransparency = 1,

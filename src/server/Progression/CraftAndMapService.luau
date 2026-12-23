@@ -2,20 +2,15 @@
 
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local ItemCatalog = require(ReplicatedStorage.Shared.ItemCatalog)
 
 local CraftAndMapService = {}
 
 local services: Types.ServiceRegistry
-
-local WORLD_PREREQUISITES: { [Types.WorldId]: Types.WorldId } = {
-	OnePiece = "DragonBall",
-	JujutsuKaisen = "OnePiece",
-}
 
 local function rollWeightedRank(weights: { { Rank: Types.RankTier, Weight: number } }): Types.RankTier
 	local totalWeight = 0
@@ -38,30 +33,6 @@ local function rollWeightedRank(weights: { { Rank: Types.RankTier, Weight: numbe
 	return weights[#weights].Rank
 end
 
-local function isNearValidLobbyPortal(hrp: BasePart, targetWorldId: Types.WorldId): boolean
-	local playerPos = hrp.Position
-	local portalFolderNames = { "Portals", "LobbyPortals", "WorldPortals" }
-
-	for _, folderName in ipairs(portalFolderNames) do
-		local folder = Workspace:FindFirstChild(folderName)
-		if folder then
-			for _, child in ipairs(folder:GetDescendants()) do
-				if child:IsA("BasePart") then
-					local attrWorld = child:GetAttribute("WorldId")
-					if attrWorld == targetWorldId or child.Name == targetWorldId or child.Name == (targetWorldId .. "Portal") then
-						if (playerPos - child.Position).Magnitude <= 35 then
-							return true
-						end
-					end
-				end
-			end
-		end
-	end
-
-	-- Fallback when physical portal parts are not tagged: player must be inside Lobby hub bounds
-	return Vector3.new(playerPos.X, 0, playerPos.Z).Magnitude <= 210
-end
-
 local function handleCraftMythicalUnit(player: Player, payload: any): { Success: boolean, Message: string, Unit: Types.UnitInstance? }
 	if not Remotes.CheckRateLimit(player, "CraftMythicalUnit", 5, 2) then
 		return { Success = false, Message = "Too many craft requests. Please wait." }
@@ -71,16 +42,16 @@ local function handleCraftMythicalUnit(player: Player, payload: any): { Success:
 		return { Success = false, Message = "Invalid request payload." }
 	end
 
-	local worldId = payload.WorldId
+	local seriesId = payload.Series or payload.WorldId
 	local fodderGUIDs = payload.FodderGUIDs
 
-	if not Remotes.Validators.IsNonEmptyString(worldId, 32) then
-		return { Success = false, Message = "Invalid WorldId." }
+	if not Remotes.Validators.IsNonEmptyString(seriesId, 32) then
+		return { Success = false, Message = "Invalid Series." }
 	end
 
-	local recipe = (GameConfig.CraftRecipes :: { [string]: any })[worldId]
+	local recipe = (GameConfig.CraftRecipes :: { [string]: any })[seriesId]
 	if not recipe then
-		return { Success = false, Message = "No craft recipe found for this world." }
+		return { Success = false, Message = "No craft recipe found for this series." }
 	end
 
 	if not Remotes.Validators.IsStringArray(fodderGUIDs, recipe.RequiredMythicalCount) then
@@ -128,25 +99,20 @@ local function handleCraftMythicalUnit(player: Player, payload: any): { Success:
 				failMessage = "Cannot sacrifice a locked unit."
 				return false
 			end
-
 			if inSquad[guid] then
 				failMessage = "Cannot sacrifice a unit currently in your Active Squad."
+				return false
+			end
+			if services.InventoryService.IsUnitAssignedToMine(profile, guid) then
+				failMessage = "Cannot sacrifice a unit currently assigned to the Mine."
 				return false
 			end
 
 			table.insert(fodderUnits, unit)
 		end
 
-		if profile.Currencies.Gold < recipe.GoldCost then
-			failMessage = string.format("Insufficient Gold (need %d).", recipe.GoldCost)
-			return false
-		end
-		if profile.Currencies.TrialShards < recipe.RequiredTrialShards then
-			failMessage = string.format("Insufficient Trial Shards (need %d).", recipe.RequiredTrialShards)
-			return false
-		end
-		if profile.Currencies.RaidShards < recipe.RequiredRaidShards then
-			failMessage = string.format("Insufficient Raid Shards (need %d).", recipe.RequiredRaidShards)
+		if (profile.Currencies.TowerCoin or 0) < recipe.TowerCoinCost then
+			failMessage = string.format("Insufficient TowerCoin (need %d).", recipe.TowerCoinCost)
 			return false
 		end
 
@@ -156,13 +122,9 @@ local function handleCraftMythicalUnit(player: Player, payload: any): { Success:
 			return false
 		end
 
-		-- Deduct currencies and materials
-		profile.Currencies.Gold -= recipe.GoldCost
-		profile.Currencies.TrialShards -= recipe.RequiredTrialShards
-		profile.Currencies.RaidShards -= recipe.RequiredRaidShards
+		profile.Currencies.TowerCoin -= recipe.TowerCoinCost
 		profile.Materials[recipe.RequiredMaterialId] = matCount - recipe.RequiredMaterialCount
 
-		-- Unequip any gear back to inventory and delete fodder units
 		for _, unit in ipairs(fodderUnits) do
 			if unit.EquippedGear then
 				for _, equipGuid in pairs(unit.EquippedGear) do
@@ -172,13 +134,14 @@ local function handleCraftMythicalUnit(player: Player, payload: any): { Success:
 				end
 			end
 			profile.Units[unit.GUID] = nil
+			if profile.TowerFormation then
+				profile.TowerFormation[unit.GUID] = nil
+			end
 		end
 
 		local newUnit: Types.UnitInstance = {
 			GUID = HttpService:GenerateGUID(false),
 			UnitId = recipe.ResultUnitId,
-			Level = 1,
-			EXP = 0,
 			Potential = rollWeightedRank(GameConfig.Gacha.PotentialWeights),
 			StatRanks = {
 				Damage = rollWeightedRank(GameConfig.Gacha.StatRankWeights),
@@ -211,48 +174,119 @@ local function handleCraftMythicalUnit(player: Player, payload: any): { Success:
 	return { Success = false, Message = failMessage }
 end
 
-local function handleClaimWorldIndexReward(player: Player, worldId: any): { Success: boolean, Message: string }
-	if not Remotes.CheckRateLimit(player, "ClaimWorldIndexReward", 5, 2) then
+local function handleExchangeSecretUnit(player: Player, rawUnitId: any): { Success: boolean, Message: string, Unit: Types.UnitInstance? }
+	if not Remotes.CheckRateLimit(player, "ExchangeSecretUnit", 4, 2) then
 		return { Success = false, Message = "Too many requests. Please wait." }
 	end
-
-	if not Remotes.Validators.IsNonEmptyString(worldId, 32) then
-		return { Success = false, Message = "Invalid WorldId." }
+	if not Remotes.Validators.IsNonEmptyString(rawUnitId, 48) then
+		return { Success = false, Message = "Invalid Secret unit ID." }
 	end
 
-	local worldCfg = (GameConfig.Worlds :: { [string]: any })[worldId]
-	if not worldCfg or not worldCfg.IndexCompletionBonus then
-		return { Success = false, Message = "This world does not have an index completion reward." }
+	local recipe = (GameConfig.SecretExchange :: { [string]: any })[rawUnitId :: string]
+	if not recipe then
+		return { Success = false, Message = "No secret exchange found for this unit." }
 	end
 
-	local typedWorldId = worldId :: Types.WorldId
-	local failMessage = "Cannot claim index reward."
+	if not services.InventoryService.CanAddUnits(player, 1) then
+		return { Success = false, Message = "Unit inventory is full." }
+	end
+
+	local failMessage = "Secret exchange failed."
+	local grantedUnit: Types.UnitInstance? = nil
 
 	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
-		if profile.ClaimedWorldIndexRewards[typedWorldId] then
-			failMessage = "World index reward already claimed."
+		if (profile.Currencies.TowerCoin or 0) < recipe.TowerCoinCost then
+			failMessage = string.format("Insufficient TowerCoin (need %d).", recipe.TowerCoinCost)
+			return false
+		end
+		local matCount = profile.Materials[recipe.MaterialId] or 0
+		if matCount < recipe.MaterialCount then
+			failMessage = string.format("Insufficient %s (need %d).", recipe.MaterialId, recipe.MaterialCount)
 			return false
 		end
 
+		profile.Currencies.TowerCoin -= recipe.TowerCoinCost
+		profile.Materials[recipe.MaterialId] = matCount - recipe.MaterialCount
+
+		local newUnit: Types.UnitInstance = {
+			GUID = HttpService:GenerateGUID(false),
+			UnitId = recipe.ResultUnitId,
+			Potential = rollWeightedRank(GameConfig.Gacha.PotentialWeights),
+			StatRanks = {
+				Damage = rollWeightedRank(GameConfig.Gacha.StatRankWeights),
+				HP = rollWeightedRank(GameConfig.Gacha.StatRankWeights),
+				Speed = rollWeightedRank(GameConfig.Gacha.StatRankWeights),
+			},
+			IsEvolved = false,
+			IsLocked = false,
+			EquippedGear = {},
+			ObtainedAt = os.time(),
+		}
+
+		profile.Units[newUnit.GUID] = newUnit
+		profile.DiscoveredIndex[recipe.ResultUnitId] = true
+		grantedUnit = newUnit
+		return true
+	end, nil)
+
+	if ok and grantedUnit then
+		local unitDef = GameConfig.Units[grantedUnit.UnitId]
+		return {
+			Success = true,
+			Message = string.format("Exchanged Boss Relics for SECRET %s!", if unitDef then unitDef.Name else grantedUnit.UnitId),
+			Unit = grantedUnit,
+		}
+	end
+
+	return { Success = false, Message = failMessage }
+end
+
+local function handleClaimSeriesIndexReward(player: Player, seriesId: any): { Success: boolean, Message: string }
+	if not Remotes.CheckRateLimit(player, "ClaimSeriesIndexReward", 5, 2) then
+		return { Success = false, Message = "Too many requests. Please wait." }
+	end
+
+	if not Remotes.Validators.IsNonEmptyString(seriesId, 32) then
+		return { Success = false, Message = "Invalid Series." }
+	end
+
+	local seriesCfg = (GameConfig.SeriesInfo :: { [string]: any })[seriesId]
+	if not seriesCfg or not seriesCfg.IndexCompletionBonus then
+		return { Success = false, Message = "No index completion reward for this collection." }
+	end
+
+	local typedSeries = seriesId :: Types.AnimeSeries
+	local failMessage = "Cannot claim index reward."
+
+	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
+		if profile.ClaimedSeriesIndexRewards[typedSeries] then
+			failMessage = "Collection index reward already claimed."
+			return false
+		end
+
+		local seen: { [string]: boolean } = {}
 		local baseCount = 0
 		for _, unitDef in pairs(GameConfig.Units) do
-			if unitDef.IsBaseIndexUnit and unitDef.WorldId == typedWorldId then
-				baseCount += 1
-				if not profile.DiscoveredIndex[unitDef.Id] then
-					failMessage = "Discover all 9 base units in this world before claiming."
-					return false
+			if not seen[unitDef.Id] then
+				seen[unitDef.Id] = true
+				if unitDef.IsBaseIndexUnit and unitDef.Series == typedSeries then
+					baseCount += 1
+					if not profile.DiscoveredIndex[unitDef.Id] then
+						failMessage = "Discover all base units in this collection before claiming."
+						return false
+					end
 				end
 			end
 		end
 
-		if baseCount < 9 then
-			failMessage = "World base index configuration incomplete."
+		if baseCount < 1 then
+			failMessage = "Collection configuration incomplete."
 			return false
 		end
 
-		profile.ClaimedWorldIndexRewards[typedWorldId] = true
-		profile.Currencies.Gold += worldCfg.IndexCompletionBonus.RewardGold
-		profile.Currencies.Gems += worldCfg.IndexCompletionBonus.RewardGems
+		profile.ClaimedSeriesIndexRewards[typedSeries] = true
+		profile.Currencies.TowerCoin += seriesCfg.IndexCompletionBonus.RewardTowerCoin
+		profile.Currencies.Gems += seriesCfg.IndexCompletionBonus.RewardGems
 
 		return true
 	end, nil)
@@ -261,133 +295,83 @@ local function handleClaimWorldIndexReward(player: Player, worldId: any): { Succ
 		services.InventoryService.RefreshActiveSquadStats(player)
 		return {
 			Success = true,
-			Message = string.format("Claimed %s Index Completion Reward!", worldCfg.DisplayName),
+			Message = string.format("Claimed %s Index Completion Reward!", seriesCfg.DisplayName),
 		}
 	end
 
 	return { Success = false, Message = failMessage }
 end
 
-function CraftAndMapService.UnlockWorld(player: Player, worldId: any): { Success: boolean, Message: string }
-	if not Remotes.Validators.IsNonEmptyString(worldId, 32) then
-		return { Success = false, Message = "Invalid WorldId." }
+local function handleCraftItem(player: Player, payload: any): { Success: boolean, Message: string, ResultItemId: string?, CraftedCount: number? }
+	if not Remotes.CheckRateLimit(player, "CraftItem", 12, 2) then
+		return { Success = false, Message = "Crafting too fast. Please wait." }
+	end
+	if not Remotes.Validators.IsTable(payload) then
+		return { Success = false, Message = "Invalid craft payload." }
+	end
+	local recipeId = payload.RecipeId
+	if not Remotes.Validators.IsNonEmptyString(recipeId, 64) then
+		return { Success = false, Message = "Invalid RecipeId." }
+	end
+	local recipe = ItemCatalog.GetRecipe(recipeId)
+	if not recipe then
+		return { Success = false, Message = "Unknown craft recipe." }
 	end
 
-	local worldCfg = (GameConfig.Worlds :: { [string]: any })[worldId]
-	if not worldCfg then
-		return { Success = false, Message = "Unknown world." }
+	local qty = 1
+	if type(payload.Quantity) == "number" and payload.Quantity == payload.Quantity then
+		qty = math.clamp(math.floor(payload.Quantity), 1, 50)
 	end
 
-	local typedWorldId = worldId :: Types.WorldId
-	local failMessage = "Failed to unlock world."
+	local failMessage = "Craft failed."
+	local totalCrafted = 0
 
 	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
-		if profile.UnlockedWorlds[typedWorldId] then
-			failMessage = "World is already unlocked."
+		if recipe.RequiredFloor and (profile.HighestTowerFloor or 0) < recipe.RequiredFloor then
+			failMessage = string.format("Requires Tower Floor %d cleared.", recipe.RequiredFloor)
 			return false
 		end
 
-		local prereq = WORLD_PREREQUISITES[typedWorldId]
-		if prereq and not profile.UnlockedWorlds[prereq] then
-			local prereqCfg = (GameConfig.Worlds :: { [string]: any })[prereq]
-			local prereqName = if prereqCfg then prereqCfg.DisplayName else prereq
-			failMessage = string.format("Unlock %s first.", prereqName)
+		local totalCoin = recipe.TowerCoinCost * qty
+		if (profile.Currencies.TowerCoin or 0) < totalCoin then
+			failMessage = string.format("Not enough TowerCoin (need %d).", totalCoin)
 			return false
 		end
 
-		local cost = worldCfg.UnlockGold or 0
-		if profile.Currencies.Gold < cost then
-			failMessage = string.format("Need %d Gold to unlock %s.", cost, worldCfg.DisplayName)
-			return false
+		for _, ing in ipairs(recipe.Ingredients) do
+			local need = ing.Count * qty
+			local have = math.floor(profile.Materials[ing.ItemId] or 0)
+			if have < need then
+				local itemDef = ItemCatalog.Get(ing.ItemId)
+				local itemName = if itemDef then itemDef.Name else ing.ItemId
+				failMessage = string.format("Need %dx %s (have %d).", need, itemName, have)
+				return false
+			end
 		end
 
-		profile.Currencies.Gold -= cost
-		profile.UnlockedWorlds[typedWorldId] = true
+		profile.Currencies.TowerCoin -= totalCoin
+		for _, ing in ipairs(recipe.Ingredients) do
+			local need = ing.Count * qty
+			profile.Materials[ing.ItemId] = math.floor(profile.Materials[ing.ItemId] or 0) - need
+		end
+
+		totalCrafted = recipe.ResultCount * qty
+		profile.Materials[recipe.ResultItemId] = math.floor(profile.Materials[recipe.ResultItemId] or 0) + totalCrafted
 		return true
-	end, nil)
+	end, "Inventory")
 
 	if ok then
+		local resultDef = ItemCatalog.Get(recipe.ResultItemId)
+		local resultName = if resultDef then resultDef.Name else recipe.ResultItemId
 		return {
 			Success = true,
-			Message = string.format("Unlocked %s!", worldCfg.DisplayName),
+			Message = string.format("Crafted %dx %s!", totalCrafted, resultName),
+			ResultItemId = recipe.ResultItemId,
+			CraftedCount = totalCrafted,
 		}
 	end
 
 	return { Success = false, Message = failMessage }
-end
-
-local function handleUnlockWorld(player: Player, worldId: any): { Success: boolean, Message: string }
-	if not Remotes.CheckRateLimit(player, "UnlockWorld", 5, 2) then
-		return { Success = false, Message = "Too many requests. Please wait." }
-	end
-	return CraftAndMapService.UnlockWorld(player, worldId)
-end
-
-function CraftAndMapService.TeleportWorld(player: Player, worldId: any): { Success: boolean, Message: string }
-	if not Remotes.Validators.IsNonEmptyString(worldId, 32) then
-		return { Success = false, Message = "Invalid WorldId." }
-	end
-
-	local worldCfg = (GameConfig.Worlds :: { [string]: any })[worldId]
-	if not worldCfg then
-		return { Success = false, Message = "Unknown world." }
-	end
-
-	local activeMode = services.CombatService.GetPlayerMode(player)
-	if activeMode == "Trial" or activeMode == "Raid" then
-		return { Success = false, Message = "Cannot teleport while in Trial or Raid." }
-	end
-
-	local profile = services.ProfileManager.GetProfileData(player)
-	if not profile then
-		return { Success = false, Message = "Profile not loaded." }
-	end
-
-	local typedWorldId = worldId :: Types.WorldId
-	if typedWorldId ~= "Lobby" and not Workspace:FindFirstChild(typedWorldId) then
-		return { Success = false, Message = string.format("%s map is not active in this hub.", worldCfg.DisplayName) }
-	end
-	if typedWorldId ~= "Lobby" and not profile.UnlockedWorlds[typedWorldId] then
-		return { Success = false, Message = "World is not unlocked yet." }
-	end
-
-	local character = player.Character
-	local hrp = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-	if not hrp or not hrp:IsA("BasePart") then
-		return { Success = false, Message = "Character is not ready." }
-	end
-
-	local hasFastTeleportVIP = profile.OwnedGamepasses["GP_FastTeleportVIP"] == true
-	if typedWorldId ~= "Lobby" and not hasFastTeleportVIP then
-		if not isNearValidLobbyPortal(hrp, typedWorldId) then
-			return { Success = false, Message = "Requires Instant Teleport VIP or use a Lobby Portal." }
-		end
-	end
-
-	local spawnPos: Vector3 = worldCfg.SpawnPosition
-	hrp.CFrame = CFrame.new(spawnPos)
-
-	local runtimeStates = services.CombatService.GetSquadRuntimeStates(player)
-	if runtimeStates then
-		local idx = 0
-		for _, state in pairs(runtimeStates) do
-			idx += 1
-			local offset = Vector3.new((idx - 1) * 4 - 4, 0, 4)
-			state.Position = spawnPos + offset
-		end
-	end
-
-	return {
-		Success = true,
-		Message = string.format("Teleported to %s.", worldCfg.DisplayName),
-	}
-end
-
-local function handleTeleportWorld(player: Player, worldId: any): { Success: boolean, Message: string }
-	if not Remotes.CheckRateLimit(player, "TeleportWorld", 5, 2) then
-		return { Success = false, Message = "Too many requests. Please wait." }
-	end
-	return CraftAndMapService.TeleportWorld(player, worldId)
 end
 
 function CraftAndMapService.Init(registry: Types.ServiceRegistry)
@@ -395,10 +379,10 @@ function CraftAndMapService.Init(registry: Types.ServiceRegistry)
 end
 
 function CraftAndMapService.Start()
-	Remotes.GetFunction("CraftMythicalUnit").OnServerInvoke = handleCraftMythicalUnit
-	Remotes.GetFunction("ClaimWorldIndexReward").OnServerInvoke = handleClaimWorldIndexReward
-	Remotes.GetFunction("UnlockWorld").OnServerInvoke = handleUnlockWorld
-	Remotes.GetFunction("TeleportWorld").OnServerInvoke = handleTeleportWorld
+	Remotes.GetFunction(Remotes.FunctionNames.CraftMythicalUnit).OnServerInvoke = handleCraftMythicalUnit
+	Remotes.GetFunction(Remotes.FunctionNames.ExchangeSecretUnit).OnServerInvoke = handleExchangeSecretUnit
+	Remotes.GetFunction(Remotes.FunctionNames.ClaimSeriesIndexReward).OnServerInvoke = handleClaimSeriesIndexReward
+	Remotes.GetFunction(Remotes.FunctionNames.CraftItem).OnServerInvoke = handleCraftItem
 end
 
 return CraftAndMapService

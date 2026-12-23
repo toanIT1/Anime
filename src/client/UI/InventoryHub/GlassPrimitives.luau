@@ -9,6 +9,7 @@ local AnimeIcons = require(script.Parent.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.Parent.LivingUIMotion)
 local UITheme = require(script.Parent.Parent.UITheme)
 local UIComponents = require(script.Parent.Parent.UIComponents)
+local AnimeArtManifest = require(script.Parent.Parent.AnimeArtManifest)
 
 export type GlassPanelProps = {
 	Name: string?,
@@ -29,6 +30,7 @@ export type GlassPanelProps = {
 	StrokeTransparency: number?,
 	ClipsDescendants: boolean?,
 	ShowSheen: boolean?,
+	ShowGlow: boolean?, -- false = static obsidian panel: no themed frame gradient, no accent sheen
 }
 
 export type GlassPanelHandle = {
@@ -42,6 +44,7 @@ export type GlassPanelHandle = {
 
 export type HoverScaleHandle = {
 	Scale: UIScale,
+	SetBaseScale: (scale: number) -> (),
 	SetBaseStroke: (color: Color3, thickness: number?, transparency: number?) -> (),
 	SetHoverStrokeColor: (color: Color3?) -> (),
 	Destroy: () -> (),
@@ -125,77 +128,214 @@ export type ProgressBarHandle = {
 	SetFillColor: (color: Color3) -> (),
 }
 
+-- ============================================================================
+-- Đợt 3 "Manga Hard Contrast" plates (docs/UI_STYLE_BIBLE.md §4.9)
+-- Chamfered 9-slice plate + halftone wash + flat hard offset shadow. The four
+-- plate keys and the dots pattern live in AnimeArtManifest.Assets
+-- (FrameChamferPanel / BtnAngledPlate / TabAngledPlate / StatPlateCut /
+-- HalftoneDotsPattern); while their Id is "" the builders draw the sharp
+-- Radii.Sharp fallback with the same silhouette, and the 9-slice swaps in
+-- automatically once the manifest ids land.
+-- ============================================================================
+
+export type AngledPlateStyle = "Panel" | "Button" | "Tab" | "Stat"
+
+export type HalftoneOverlayProps = {
+	Size: UDim2?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	ZIndex: number?,
+	Alpha: number?,
+}
+
+export type AngledPlateProps = {
+	Parent: Instance?,
+	Name: string?,
+	Size: UDim2?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?,
+	Style: AngledPlateStyle,
+	BackgroundColor: Color3?,
+	BackgroundTransparency: number?,
+	BackgroundGradient: ColorSequence?,
+	BackgroundGradientRotation: number?,
+	StrokeColor: Color3?,
+	StrokeThickness: number?,
+	StrokeTransparency: number?,
+	ShowHalftone: boolean?,
+	ShowHardShadow: boolean?,
+	ShadowMode: "Inside" | "Sibling"?,
+	-- Retired decorations (crisp flat plate pass): kept as safe no-ops so
+	-- existing callers keep compiling; nothing is rendered from them.
+	AccentRuleColor: Color3?,
+	AccentBarColor: Color3?,
+}
+
+export type AngledPlateHandle = {
+	Frame: Frame,
+	Fill: Frame,
+	Image: ImageLabel?,
+	Halftone: ImageLabel?,
+	Shadow: Frame?,
+	Corner: UICorner,
+	Stroke: UIStroke,
+	SetFill: (color: Color3?, transparency: number?, gradient: ColorSequence?) -> (),
+}
+
+export type AngledButtonProps = {
+	Parent: Instance?,
+	Name: string?,
+	Size: UDim2?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?,
+	Text: string,
+	TextSize: number?,
+	TextColor: Color3?,
+	TextStrokeThickness: number?,
+	TextStrokeColor: Color3?,
+	IconKey: string?,
+	IconSize: number?,
+	IsPrimaryCTA: boolean?,
+	FillColor: Color3?,
+	FillGradient: ColorSequence?,
+	BackgroundTransparency: number?,
+	StrokeColor: Color3?,
+	StrokeThickness: number?,
+	StrokeTransparency: number?,
+	ShowHalftone: boolean?,
+	-- Retired decorations (crisp flat plate pass): kept as safe no-ops so
+	-- existing callers keep compiling; nothing is rendered from them.
+	AccentRuleColor: Color3?,
+	AccentBarColor: Color3?,
+	Disabled: boolean?,
+	OnClick: (() -> ())?,
+}
+
+export type AngledButtonHandle = {
+	Button: TextButton,
+	Label: TextLabel,
+	Stroke: UIStroke,
+	Icon: ImageLabel?,
+	Plate: AngledPlateHandle,
+	SetText: (text: string) -> (),
+	SetEnabled: (enabled: boolean) -> (),
+	SetPreset: (preset: string) -> (),
+	SetAccent: (
+		fillColor: Color3,
+		strokeColor: Color3?,
+		fillGrad: ColorSequence?,
+		strokeThickness: number?,
+		strokeTransparency: number?,
+		textColor: Color3?,
+		bgTransparency: number?
+	) -> (),
+	SetIconKey: (artKey: string) -> (),
+}
+
 local GlassPrimitives = {}
 
-local GLASS_BG = Color3.fromHex("#0B0B10")
-local GLASS_ROW_BG = Color3.fromHex("#08080D")
-local GLASS_BTN_BG = Color3.fromHex("#111118")
-local SUBTLE_OBSIDIAN_STROKE = Color3.fromHex("#2D2D3A")
-local MUTED_BORDER = Color3.fromHex("#3F3F46")
-local STROKE_BLACK = Color3.fromHex("#000000")
-local BTN_CONTOUR_DARK = Color3.fromHex("#080A10")
-local DISABLED_FILL = Color3.fromHex("#111013")
-local DISABLED_STROKE = Color3.fromHex("#3F3F46")
+local Surfaces = UITheme.Palette.Surfaces
+local Accents = UITheme.Palette.Accents
 
-local SECRET_STROKE = Color3.fromHex("#DC2626")
-local SECRET_VIGNETTE_TOP = Color3.fromHex("#450A0A")
-local SECRET_VIGNETTE_BOT = Color3.fromHex("#120305")
+local GLASS_BG = Surfaces.Glass
+local GLASS_ROW_BG = Surfaces.Card
+local GLASS_BTN_BG = Surfaces.PanelRaised
+local SUBTLE_OBSIDIAN_STROKE = Surfaces.Edge
+local MUTED_BORDER = Surfaces.Edge
+local BTN_CONTOUR_DARK = Surfaces.Outline
+local DISABLED_FILL = Surfaces.Inset
+local DISABLED_STROKE = Surfaces.Edge
 
-local GACHA_RARITY_PALETTE: { [string]: RarityPaletteEntry } = {
-	Common = {
-		Main = Color3.fromHex("#CBD5E1"),
-		Dark = Color3.fromHex("#475569"),
-		PillBg = Color3.fromHex("#1E2430"),
-		CardBg = Color3.fromHex("#0B0B10"),
-	},
-	Uncommon = {
-		Main = Color3.fromHex("#4ADE80"),
-		Dark = Color3.fromHex("#15803D"),
-		PillBg = Color3.fromHex("#0C2617"),
-		CardBg = Color3.fromHex("#07130C"),
-	},
-	Rare = {
-		Main = Color3.fromHex("#60A5FA"),
-		Dark = Color3.fromHex("#1D4ED8"),
-		PillBg = Color3.fromHex("#0D1E3B"),
-		CardBg = Color3.fromHex("#070E1E"),
-	},
-	Epic = {
-		Main = Color3.fromHex("#A855F7"),
-		Dark = Color3.fromHex("#6D28D9"),
-		PillBg = Color3.fromHex("#200E36"),
-		CardBg = Color3.fromHex("#10081C"),
-	},
-	Legendary = {
-		Main = Color3.fromHex("#FACC15"),
-		Dark = Color3.fromHex("#D97706"),
-		PillBg = Color3.fromHex("#2C1D06"),
-		CardBg = Color3.fromHex("#181006"),
-	},
-	Mythical = {
-		Main = Color3.fromHex("#F43F5E"),
-		Dark = Color3.fromHex("#9F1239"),
-		PillBg = Color3.fromHex("#310A16"),
-		CardBg = Color3.fromHex("#1A060E"),
-	},
-	Secret = {
-		Main = SECRET_STROKE,
-		Dark = SECRET_VIGNETTE_TOP,
-		PillBg = Color3.fromHex("#3B0A0A"),
-		CardBg = SECRET_VIGNETTE_BOT,
-	},
-	Craft = {
-		Main = Color3.fromHex("#38BDF8"),
-		Dark = Color3.fromHex("#0E7490"),
-		PillBg = Color3.fromHex("#0A2230"),
-		CardBg = Color3.fromHex("#08141E"),
-	},
-}
+local SECRET_ACCENT = UITheme.Palette.AccentByRarity.Secret
+local SECRET_STROKE = SECRET_ACCENT.Base
+local SECRET_VIGNETTE_TOP = UITheme.TintedSurface(SECRET_ACCENT, 0.55)
+local SECRET_VIGNETTE_BOT = UITheme.TintedSurface(SECRET_ACCENT, 0.3)
+
+-- Bible §1.4/§1.5: rarity tint derives from the accent ramp, never a new literal.
+local function rarityEntry(accent: UITheme.AccentSpec): RarityPaletteEntry
+	return {
+		Main = accent.Base,
+		Dark = accent.Dark,
+		PillBg = UITheme.TintedSurface(accent, 0.45),
+		CardBg = UITheme.TintedSurface(accent, 0.22),
+	}
+end
+
+local GACHA_RARITY_PALETTE: { [string]: RarityPaletteEntry } = {}
+for rarity, accent in pairs(UITheme.Palette.AccentByRarity) do
+	GACHA_RARITY_PALETTE[rarity] = rarityEntry(accent)
+end
 
 local hoverHandlesByStroke: { [UIStroke]: HoverScaleHandle } = setmetatable({}, { __mode = "k" }) :: any
 
+-- ----------------------------------------------------------------------------
+-- Text contrast helpers (docs/UI_STYLE_BIBLE.md §1.3/§1.4, §2.2 rule 3).
+-- Readability comes from the fill/text pairing alone: bright champagne/gold/
+-- silver fills carry the dark Text.OnAccent ink, dark obsidian/glass fills
+-- carry Text.Primary, and no Contextual UIStroke is ever attached to button
+-- text (the legacy thick black halo smudged labels into black-on-black on
+-- Open Gear / "All (0)").
+-- ----------------------------------------------------------------------------
+
+local function isBrightFill(fillColor: Color3): boolean
+	local luminance = 0.2126 * fillColor.R + 0.7152 * fillColor.G + 0.0722 * fillColor.B
+	return luminance >= 0.5
+end
+
+local function resolveLabelTextColor(fillColor: Color3): Color3
+	return if isBrightFill(fillColor) then UITheme.Palette.Text.OnAccent else UITheme.Palette.Text.Primary
+end
+
+local function sequenceEndColor(seq: ColorSequence): Color3
+	local keypoints = seq.Keypoints
+	return keypoints[#keypoints].Value
+end
+
+local function fillReferenceColor(fillColor: Color3?, fillGrad: ColorSequence?): Color3?
+	if fillColor ~= nil then
+		return fillColor
+	end
+	if fillGrad ~= nil then
+		return sequenceEndColor(fillGrad)
+	end
+	return nil
+end
+
+-- Pins the built-in TextStroke off (TextStrokeTransparency = 1) and strips any
+-- legacy Contextual UIStroke so the label renders as clean fill text.
+local function clearContextualTextStroke(obj: TextLabel | TextButton | TextBox)
+	obj.TextStrokeTransparency = 1
+	for _, child in ipairs(obj:GetChildren()) do
+		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+			child:Destroy()
+		end
+	end
+end
+
+-- Contrast-fixed default: NO outline unless the caller explicitly passes BOTH
+-- thickness and color (reserved for display text over art, Bible §2.2). The
+-- returned UIStroke is a disabled placeholder when no outline was requested,
+-- keeping the historical signature intact.
 function GlassPrimitives.ApplyTextStroke(obj: TextLabel | TextButton | TextBox, thickness: number?, color: Color3?): UIStroke
-	return AnimeTheme.ApplyTextStroke(obj, thickness, color or STROKE_BLACK)
+	clearContextualTextStroke(obj)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "TextStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	if thickness ~= nil and color ~= nil and thickness > 0 then
+		stroke.Thickness = thickness
+		stroke.Color = color
+		stroke.Enabled = true
+	else
+		stroke.Thickness = 0
+		stroke.Enabled = false
+	end
+	stroke.Parent = obj
+	return stroke
 end
 
 function GlassPrimitives.ApplyTextConstraint(obj: TextLabel | TextButton | TextBox, minSize: number?, maxSize: number?): UITextSizeConstraint
@@ -230,7 +370,7 @@ function GlassPrimitives.ApplyDropShadow(label: TextLabel, offsetY: number?, alp
 	shadow.TextTruncate = label.TextTruncate
 	shadow.TextXAlignment = label.TextXAlignment
 	shadow.TextYAlignment = label.TextYAlignment
-	shadow.TextColor3 = Color3.fromRGB(5, 4, 10)
+	shadow.TextColor3 = Surfaces.Outline
 	shadow.TextTransparency = shadowTrans
 	shadow.Text = label.Text
 	shadow.Visible = label.Visible
@@ -273,9 +413,9 @@ end
 function GlassPrimitives.StyleScrollFrame(scroll: ScrollingFrame)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 4
-	scroll.ScrollBarImageColor3 = Color3.fromRGB(168, 139, 250)
-	scroll.ScrollBarImageTransparency = 0.55
+	scroll.ScrollBarThickness = UITheme.Metrics.ScrollbarWidth
+	scroll.ScrollBarImageColor3 = UITheme.Palette.Accents.Gold.Base
+	scroll.ScrollBarImageTransparency = 0.25
 	scroll.TopImage = ""
 	scroll.MidImage = ""
 	scroll.BottomImage = ""
@@ -288,7 +428,7 @@ end
 function GlassPrimitives.GetRarityColorSequence(rarityOrColor: string | Color3): (ColorSequence, Color3)
 	if typeof(rarityOrColor) == "Color3" then
 		local col = rarityOrColor :: Color3
-		return ColorSequence.new(col:Lerp(Color3.new(1, 1, 1), 0.22), col:Lerp(GLASS_BG, 0.28)), col
+		return ColorSequence.new(col:Lerp(UITheme.Effects.Bevel.Color, 0.22), col:Lerp(GLASS_BG, 0.28)), col
 	end
 
 	local rarity = rarityOrColor :: string
@@ -300,7 +440,7 @@ function GlassPrimitives.GetRarityColorSequence(rarityOrColor: string | Color3):
 	end
 
 	local spec = GlassPrimitives.GetRarityColors(rarity)
-	return ColorSequence.new(spec.Main:Lerp(Color3.new(1, 1, 1), 0.16), spec.Dark), spec.Main
+	return ColorSequence.new(spec.Main:Lerp(UITheme.Effects.Bevel.Color, 0.16), spec.Dark), spec.Main
 end
 
 function GlassPrimitives.CreateRadialSpotlight(
@@ -325,13 +465,13 @@ function GlassPrimitives.CreateRadialSpotlight(
 	spot.Parent = parent
 
 	local c1 = Instance.new("UICorner")
-	c1.CornerRadius = UDim.new(0, 10)
+	c1.CornerRadius = UITheme.Radii.Row
 	c1.Parent = spot
 
 	local grad = Instance.new("UIGradient")
 	grad.Name = "SoftGlowGradient"
 	grad.Rotation = 90
-	grad.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.20), color)
+	grad.Color = ColorSequence.new(color:Lerp(UITheme.Effects.Bevel.Color, 0.20), color)
 	grad.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0.00, 0.78),
 		NumberSequenceKeypoint.new(0.45, 0.90),
@@ -346,7 +486,7 @@ function GlassPrimitives.SetRadialSpotlightColor(spot: Frame, color: Color3)
 	spot.BackgroundColor3 = color
 	local grad = spot:FindFirstChild("SoftGlowGradient")
 	if grad and grad:IsA("UIGradient") then
-		grad.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.20), color)
+		grad.Color = ColorSequence.new(color:Lerp(UITheme.Effects.Bevel.Color, 0.20), color)
 	end
 end
 
@@ -356,7 +496,7 @@ function GlassPrimitives.ApplyMythicTitleGradient(label: TextLabel, isMythic: bo
 		existing:Destroy()
 	end
 	if isMythic then
-		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextColor3 = UITheme.Palette.Text.Primary
 		local grad = Instance.new("UIGradient")
 		grad.Name = "MythicTitleRainbow"
 		grad.Rotation = 0
@@ -368,6 +508,7 @@ end
 function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelProps?): GlassPanelHandle
 	local cfg = props or ({} :: GlassPanelProps)
 	local z = cfg.ZIndex or 45
+	local showGlow = cfg.ShowGlow ~= false
 
 	local frame = Instance.new("Frame")
 	frame.Name = cfg.Name or "GlassPanel"
@@ -377,8 +518,16 @@ function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelPr
 	if cfg.LayoutOrder then
 		frame.LayoutOrder = cfg.LayoutOrder
 	end
-	frame.BackgroundColor3 = if cfg.BackgroundGradient then Color3.new(1, 1, 1) else (cfg.BackgroundColor or GLASS_BG)
-	frame.BackgroundTransparency = if cfg.BackgroundTransparency ~= nil then cfg.BackgroundTransparency else 0.08
+	local isLargePanel = (frame.Size.Y.Scale > 0) or (frame.Size.Y.Offset >= 96)
+	local baseTrans = if cfg.BackgroundTransparency ~= nil then cfg.BackgroundTransparency else 0.26
+	local useFrostedGlass = isLargePanel and not cfg.BackgroundGradient and not cfg.BackgroundGradientTransparency
+	if useFrostedGlass then
+		frame.BackgroundColor3 = UITheme.Effects.Bevel.Color
+		frame.BackgroundTransparency = 0.0
+	else
+		frame.BackgroundColor3 = if cfg.BackgroundGradient then UITheme.Effects.Bevel.Color else (cfg.BackgroundColor or GLASS_BG)
+		frame.BackgroundTransparency = baseTrans
+	end
 	frame.BorderSizePixel = 0
 	frame.ClipsDescendants = if cfg.ClipsDescendants ~= nil then cfg.ClipsDescendants else false
 	frame.ZIndex = z
@@ -386,6 +535,10 @@ function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelPr
 		frame.Parent = parent
 	end
 
+	if frame.Name == "SellPopupGlassCard" or frame.Name == "PresetsGlassCard" then
+		frame.ClipsDescendants = false
+		AnimeTheme.AddRibbon(frame, if frame.Name == "SellPopupGlassCard" then "Trade" else "Squad", UDim2.fromOffset(-7,-32), 198, Accents.Gold.Dark, z+5)
+	end
 	if cfg.BackgroundGradient or cfg.BackgroundGradientTransparency then
 		local bgGrad = Instance.new("UIGradient")
 		bgGrad.Name = "GlassFillGradient"
@@ -397,35 +550,29 @@ function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelPr
 			bgGrad.Transparency = cfg.BackgroundGradientTransparency
 		end
 		bgGrad.Parent = frame
+	elseif useFrostedGlass then
+		frame.BackgroundColor3 = Surfaces.Panel
+		frame.BackgroundTransparency = .08
 	end
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = cfg.CornerRadius or UDim.new(0, 6)
+	corner.CornerRadius = cfg.CornerRadius or UDim.new(0, 12)
 	corner.Parent = frame
 
-	local isLargePanel = (frame.Size.Y.Scale > 0) or (frame.Size.Y.Offset >= 96)
-	if isLargePanel and not cfg.StrokeGradient then
-		frame.BackgroundTransparency = 1
-		AnimeIcons.CreateImage(frame, "Chrome_InnerCard", {
-			Name = "ChromeFrameAI",
-			Size = UDim2.fromScale(1, 1),
-			UseSlice = true,
-			ImageTransparency = 0.02,
-			DropShadow = false,
-			ZIndex = z,
-		})
-	end
-
-	local strokeThick = if cfg.StrokeThickness ~= nil then cfg.StrokeThickness else 1.5
-	local strokeTrans = if cfg.StrokeTransparency ~= nil then cfg.StrokeTransparency else 0.35
+	local strokeThick = if cfg.StrokeThickness ~= nil then cfg.StrokeThickness else 1.8
+	local strokeTrans = if cfg.StrokeTransparency ~= nil then cfg.StrokeTransparency else 0.12
+	local useGoldFrameBorder = showGlow and isLargePanel and not cfg.StrokeGradient and (cfg.StrokeColor == nil or cfg.StrokeColor == AnimeTheme.Colors.Divider)
+	-- Static obsidian panels (ShowGlow == false) read as crisp Star Rail tech
+	-- glass: 1px hairline in Surfaces.Edge instead of the heavier default rule.
+	local useHairlineEdge = (not showGlow) and isLargePanel and cfg.StrokeThickness == nil and cfg.StrokeColor == nil
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "GlassStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Thickness = strokeThick
-	stroke.Transparency = strokeTrans
-	stroke.Color = cfg.StrokeColor or SUBTLE_OBSIDIAN_STROKE
-	stroke.Enabled = (not isLargePanel or cfg.StrokeGradient ~= nil) and (strokeThick > 0.05 and strokeTrans < 0.98)
+	stroke.Thickness = if useGoldFrameBorder then 2.4 elseif useHairlineEdge then UITheme.StrokePresets.Hairline.Thickness else strokeThick
+	stroke.Transparency = if useGoldFrameBorder then 0.08 else strokeTrans
+	stroke.Color = if useGoldFrameBorder then UITheme.Effects.Bevel.Color elseif useHairlineEdge then Surfaces.Edge else (cfg.StrokeColor or SUBTLE_OBSIDIAN_STROKE)
+	stroke.Enabled = strokeThick > 0.05 and strokeTrans < 0.98
 	stroke.Parent = frame
 
 	local strokeGrad: UIGradient? = nil
@@ -436,16 +583,26 @@ function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelPr
 		grad.Rotation = 35
 		grad.Parent = stroke
 		strokeGrad = grad
+	elseif useGoldFrameBorder then
+		local _, invBorderSeq = AnimeTheme.ResolveModalGradient("Inventory")
+		local themeBorderGrad = Instance.new("UIGradient")
+		themeBorderGrad.Name = "GoldFrameGradient"
+		themeBorderGrad.Rotation = 0
+		themeBorderGrad.Color = invBorderSeq
+		themeBorderGrad.Parent = stroke
+		strokeGrad = themeBorderGrad
 	end
 
-	if cfg.ShowSheen ~= false then
+	if cfg.ShowSheen == true or (isLargePanel and showGlow) then
+		local invSheenCol = if showGlow then select(3, AnimeTheme.ResolveModalGradient("Inventory")) else UITheme.Effects.Bevel.Color
 		local sheen = Instance.new("Frame")
 		sheen.Name = "TopSheen"
-		sheen.Size = UDim2.new(1, -16, 0, 1)
-		sheen.Position = UDim2.fromOffset(8, 0)
-		sheen.BackgroundColor3 = Color3.new(1, 1, 1)
-		sheen.BackgroundTransparency = 0.86
+		sheen.Size = UDim2.new(1, -24, 0, 2)
+		sheen.Position = UDim2.fromOffset(12, 1)
+		sheen.BackgroundColor3 = invSheenCol
+		sheen.BackgroundTransparency = 0.65
 		sheen.BorderSizePixel = 0
+		sheen.Active = false
 		sheen.ZIndex = z + 1
 		sheen.Parent = frame
 	end
@@ -477,7 +634,7 @@ function GlassPrimitives.CreateGlassPanel(parent: Instance?, props: GlassPanelPr
 				local g = strokeGrad :: UIGradient
 				g.Color = sequence
 				g.Enabled = true
-				stroke.Color = Color3.new(1, 1, 1)
+				stroke.Color = UITheme.Effects.Bevel.Color
 			elseif strokeGrad then
 				strokeGrad.Enabled = false
 			end
@@ -493,6 +650,7 @@ function GlassPrimitives.AttachHoverScale(
 	hoverOnlyStroke: boolean?
 ): HoverScaleHandle
 	local targetScale = hoverScale or 1.04
+	local baseScale = 1
 
 	local existingScale = buttonOrFrame:FindFirstChildOfClass("UIScale")
 	local scale: UIScale
@@ -510,7 +668,7 @@ function GlassPrimitives.AttachHoverScale(
 	local baseTransparency = if stroke then stroke.Transparency else 1
 	local baseEnabled = if stroke then stroke.Enabled else false
 	local hoverOnly = hoverOnlyStroke == true
-	local customHoverColor = hoverStrokeColor or Color3.new(1, 1, 1)
+	local customHoverColor = hoverStrokeColor or Accents.Gold.Light
 	local savedGradEnabled: boolean? = nil
 	local hovered = false
 	local pressed = false
@@ -523,7 +681,7 @@ function GlassPrimitives.AttachHoverScale(
 		end
 		local tw = TweenService:Create(
 			scale,
-			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			TweenInfo.new(duration, UITheme.Effects.Motion.EasingStyle, UITheme.Effects.Motion.EasingDirection),
 			{ Scale = toScale }
 		)
 		activeTween = tw
@@ -540,7 +698,7 @@ function GlassPrimitives.AttachHoverScale(
 		end
 		local tw = TweenService:Create(
 			stroke,
-			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			TweenInfo.new(duration, UITheme.Effects.Motion.EasingStyle, UITheme.Effects.Motion.EasingDirection),
 			{
 				Color = toColor,
 				Thickness = toThickness,
@@ -563,7 +721,7 @@ function GlassPrimitives.AttachHoverScale(
 			return
 		end
 		if hoverOnly then
-			tweenStroke(baseColor, baseThickness, 1, 0.15, function()
+			tweenStroke(baseColor, baseThickness, 1, UITheme.Effects.Motion.Leave, function()
 				if not hovered and stroke and stroke.Parent then
 					stroke.Enabled = false
 					stroke.Transparency = baseTransparency
@@ -576,7 +734,7 @@ function GlassPrimitives.AttachHoverScale(
 			end)
 		else
 			local showStroke = baseEnabled and baseThickness > 0.05 and baseTransparency < 0.98
-			tweenStroke(baseColor, baseThickness, if showStroke then baseTransparency else 1, 0.15, function()
+			tweenStroke(baseColor, baseThickness, if showStroke then baseTransparency else 1, UITheme.Effects.Motion.Leave, function()
 				if not hovered and stroke and stroke.Parent then
 					local grad = stroke:FindFirstChildOfClass("UIGradient")
 					if grad and savedGradEnabled ~= nil then
@@ -599,7 +757,7 @@ function GlassPrimitives.AttachHoverScale(
 			end
 			hovered = true
 			if not pressed then
-				playScaleTween(targetScale, 0.13)
+				playScaleTween(targetScale, UITheme.Effects.Motion.Hover)
 			end
 			if stroke and stroke.Parent then
 				local grad = stroke:FindFirstChildOfClass("UIGradient")
@@ -610,7 +768,7 @@ function GlassPrimitives.AttachHoverScale(
 					savedGradEnabled = nil
 				end
 				stroke.Enabled = true
-				tweenStroke(customHoverColor, math.max(2.0, baseThickness + 0.5), 0.02, 0.13)
+				tweenStroke(customHoverColor, math.max(2.0, baseThickness + 0.5), 0.02, UITheme.Effects.Motion.Hover)
 			end
 		end)
 	)
@@ -620,7 +778,7 @@ function GlassPrimitives.AttachHoverScale(
 		buttonOrFrame.MouseLeave:Connect(function()
 			hovered = false
 			pressed = false
-			playScaleTween(1.0, 0.15)
+			playScaleTween(baseScale, UITheme.Effects.Motion.Leave)
 			restoreStrokeSmooth()
 		end)
 	)
@@ -633,7 +791,7 @@ function GlassPrimitives.AttachHoverScale(
 					return
 				end
 				pressed = true
-				playScaleTween(0.95, 0.07)
+				playScaleTween(0.95, UITheme.Effects.Motion.Press)
 			end)
 		)
 		table.insert(
@@ -643,13 +801,19 @@ function GlassPrimitives.AttachHoverScale(
 					return
 				end
 				pressed = false
-				playScaleTween(if hovered then targetScale else 1.0, 0.10)
+				playScaleTween(if hovered then targetScale else baseScale, UITheme.Effects.Motion.Hover)
 			end)
 		)
 	end
 
 	local handle: HoverScaleHandle = {
 		Scale = scale,
+		SetBaseScale = function(nextScale: number)
+			baseScale = nextScale
+			if not hovered and not pressed then
+				playScaleTween(baseScale, UITheme.Effects.Motion.Hover)
+			end
+		end,
 		SetBaseStroke = function(color: Color3, thickness: number?, transparency: number?)
 			baseColor = color
 			if thickness ~= nil then
@@ -667,8 +831,8 @@ function GlassPrimitives.AttachHoverScale(
 						grad.Enabled = false
 					end
 					stroke.Enabled = true
-					stroke.Color = Color3.new(1, 1, 1)
-					stroke.Thickness = 2.0
+					stroke.Color = customHoverColor
+					stroke.Thickness = UITheme.Metrics.StrokeStrong
 					stroke.Transparency = 0
 				elseif hoverOnly then
 					stroke.Enabled = false
@@ -684,7 +848,7 @@ function GlassPrimitives.AttachHoverScale(
 			end
 		end,
 		SetHoverStrokeColor = function(color: Color3?)
-			customHoverColor = color or Color3.new(1, 1, 1)
+			customHoverColor = color or Accents.Gold.Light
 		end,
 		Destroy = function()
 			if activeTween then
@@ -726,7 +890,7 @@ local function syncSecretVignette(target: Instance, isSecret: boolean)
 	local vig = Instance.new("Frame")
 	vig.Name = "SecretCrimsonVignette"
 	vig.Size = UDim2.fromScale(1, 1)
-	vig.BackgroundColor3 = Color3.new(1, 1, 1)
+	vig.BackgroundColor3 = UITheme.Effects.Bevel.Color
 	vig.BackgroundTransparency = 0.08
 	vig.BorderSizePixel = 0
 	vig.Active = false
@@ -759,7 +923,7 @@ function GlassPrimitives.CreateRarityCardStroke(
 	stroke.Name = "RarityCardStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Color = Color3.new(1, 1, 1)
+	stroke.Color = UITheme.Effects.Bevel.Color
 	stroke.Thickness = baseThick
 	stroke.Transparency = 0.08
 	stroke.Parent = target
@@ -804,23 +968,19 @@ function GlassPrimitives.CreateRarityCardStroke(
 		local newTrans: number
 		local newColor: Color3
 
-		if currentIridescent then
-			activeGrad = LivingUIMotion.AttachRotatingGradient(stroke, LivingUIMotion.Palettes.IridescentSlot, 50, currentPhase)
-			newColor = Color3.new(1, 1, 1)
-			newThick = if sel then 2.4 else math.max(1.8, baseThick)
-			newTrans = 0
-		elseif isRainbow then
-			local g = Instance.new("UIGradient")
-			g.Name = "RarityGradient"
-			g.Rotation = 45
-			g.Parent = stroke
-			LivingUIMotion.AttachMythicRainbow(g, 54, currentPhase)
-			activeGrad = g
-			newColor = Color3.new(1, 1, 1)
+		if currentIridescent or isRainbow then
+			activeGrad = LivingUIMotion.AttachChromaSweep(
+				stroke,
+				LivingUIMotion.Palettes.IridescentChroma,
+				if isRainbow then 0.85 else 0.72,
+				(currentPhase / 180) % 2.0,
+				24
+			)
+			newColor = UITheme.Effects.Bevel.Color
 			newThick = if sel then 2.4 else math.max(1.8, baseThick)
 			newTrans = 0
 		elseif isSecret then
-			-- Ominous static Blood-Crimson: #DC2626 2px border + #450A0A -> #120305 dark crimson vignette, ZERO rainbow
+			-- Ominous static Blood-Crimson: Accents.Red 2px border + red-tinted vignette, ZERO rainbow
 			local g = Instance.new("UIGradient")
 			g.Name = "RarityGradient"
 			g.Enabled = false
@@ -836,13 +996,13 @@ function GlassPrimitives.CreateRarityCardStroke(
 			g.Name = "RarityGradient"
 			g.Rotation = 90
 			if sel then
-				g.Color = ColorSequence.new(Color3.new(1, 1, 1), mainCol:Lerp(Color3.new(1, 1, 1), 0.35))
+				g.Color = ColorSequence.new(UITheme.Effects.Bevel.Color, mainCol:Lerp(UITheme.Effects.Bevel.Color, 0.35))
 			else
 				g.Color = seq
 			end
 			g.Parent = stroke
 			activeGrad = g
-			newColor = Color3.new(1, 1, 1)
+			newColor = UITheme.Effects.Bevel.Color
 			newThick = if sel then 2.2 else math.max(1.5, baseThick)
 			newTrans = if sel then 0 else 0.08
 		end
@@ -916,13 +1076,13 @@ function GlassPrimitives.CreateRankedStatRow(
 	row.Parent = parent
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UITheme.Radii.Chip
 	corner.Parent = row
 
 	local rowStroke = Instance.new("UIStroke")
 	rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	rowStroke.Color = SUBTLE_OBSIDIAN_STROKE
-	rowStroke.Thickness = 1.0
+	rowStroke.Thickness = UITheme.Metrics.StrokeHairline
 	rowStroke.Transparency = 0.35
 	rowStroke.Parent = row
 
@@ -934,22 +1094,25 @@ function GlassPrimitives.CreateRankedStatRow(
 	AnimeIcons.CreateImage(row, iconArtKey, {
 		Name = "StatIcon",
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(17, 17),
-		Tint = Color3.fromRGB(226, 232, 240),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(22, 22),
+		Tint = UITheme.Palette.Text.Primary,
 		DropShadow = false,
 		ZIndex = z + 2,
 	})
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "StatLabel"
-	titleLbl.Position = UDim2.fromOffset(28, 0)
-	titleLbl.Size = UDim2.new(0.46, -28, 1, 0)
+	titleLbl.Position = UDim2.fromOffset(30, 0)
+	titleLbl.Size = UDim2.new(0.46, -30, 1, 0)
 	titleLbl.BackgroundTransparency = 1
-	titleLbl.Font = Enum.Font.BuilderSansMedium
-	titleLbl.TextSize = 18
+	titleLbl.Font = UITheme.Fonts.Secondary
+	titleLbl.TextSize = UITheme.Typography.Scale.Price.Size
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	titleLbl.TextColor3 = Color3.fromRGB(185, 190, 200)
+	titleLbl.TextColor3 = UITheme.Palette.Text.Secondary
+	-- Dark-surface labels stay crisp: built-in TextStroke pinned off, no
+	-- Contextual UIStroke anywhere in the row (Bible §2.2 rule 3).
+	titleLbl.TextStrokeTransparency = 1
 	titleLbl.Text = labelText
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLbl.ZIndex = z + 2
@@ -978,23 +1141,24 @@ function GlassPrimitives.CreateRankedStatRow(
 	rankBadge.Name = "RankBadge"
 	rankBadge.LayoutOrder = 1
 	rankBadge.Size = UDim2.fromOffset(28, 26)
-	rankBadge.BackgroundColor3 = Color3.fromRGB(28, 34, 48)
+	rankBadge.BackgroundColor3 = Surfaces.CardHover
 	rankBadge.BackgroundTransparency = 0.20
 	rankBadge.BorderSizePixel = 0
 	rankBadge.ZIndex = z + 2
 	rankBadge.Parent = rightWrap
 	local rbCorner = Instance.new("UICorner")
-	rbCorner.CornerRadius = UDim.new(0, 5)
+	rbCorner.CornerRadius = UITheme.Radii.Chip
 	rbCorner.Parent = rankBadge
 
 	local rankLbl = Instance.new("TextLabel")
 	rankLbl.Name = "RankLetter"
 	rankLbl.Size = UDim2.fromScale(1, 1)
 	rankLbl.BackgroundTransparency = 1
-	rankLbl.Font = Enum.Font.BuilderSansExtraBold
-	rankLbl.TextSize = 18
+	rankLbl.Font = UITheme.Fonts.Primary
+	rankLbl.TextSize = UITheme.Typography.Scale.Price.Size
 	rankLbl.TextTransparency = 0
 	rankLbl.TextColor3 = AnimeTheme.Colors.Potential.C
+	rankLbl.TextStrokeTransparency = 1
 	rankLbl.Text = "C"
 	rankLbl.ZIndex = z + 3
 	rankLbl.Parent = rankBadge
@@ -1005,10 +1169,11 @@ function GlassPrimitives.CreateRankedStatRow(
 	valLbl.Size = UDim2.fromOffset(0, 30)
 	valLbl.AutomaticSize = Enum.AutomaticSize.X
 	valLbl.BackgroundTransparency = 1
-	valLbl.Font = Enum.Font.BuilderSansExtraBold
-	valLbl.TextSize = 24
+	valLbl.Font = UITheme.Fonts.Primary
+	valLbl.TextSize = UITheme.Typography.Scale.Stat.Size
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 	valLbl.TextColor3 = valueColor
+	valLbl.TextStrokeTransparency = 1
 	valLbl.Text = "0"
 	valLbl.ZIndex = z + 2
 	valLbl.Parent = rightWrap
@@ -1023,7 +1188,7 @@ function GlassPrimitives.CreateRankedStatRow(
 			if rankLetter then
 				local rCol = AnimeTheme.Colors.Potential[rankLetter] or AnimeTheme.Colors.TextGold
 				rankLbl.Text = rankLetter
-				rankLbl.TextColor3 = rCol:Lerp(Color3.fromRGB(190, 200, 210), 0.35)
+				rankLbl.TextColor3 = rCol:Lerp(UITheme.Palette.Text.Secondary, 0.35)
 			end
 		end,
 	}
@@ -1034,7 +1199,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 	local activePreset: UITheme.ButtonPresetName? = props.Preset
 	local presetSpec = if activePreset then UITheme.ButtonPresets[activePreset] else nil
 	local isPrimary = (activePreset ~= nil) or (props.IsPrimaryCTA == true)
-	local useBoldItalic = if props.BoldItalic ~= nil then props.BoldItalic else isPrimary
+	local useBoldItalic = props.BoldItalic == true
 
 	local activeFill = if presetSpec then presetSpec.Bottom else (props.FillColor or GLASS_BTN_BG)
 	local activeStrokeCol = if presetSpec
@@ -1056,14 +1221,17 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 		then props.BackgroundTransparency
 		elseif isPrimary then 0.02
 		else 0.06
-	local activeTextColor = if presetSpec
-		then presetSpec.TextColor
-		else (props.TextColor or AnimeTheme.Colors.TextPrimary)
+	-- Contrast fix (Bible §1.3/§1.4): label ink is derived from the fill —
+	-- bright champagne/gold fills carry Text.OnAccent, dark obsidian/glass
+	-- fills carry Text.Primary. props.TextColor still wins for custom fills;
+	-- preset switches re-derive so the pairing can never drift.
+	local explicitTextColor: Color3? = if presetSpec then nil else props.TextColor
+	local activeTextColor = explicitTextColor or resolveLabelTextColor(activeFill)
 
 	-- Inverted bottom-bright vertical gradient (deeper Top -> luminous Bottom backlit glass tube)
 	local function buildBottomBrightGradient(fillCol: Color3): (ColorSequence, Color3)
 		local topCol = fillCol:Lerp(BTN_CONTOUR_DARK, 0.28)
-		local botCol = fillCol:Lerp(Color3.new(1, 1, 1), 0.20)
+		local botCol = fillCol:Lerp(UITheme.Effects.Bevel.Color, 0.20)
 		return ColorSequence.new(topCol, botCol), botCol
 	end
 
@@ -1107,35 +1275,35 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 
 	local cornerRadius = resolveButtonCornerRadius(props.CornerRadius)
 
-	-- Layer 1: Soft outer colored bloom halo + glowing outer rim matching button color
+	-- Layer 1: Bold comic-ink dark outer contour (matches video's crisp outlined glossy pills)
 	local bloom = Instance.new("Frame")
 	bloom.Name = "OuterBloom"
 	bloom.AnchorPoint = Vector2.new(0.5, 0.5)
 	bloom.Position = UDim2.fromScale(0.5, 0.5)
-	bloom.Size = UDim2.new(1, 6, 1, 6)
-	bloom.BackgroundColor3 = activeFill
-	bloom.BackgroundTransparency = 0.72
+	bloom.Size = UDim2.new(1, 2, 1, 2)
+	bloom.BackgroundColor3 = BTN_CONTOUR_DARK
+	bloom.BackgroundTransparency = 0.25
 	bloom.BorderSizePixel = 0
 	bloom.Active = false
 	bloom.ZIndex = z
 	bloom.Parent = btn
 	local bloomCorner = Instance.new("UICorner")
-	bloomCorner.CornerRadius = UDim.new(cornerRadius.Scale, cornerRadius.Offset + 3)
+	bloomCorner.CornerRadius = UDim.new(cornerRadius.Scale, cornerRadius.Offset + 1)
 	bloomCorner.Parent = bloom
 	local bloomStroke = Instance.new("UIStroke")
 	bloomStroke.Name = "OuterGlowStroke"
 	bloomStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	bloomStroke.LineJoinMode = Enum.LineJoinMode.Round
-	bloomStroke.Color = activeFill
-	bloomStroke.Thickness = 2.2
-	bloomStroke.Transparency = 0.36
+	bloomStroke.Color = BTN_CONTOUR_DARK
+	bloomStroke.Thickness = UITheme.Metrics.StrokeHeavy
+	bloomStroke.Transparency = 0.05
 	bloomStroke.Parent = bloom
 
 	-- Clipped Face container holding gradient, contour stroke, specular gloss & content
 	local face = Instance.new("Frame")
 	face.Name = "Face"
 	face.Size = UDim2.fromScale(1, 1)
-	face.BackgroundColor3 = Color3.new(1, 1, 1)
+	face.BackgroundColor3 = UITheme.Effects.Bevel.Color
 	face.BackgroundTransparency = baseTrans
 	face.BorderSizePixel = 0
 	face.ClipsDescendants = true
@@ -1146,7 +1314,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 	faceCorner.CornerRadius = cornerRadius
 	faceCorner.Parent = face
 
-	-- Layer 2: #080A10 2px outer contour snapping #FFFFFF 2px in 1 frame on hover
+	-- Layer 2: Surfaces.Outline 2px outer contour snapping to the white bevel in 1 frame on hover
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "BtnStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -1162,29 +1330,6 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 	fillGradObj.Name = "TactileFillGradient"
 	fillGradObj.Rotation = 90
 	fillGradObj.Parent = face
-
-	-- Layer 4: Crisp inner top specular gloss (0.44 height)
-	local topSpecular = Instance.new("Frame")
-	topSpecular.Name = "TopSpecular"
-	topSpecular.Size = UDim2.new(1, -4, 0.44, 0)
-	topSpecular.Position = UDim2.fromOffset(2, 2)
-	topSpecular.BackgroundColor3 = Color3.new(1, 1, 1)
-	topSpecular.BackgroundTransparency = 0
-	topSpecular.BorderSizePixel = 0
-	topSpecular.Active = false
-	topSpecular.ZIndex = z + 2
-	topSpecular.Parent = face
-	local specCorner = Instance.new("UICorner")
-	specCorner.CornerRadius = UDim.new(cornerRadius.Scale, math.max(4, cornerRadius.Offset - 2))
-	specCorner.Parent = topSpecular
-	local specGrad = Instance.new("UIGradient")
-	specGrad.Rotation = 90
-	specGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.00, 0.56),
-		NumberSequenceKeypoint.new(0.45, 0.88),
-		NumberSequenceKeypoint.new(1.00, 1.00),
-	})
-	specGrad.Parent = topSpecular
 
 	local contentWrap = Instance.new("Frame")
 	contentWrap.Name = "ContentWrap"
@@ -1212,7 +1357,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 		iconObj = AnimeIcons.CreateImage(contentWrap, props.IconKey, {
 			Name = "BtnIcon",
 			Size = UDim2.fromOffset(iconSize, iconSize),
-			Tint = Color3.fromRGB(235, 240, 248),
+			Tint = UITheme.Palette.Text.Primary,
 			DropShadow = false,
 			ZIndex = z + 3,
 		})
@@ -1231,9 +1376,9 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 	if useBoldItalic then
 		AnimeTheme.ApplyBoldItalicFont(lbl)
 	else
-		lbl.Font = Enum.Font.BuilderSansExtraBold
+		lbl.Font = UITheme.Fonts.Primary
 	end
-	lbl.TextSize = props.TextSize or 14
+	lbl.TextSize = math.max(UITheme.Typography.Scale.Caption.Size, props.TextSize or 14)
 	lbl.TextScaled = false
 	lbl.TextWrapped = false
 	lbl.TextColor3 = activeTextColor
@@ -1242,8 +1387,11 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 	lbl.Active = false
 	lbl.ZIndex = z + 3
 	lbl.Parent = contentWrap
-	local strokeThickness = props.TextStrokeThickness or (if isPrimary then 2.2 else 1.8)
-	GlassPrimitives.ApplyTextStroke(lbl, strokeThickness, props.TextStrokeColor or STROKE_BLACK)
+	-- Contrast fix: button labels never carry a Contextual UIStroke and the
+	-- built-in TextStroke stays pinned off — fill/text contrast alone carries
+	-- readability (Bible §2.2 rule 3). TextStrokeThickness/TextStrokeColor
+	-- props remain in the type as no-ops for caller compatibility.
+	clearContextualTextStroke(lbl)
 
 	local hoverHandle = GlassPrimitives.AttachHoverScale(
 		btn,
@@ -1260,15 +1408,15 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 			fillGradObj.Enabled = false
 			face.BackgroundColor3 = DISABLED_FILL
 			face.BackgroundTransparency = 0.25
-			lbl.TextColor3 = Color3.fromHex("#71717A")
+			lbl.TextColor3 = UITheme.Palette.Text.Muted
 			bloom.Visible = false
-			topSpecular.Visible = false
 			hoverHandle.SetBaseStroke(DISABLED_STROKE, 1.2, 0.45)
 			return
 		end
 
-		face.BackgroundColor3 = Color3.new(1, 1, 1)
+		face.BackgroundColor3 = UITheme.Effects.Bevel.Color
 		face.BackgroundTransparency = baseTrans
+		activeTextColor = explicitTextColor or resolveLabelTextColor(activeFill)
 		lbl.TextColor3 = activeTextColor
 
 		local pSpec = if activePreset then UITheme.ButtonPresets[activePreset] else nil
@@ -1288,8 +1436,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 			bloomStroke.Color = glowCol
 			bloomStroke.Transparency = 0.36
 			bloom.Visible = showGlow
-			topSpecular.Visible = showGlow
-			local rimCol = if showGlow then glowCol:Lerp(Color3.new(1, 1, 1), 0.32) else pSpec.Stroke
+			local rimCol = if showGlow then glowCol:Lerp(UITheme.Effects.Bevel.Color, 0.32) else pSpec.Stroke
 			local rimTrans = if hoverOnly then activeStrokeTrans elseif showGlow then 0.08 else activeStrokeTrans
 			hoverHandle.SetBaseStroke(rimCol, activeStrokeThick, rimTrans)
 		elseif activeFillGrad then
@@ -1303,8 +1450,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 			bloomStroke.Color = glowCol
 			bloomStroke.Transparency = 0.36
 			bloom.Visible = isGlow
-			topSpecular.Visible = isGlow
-			local rimCol = if isGlow then glowCol:Lerp(Color3.new(1, 1, 1), 0.32) else activeStrokeCol
+			local rimCol = if isGlow then glowCol:Lerp(UITheme.Effects.Bevel.Color, 0.32) else activeStrokeCol
 			hoverHandle.SetBaseStroke(rimCol, activeStrokeThick, if hoverOnly then activeStrokeTrans elseif isGlow then 0.08 else activeStrokeTrans)
 		else
 			local seq, botCol = buildBottomBrightGradient(activeFill)
@@ -1320,25 +1466,36 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 				bloomStroke.Color = botCol
 				bloomStroke.Transparency = 0.36
 				bloom.Visible = true
-				topSpecular.Visible = true
-				hoverHandle.SetBaseStroke(botCol:Lerp(Color3.new(1, 1, 1), 0.32), activeStrokeThick, 0.08)
+				hoverHandle.SetBaseStroke(botCol:Lerp(UITheme.Effects.Bevel.Color, 0.32), activeStrokeThick, 0.08)
 			elseif hasVividStroke then
 				bloom.BackgroundColor3 = activeStrokeCol
 				bloom.BackgroundTransparency = 0.80
 				bloomStroke.Color = activeStrokeCol
 				bloomStroke.Transparency = 0.42
 				bloom.Visible = true
-				topSpecular.Visible = false
 				hoverHandle.SetBaseStroke(activeStrokeCol, activeStrokeThick, activeStrokeTrans)
 			else
 				bloom.Visible = false
-				topSpecular.Visible = false
 				hoverHandle.SetBaseStroke(activeStrokeCol, activeStrokeThick, activeStrokeTrans)
 			end
 		end
 	end
 
 	applyVisuals()
+
+	-- Bible §1.4 hover cue: dark obsidian/glass fills lift the label to
+	-- Text.Bright on hover; bright gold/ink fills keep their OnAccent ink so
+	-- contrast never inverts mid-gesture.
+	btn.MouseEnter:Connect(function()
+		if isEnabled and not isBrightFill(activeFill) then
+			lbl.TextColor3 = UITheme.Palette.Text.Bright
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if isEnabled then
+			lbl.TextColor3 = activeTextColor
+		end
+	end)
 
 	if props.OnClick then
 		local cb = props.OnClick
@@ -1373,7 +1530,10 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 				activeStrokeCol = pSpec.Stroke
 				activeStrokeThick = 2.0
 				activeStrokeTrans = 0
-				activeTextColor = pSpec.TextColor
+				-- Contrast fix: re-derive the label ink from the new fill
+				-- (Text.OnAccent on bright gold, Text.Primary on dark glass)
+				-- instead of remapping to Accents.Gold.Ink.
+				explicitTextColor = nil
 				activeFillGrad = nil
 				baseTrans = 0.02
 			end
@@ -1391,7 +1551,7 @@ function GlassPrimitives.CreateGlassButton(props: GlassButtonProps): GlassButton
 			activePreset = nil
 			activeFill = fillColor
 			if textColor then
-				activeTextColor = textColor
+				explicitTextColor = textColor
 			end
 			if bgTransparency ~= nil then
 				baseTrans = bgTransparency
@@ -1433,22 +1593,24 @@ function GlassPrimitives.CreateProgressBar(
 	container.Name = "GlassProgressBar"
 	container.Position = pos
 	container.Size = size
-	container.BackgroundColor3 = GLASS_ROW_BG
-	container.BackgroundTransparency = 0.10
+	container.BackgroundColor3 = AnimeTheme.Colors.InkDeep
+	container.BackgroundTransparency = 0.04
 	container.BorderSizePixel = 0
 	container.ZIndex = z
 	container.Parent = parent
 
 	local cCorner = Instance.new("UICorner")
-	cCorner.CornerRadius = UDim.new(0.5, 0)
+	cCorner.CornerRadius = UITheme.Radii.Pill
 	cCorner.Parent = container
 
-	local innerStroke = Instance.new("UIStroke")
-	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	innerStroke.Color = SUBTLE_OBSIDIAN_STROKE
-	innerStroke.Thickness = 1.2
-	innerStroke.Transparency = 0.25
-	innerStroke.Parent = container
+	local trackStroke = Instance.new("UIStroke")
+	trackStroke.Name = "ProgressTrackStroke"
+	trackStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	trackStroke.LineJoinMode = Enum.LineJoinMode.Round
+	trackStroke.Color = AnimeTheme.Colors.SlateEdge
+	trackStroke.Thickness = UITheme.Metrics.StrokeBody
+	trackStroke.Transparency = 0.22
+	trackStroke.Parent = container
 
 	local inset = Instance.new("Frame")
 	inset.Name = "Inset"
@@ -1456,37 +1618,59 @@ function GlassPrimitives.CreateProgressBar(
 	inset.Position = UDim2.fromScale(0.5, 0.5)
 	inset.Size = UDim2.new(1, -4, 1, -4)
 	inset.BackgroundTransparency = 1
+	inset.ClipsDescendants = true
 	inset.ZIndex = z + 1
 	inset.Parent = container
+	local inCorner = Instance.new("UICorner")
+	inCorner.CornerRadius = UITheme.Radii.Pill
+	inCorner.Parent = inset
 
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
 	fill.Size = UDim2.fromScale(0, 1)
-	fill.BackgroundColor3 = Color3.new(1, 1, 1)
+	fill.BackgroundColor3 = UITheme.Effects.Bevel.Color
 	fill.BorderSizePixel = 0
+	fill.Visible = false
 	fill.ZIndex = z + 2
 	fill.Parent = inset
-
 	local fCorner = Instance.new("UICorner")
-	fCorner.CornerRadius = UDim.new(0.5, 0)
+	fCorner.CornerRadius = UITheme.Radii.Pill
 	fCorner.Parent = fill
 
+	-- Crisp cel-shaded specular top shine inside the flowing bar
+	local gloss = Instance.new("Frame")
+	gloss.Name = "CelGloss"
+	gloss.Position = UDim2.fromOffset(2, 1)
+	gloss.Size = UDim2.new(1, -4, 0, 2)
+	gloss.BackgroundColor3 = UITheme.Effects.Bevel.Color
+	gloss.BackgroundTransparency = 0.50
+	gloss.BorderSizePixel = 0
+	gloss.Active = false
+	gloss.ZIndex = z + 3
+	gloss.Parent = fill
+	local gCorner = Instance.new("UICorner")
+	gCorner.CornerRadius = UITheme.Radii.Pill
+	gCorner.Parent = gloss
+
 	local function buildBarGradient(c: Color3): ColorSequence
-		return ColorSequence.new(
-			c:Lerp(Color3.fromHex("#08080D"), 0.28),
-			c:Lerp(Color3.new(1, 1, 1), 0.22)
-		)
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, c:Lerp(UITheme.Effects.Bevel.Color, 0.18)),
+			ColorSequenceKeypoint.new(0.60, c),
+			ColorSequenceKeypoint.new(1.00, c:Lerp(AnimeTheme.Colors.InkDeep, 0.25)),
+		})
 	end
 
 	local grad = Instance.new("UIGradient")
+	grad.Name = "BarFillGradient"
+	grad.Rotation = 90
 	grad.Color = buildBarGradient(fillColor)
-	grad.Rotation = 0
 	grad.Parent = fill
 
 	return {
 		Container = container,
 		SetProgress = function(ratio: number)
 			local clamped = math.clamp(ratio, 0, 1)
+			fill.Visible = clamped > 0.001
 			TweenService:Create(
 				fill,
 				TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -1526,5 +1710,661 @@ function GlassPrimitives.AttachTooltip(target: GuiObject, textOrFn: string | (()
 	end)
 end
 
-return GlassPrimitives
+-- ----------------------------------------------------------------------------
+-- Đợt 3 Manga Hard Contrast builders (docs/UI_STYLE_BIBLE.md §4.9)
+-- ----------------------------------------------------------------------------
 
+local ANGLED_PLATE_STYLE_TO_KEY: { [AngledPlateStyle]: string } = {
+	Panel = "FrameChamferPanel",
+	Button = "BtnAngledPlate",
+	Tab = "TabAngledPlate",
+	Stat = "StatPlateCut",
+}
+
+-- Halftone dots wash built directly as an ImageLabel (no AnimeIcons placeholder
+-- tag); the image stays empty until HalftoneDotsPattern gets its real id.
+-- HalftoneAlpha = 0.86 is the ImageTransparency (light manga wash); pass Alpha to override.
+function GlassPrimitives.CreateHalftoneOverlay(parent: Instance?, props: HalftoneOverlayProps?): ImageLabel
+	local p = props or ({} :: HalftoneOverlayProps)
+	local image = Instance.new("ImageLabel")
+	image.Name = "HalftoneOverlay"
+	image.Size = p.Size or UDim2.fromScale(1, 1)
+	if p.Position then
+		image.Position = p.Position
+	end
+	if p.AnchorPoint then
+		image.AnchorPoint = p.AnchorPoint
+	end
+	image.BackgroundTransparency = 1
+	image.BorderSizePixel = 0
+	local id = AnimeArtManifest.GetImageId("HalftoneDotsPattern")
+	image.Image = id or ""
+	image.ZIndex = p.ZIndex or 6
+	image.ImageTransparency = p.Alpha or UITheme.Effects.HalftoneAlpha
+	if parent then
+		image.Parent = parent
+	end
+	return image
+end
+
+function GlassPrimitives.CreateAngledPlate(parent: Instance?, props: AngledPlateProps): AngledPlateHandle
+	local artKey = ANGLED_PLATE_STYLE_TO_KEY[props.Style]
+	local entry = if artKey then AnimeArtManifest.GetEntry(artKey) else nil
+	local imageId = if artKey then AnimeArtManifest.GetImageId(artKey) else nil
+	local baseZIndex = props.ZIndex or 45
+	local hardShadow = UITheme.Effects.HardShadow
+
+	-- The returned Frame is a transparent container; every visual is a child
+	-- layer so a hard-shadow layer can sit behind the fill.
+	local container = Instance.new("Frame")
+	container.Name = props.Name or "AngledPlate"
+	container.Size = props.Size or UDim2.fromOffset(240, 48)
+	if props.Position then
+		container.Position = props.Position
+	end
+	if props.AnchorPoint then
+		container.AnchorPoint = props.AnchorPoint
+	end
+	if props.LayoutOrder then
+		container.LayoutOrder = props.LayoutOrder
+	end
+	container.ZIndex = baseZIndex
+	container.ClipsDescendants = false
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.Parent = parent
+
+	-- Stat plates stay flat: cold blue-black Surfaces.Panel fill + uniform 1px
+	-- UIStroke — never the heavy hard shadow, never the retired accent bar or
+	-- bottom rule. Other styles keep the Đợt 3 hard-shadow signature.
+	local isStatStyle = props.Style == "Stat"
+	local shadow: Frame? = nil
+	if props.ShowHardShadow == true and not isStatStyle then
+		local shadowFrame = Instance.new("Frame")
+		shadowFrame.Name = "HardShadow"
+		shadowFrame.Size = UDim2.fromScale(1, 1)
+		shadowFrame.BackgroundColor3 = hardShadow.Color
+		shadowFrame.BackgroundTransparency = hardShadow.Transparency
+		shadowFrame.BorderSizePixel = 0
+		if props.ShadowMode == "Sibling" then
+			-- Flat drop behind the plate: same placement shifted by the hard offset.
+			local base = props.Position or UDim2.new()
+			shadowFrame.Position = UDim2.new(
+				base.X.Scale + hardShadow.Offset.X.Scale,
+				base.X.Offset + hardShadow.Offset.X.Offset,
+				base.Y.Scale + hardShadow.Offset.Y.Scale,
+				base.Y.Offset + hardShadow.Offset.Y.Offset
+			)
+			if props.AnchorPoint then
+				shadowFrame.AnchorPoint = props.AnchorPoint
+			end
+			if props.LayoutOrder then
+				shadowFrame.LayoutOrder = props.LayoutOrder
+			end
+			shadowFrame.ZIndex = baseZIndex - 1
+			shadowFrame.Parent = props.Parent
+		else
+			shadowFrame.Position = hardShadow.Offset
+			shadowFrame.ZIndex = baseZIndex
+			shadowFrame.Parent = container
+		end
+		local shadowCorner = Instance.new("UICorner")
+		shadowCorner.CornerRadius = UITheme.Radii.Sharp
+		shadowCorner.Parent = shadowFrame
+		shadow = shadowFrame
+	end
+
+	-- Default surface: cold blue-black obsidian panel (Bible §1.1
+	-- Surfaces.Panel). Stat plates land on this token flat — no heavy shadow,
+	-- no accent bar/rule — with a uniform 1px UIStroke edge.
+	local fill = Instance.new("Frame")
+	fill.Name = "PlateFill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = props.BackgroundColor
+		or (if props.BackgroundGradient then UITheme.Palette.Text.Primary else UITheme.Palette.Surfaces.Panel)
+	fill.BackgroundTransparency = props.BackgroundTransparency or 0
+	fill.BorderSizePixel = 0
+	fill.ZIndex = baseZIndex + 1
+	fill.Parent = container
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UITheme.Radii.Sharp
+	fillCorner.Parent = fill
+
+	local fillGradientObj: UIGradient? = nil
+	if props.BackgroundGradient then
+		fillGradientObj = Instance.new("UIGradient")
+		fillGradientObj.Name = "PlateFillGradient"
+		fillGradientObj.Rotation = props.BackgroundGradientRotation or 90
+		fillGradientObj.Color = props.BackgroundGradient
+		fillGradientObj.Parent = fill
+	end
+
+	-- Crisp flat plates: Button/Tab/Stat render one clean uniform 1px UIStroke
+	-- (Hairline thickness, StrokePresets only) so gold/active buttons and tabs
+	-- read as a single flat surface; Panel keeps the Bible §4.2 2px dark
+	-- contour. Stat tiles take the full Hairline preset — a cool uniform 1px
+	-- edge over the cold blue-black fill.
+	local defaultPlateStroke: UITheme.StrokePreset
+	if props.Style == "Panel" then
+		defaultPlateStroke = UITheme.StrokePresets.CardOutline :: UITheme.StrokePreset
+	elseif props.Style == "Stat" then
+		defaultPlateStroke = UITheme.StrokePresets.Hairline :: UITheme.StrokePreset
+	else
+		defaultPlateStroke = {
+			Thickness = UITheme.StrokePresets.Hairline.Thickness,
+			Color = UITheme.StrokePresets.CardOutline.Color,
+			Transparency = UITheme.StrokePresets.CardOutline.Transparency,
+		}
+	end
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "PlateStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Color = props.StrokeColor or defaultPlateStroke.Color
+	stroke.Thickness = props.StrokeThickness or defaultPlateStroke.Thickness
+	stroke.Transparency = if props.StrokeTransparency ~= nil
+		then props.StrokeTransparency
+		else defaultPlateStroke.Transparency
+	stroke.Parent = fill
+
+	local plateImage: ImageLabel? = nil
+	if imageId then
+		local art = Instance.new("ImageLabel")
+		art.Name = "PlateArt"
+		art.Size = UDim2.fromScale(1, 1)
+		art.BackgroundTransparency = 1
+		art.BorderSizePixel = 0
+		art.Image = imageId
+		art.ScaleType = Enum.ScaleType.Slice
+		if entry and entry.SliceCenter then
+			art.SliceCenter = entry.SliceCenter
+		end
+		art.SliceScale = (entry and entry.SliceScale) or 0.5
+		art.ZIndex = baseZIndex + 2
+		art.Parent = container
+		plateImage = art
+	end
+	-- Fallback (asset not uploaded yet): the sharp Radii.Sharp Frame + uniform
+	-- UIStroke above already carries the full plate silhouette. The bottom
+	-- accent rule pair (AccentRuleA/B) is retired so Equip Best and all
+	-- gold/active buttons/tabs read as one crisp flat surface with a clean
+	-- 1px border; the AccentRuleColor prop stays as a no-op for callers.
+
+	-- Halftone wash: exactly the plate size (never spills) and always below the
+	-- label layer — label content must take ZIndex >= baseZIndex + 4.
+	local halftone: ImageLabel? = nil
+	if props.ShowHalftone == true and imageId then
+		halftone = GlassPrimitives.CreateHalftoneOverlay(container, {
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = baseZIndex + 3,
+		})
+	end
+
+	-- Left vertical accent bar (AccentBar) retired: no card, stat tile or
+	-- button renders a thick left bar anymore. AccentBarColor stays in props
+	-- as a safe no-op for caller compatibility.
+
+	local function setFill(color: Color3?, transparency: number?, gradient: ColorSequence?)
+		if color then
+			fill.BackgroundColor3 = color
+		end
+		if transparency ~= nil then
+			fill.BackgroundTransparency = transparency
+		end
+		if gradient then
+			-- UIGradient.Color multiplies BackgroundColor3: with no explicit base,
+			-- reset to white so the gradient renders its true colors.
+			if color == nil then
+				fill.BackgroundColor3 = UITheme.Palette.Text.Primary
+			end
+			if fillGradientObj then
+				fillGradientObj.Color = gradient
+				fillGradientObj.Enabled = true
+			else
+				local gradObj = Instance.new("UIGradient")
+				gradObj.Name = "PlateFillGradient"
+				gradObj.Rotation = props.BackgroundGradientRotation or 90
+				gradObj.Color = gradient
+				gradObj.Parent = fill
+				fillGradientObj = gradObj
+			end
+		end
+	end
+
+	return {
+		Frame = container,
+		Fill = fill,
+		Image = plateImage,
+		Halftone = halftone,
+		Shadow = shadow,
+		Corner = fillCorner,
+		Stroke = stroke,
+		SetFill = setFill,
+	}
+end
+
+-- HSR primary-CTA sheen (Bible §1.2 Gradients.StarRailSheen): a clipped overlay
+-- frame carries the diagonal white band and its gradient Offset sweeps
+-- left -> right every ~2.8s while the target is visible. Returns a cleanup
+-- function; the layer also tears itself down with the target.
+function GlassPrimitives.AttachButtonSheen(target: GuiObject, zIndex: number?): () -> ()
+	local SHEEN_SWEEP_SECONDS = 2.8
+	local SHEEN_REST_SECONDS = 0.9
+	local SHEEN_OFFSET_START = Vector2.new(-1.1, 0)
+	local SHEEN_OFFSET_END = Vector2.new(1.1, 0)
+
+	local sheenHost = Instance.new("Frame")
+	sheenHost.Name = "StarRailSheen"
+	sheenHost.Size = UDim2.fromScale(1, 1)
+	sheenHost.Position = UDim2.fromScale(0, 0)
+	sheenHost.BackgroundTransparency = 1
+	sheenHost.BorderSizePixel = 0
+	sheenHost.ClipsDescendants = true
+	sheenHost.Active = false
+	sheenHost.ZIndex = zIndex or (target.ZIndex + 4)
+	sheenHost.Parent = target
+
+	-- Rounded targets keep their silhouette: copy the corner so the band never
+	-- spills past the plate edges.
+	local targetCorner = target:FindFirstChildOfClass("UICorner")
+	if targetCorner then
+		local sheenCorner = Instance.new("UICorner")
+		sheenCorner.CornerRadius = targetCorner.CornerRadius
+		sheenCorner.Parent = sheenHost
+	end
+
+	local sheenBand = Instance.new("Frame")
+	sheenBand.Name = "SheenBand"
+	sheenBand.Size = UDim2.fromScale(1, 1)
+	sheenBand.BackgroundTransparency = 0
+	sheenBand.BorderSizePixel = 0
+	sheenBand.Active = false
+	sheenBand.ZIndex = sheenHost.ZIndex
+	sheenBand.Parent = sheenHost
+
+	local sheenSpec = UITheme.Gradients.StarRailSheen
+	local sheenTransparency = sheenSpec.Transparency
+	local grad = Instance.new("UIGradient")
+	grad.Name = "SheenSweep"
+	grad.Rotation = sheenSpec.Rotation
+	grad.Color = sheenSpec.Color
+	if sheenTransparency then
+		grad.Transparency = sheenTransparency
+	end
+	grad.Offset = SHEEN_OFFSET_START
+	grad.Parent = sheenBand
+
+	local cleanedUp = false
+	local activeSweep: Tween? = nil
+
+	local function startSweep()
+		if cleanedUp or not target.Visible or not grad.Parent then
+			return
+		end
+		if activeSweep then
+			activeSweep:Cancel()
+		end
+		grad.Offset = SHEEN_OFFSET_START
+		local tw = TweenService:Create(
+			grad,
+			TweenInfo.new(SHEEN_SWEEP_SECONDS, UITheme.Effects.Motion.EasingStyle, UITheme.Effects.Motion.EasingDirection),
+			{ Offset = SHEEN_OFFSET_END }
+		)
+		activeSweep = tw
+		tw.Completed:Once(function(state)
+			if state ~= Enum.PlaybackState.Completed or cleanedUp then
+				return
+			end
+			task.delay(SHEEN_REST_SECONDS, startSweep)
+		end)
+		tw:Play()
+	end
+
+	local visibleConn = target:GetPropertyChangedSignal("Visible"):Connect(function()
+		if target.Visible then
+			startSweep()
+		elseif activeSweep then
+			activeSweep:Cancel()
+		end
+	end)
+
+	if target.Visible then
+		startSweep()
+	end
+
+	local function cleanup()
+		if cleanedUp then
+			return
+		end
+		cleanedUp = true
+		visibleConn:Disconnect()
+		if activeSweep then
+			activeSweep:Cancel()
+		end
+		if sheenHost.Parent then
+			sheenHost:Destroy()
+		end
+	end
+
+	target.Destroying:Connect(cleanup)
+
+	return cleanup
+end
+
+function GlassPrimitives.CreateAngledButton(props: AngledButtonProps): AngledButtonHandle
+	local baseZIndex = props.ZIndex or 48
+
+	local btn = Instance.new("TextButton")
+	btn.Name = props.Name or "AngledButton"
+	btn.Size = props.Size or UDim2.fromOffset(120, UITheme.Metrics.ButtonHeight)
+	if props.Position then
+		btn.Position = props.Position
+	end
+	if props.AnchorPoint then
+		btn.AnchorPoint = props.AnchorPoint
+	end
+	if props.LayoutOrder then
+		btn.LayoutOrder = props.LayoutOrder
+	end
+	btn.ZIndex = baseZIndex
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.Parent = props.Parent
+
+	-- Bible §4.9 CTA ramp + HSR color hierarchy: the primary call rides the
+	-- champagne-gold TabActiveStarRail ramp with a Gold.Light bevel edge and a
+	-- Text.OnAccent ink label; every other action is the ButtonSlate tech plate
+	-- with a hairline edge and a Text.Primary label. Explicit props always win
+	-- over defaults.
+	local primaryCTA = props.IsPrimaryCTA == true
+	local explicitFill = props.FillGradient ~= nil or props.FillColor ~= nil
+	local defaultFillGrad: ColorSequence
+	local defaultStrokeColor: Color3
+	local defaultTextColor: Color3
+	if primaryCTA then
+		defaultFillGrad = UITheme.Gradients.TabActiveStarRail.Color
+		defaultStrokeColor = Accents.Gold.Light
+		defaultTextColor = UITheme.Palette.Text.OnAccent
+	else
+		defaultFillGrad = UITheme.Gradients.ButtonSlate.Color
+		defaultStrokeColor = UITheme.StrokePresets.Hairline.Color
+		defaultTextColor = UITheme.Palette.Text.Primary
+	end
+
+	local plate = GlassPrimitives.CreateAngledPlate(btn, {
+		Name = "AngledButtonPlate",
+		Style = "Button",
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = baseZIndex,
+		BackgroundColor = props.FillColor,
+		BackgroundTransparency = props.BackgroundTransparency,
+		BackgroundGradient = if explicitFill then props.FillGradient else defaultFillGrad,
+		StrokeColor = props.StrokeColor or defaultStrokeColor,
+		StrokeThickness = props.StrokeThickness,
+		StrokeTransparency = props.StrokeTransparency,
+		ShowHardShadow = true,
+		ShowHalftone = props.ShowHalftone,
+		-- AccentRuleColor/AccentBarColor are retained no-ops (bottom rule and
+		-- left bar retired); passed through so the props contract is unchanged.
+		AccentRuleColor = props.AccentRuleColor,
+		AccentBarColor = props.AccentBarColor,
+	})
+
+	-- Values restored by SetEnabled(true) (saved at creation time).
+	local enabledFillColor: Color3? = props.FillColor
+	local enabledFillGrad: ColorSequence? = if explicitFill then props.FillGradient else defaultFillGrad
+	local enabledFillTransparency: number? = props.BackgroundTransparency
+	-- Contrast fix: derive the label ink from the actual fill (flat color or
+	-- the deep stop of the fill ramp) so bright gold ramps get Text.OnAccent
+	-- and dark slate ramps keep Text.Primary.
+	local creationFillRef = fillReferenceColor(props.FillColor, props.FillGradient)
+	local enabledTextColor: Color3 = props.TextColor
+		or (if creationFillRef ~= nil then resolveLabelTextColor(creationFillRef) else defaultTextColor)
+	local enabledFillRef: Color3 = creationFillRef or sequenceEndColor(defaultFillGrad)
+	local enabledStroke = {
+		Color = plate.Stroke.Color,
+		Thickness = plate.Stroke.Thickness,
+		Transparency = plate.Stroke.Transparency,
+	}
+
+	local content = Instance.new("Frame")
+	content.Name = "Content"
+	content.Size = UDim2.fromScale(1, 1)
+	content.BackgroundTransparency = 1
+	content.BorderSizePixel = 0
+	content.ZIndex = baseZIndex + 5
+	content.Parent = btn
+
+	local contentPad = Instance.new("UIPadding")
+	contentPad.PaddingLeft = UDim.new(0, 10)
+	contentPad.PaddingRight = UDim.new(0, 10)
+	contentPad.Parent = content
+
+	local contentList = Instance.new("UIListLayout")
+	contentList.FillDirection = Enum.FillDirection.Horizontal
+	contentList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	contentList.VerticalAlignment = Enum.VerticalAlignment.Center
+	contentList.Padding = UDim.new(0, 6)
+	contentList.SortOrder = Enum.SortOrder.LayoutOrder
+	contentList.Parent = content
+
+	local icon: ImageLabel? = nil
+	if props.IconKey then
+		local createdIcon = AnimeIcons.CreateImage(content, props.IconKey, {
+			Size = UDim2.fromOffset(props.IconSize or 14, props.IconSize or 14),
+			Tint = UITheme.Palette.Text.Primary,
+			DropShadow = false,
+			ZIndex = baseZIndex + 6,
+		})
+		createdIcon.LayoutOrder = 1
+		icon = createdIcon
+	end
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.AutomaticSize = Enum.AutomaticSize.X
+	label.Size = UDim2.fromScale(0, 1)
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = UITheme.Fonts.Primary
+	label.TextSize = props.TextSize or UITheme.Typography.Scale.Caption.Size
+	label.TextColor3 = enabledTextColor
+	label.Text = props.Text
+	label.LayoutOrder = 2
+	label.ZIndex = baseZIndex + 6
+	label.Parent = content
+	-- Button labels never render below 12px (Bible §2.2 Micro floor).
+	GlassPrimitives.ApplyTextConstraint(label, 12, math.max(14, props.TextSize or 18))
+
+	-- Contrast fix: angled button labels never render a Contextual UIStroke —
+	-- the thick black halo smudged ink-on-gold and Primary-on-slate text alike
+	-- (Open Gear / "All (0)"). The built-in TextStroke stays pinned off and any
+	-- legacy stroke is stripped; contrast comes from the fill/text pairing.
+	-- TextStrokeThickness/TextStrokeColor props remain in the type as no-ops.
+	local function applyLabelTextStroke(_textColor: Color3)
+		clearContextualTextStroke(label)
+	end
+	applyLabelTextStroke(enabledTextColor)
+
+	local action = props.OnClick
+	if action then
+		local click = btn.Activated:Connect(function() action() end)
+		btn.Destroying:Once(function() click:Disconnect() end)
+	end
+
+	-- Manga plate hover: scale + gold-light bevel via the shared helper, no new
+	-- tween code. Primary CTAs also ride the clipped StarRailSheen sweep.
+	GlassPrimitives.AttachHoverScale(btn, plate.Stroke, UITheme.Effects.HoverScale, Accents.Gold.Light)
+
+	if primaryCTA then
+		GlassPrimitives.AttachButtonSheen(btn, baseZIndex + 4)
+	end
+
+	-- Bible §1.4 hover cue: dark slate/red fills lift the label to Text.Bright
+	-- on hover; champagne-gold fills keep their OnAccent ink.
+	btn.MouseEnter:Connect(function()
+		if btn.Active and not isBrightFill(enabledFillRef) then
+			label.TextColor3 = UITheme.Palette.Text.Bright
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if btn.Active then
+			label.TextColor3 = enabledTextColor
+		end
+	end)
+
+	local function setText(text: string)
+		label.Text = text
+	end
+
+	local function setEnabled(enabled: boolean)
+		btn.Active = enabled
+		btn.AutoButtonColor = false
+		if enabled then
+			plate.SetFill(enabledFillColor, enabledFillTransparency or 0, enabledFillGrad)
+			-- Disabling forces a MetalDark gradient on; a flat enabled fill gets it back off.
+			local gradObj = plate.Fill:FindFirstChild("PlateFillGradient")
+			if gradObj and gradObj:IsA("UIGradient") then
+				gradObj.Enabled = enabledFillGrad ~= nil
+			end
+			plate.Stroke.Color = enabledStroke.Color
+			plate.Stroke.Thickness = enabledStroke.Thickness
+			plate.Stroke.Transparency = enabledStroke.Transparency
+			label.TextColor3 = enabledTextColor
+			applyLabelTextStroke(enabledTextColor)
+		else
+			plate.SetFill(nil, 0.55, UITheme.Gradients.MetalDark.Color)
+			plate.Stroke.Color = UITheme.StrokePresets.Hairline.Color
+			plate.Stroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+			plate.Stroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+			label.TextColor3 = UITheme.Palette.Text.Muted
+		end
+	end
+
+	local function setPreset(preset: string)
+		if preset == "Gold" then
+			-- HSR champagne-gold preset: tab-active ramp, gold-light edge,
+			-- Text.OnAccent ink label with no text stroke (dark-on-gold).
+			enabledFillColor = nil
+			enabledFillGrad = UITheme.Gradients.TabActiveStarRail.Color
+			enabledFillRef = sequenceEndColor(UITheme.Gradients.TabActiveStarRail.Color)
+			enabledTextColor = UITheme.Palette.Text.OnAccent
+			enabledStroke.Color = Accents.Gold.Light
+			plate.SetFill(nil, nil, UITheme.Gradients.TabActiveStarRail.Color)
+			plate.Stroke.Color = Accents.Gold.Light
+			applyLabelTextStroke(enabledTextColor)
+			label.TextColor3 = enabledTextColor
+			return
+		end
+		if preset == "Red" then
+			-- Destructive ramp: ButtonRed fill, Text.Primary label, no text stroke.
+			local redSpec = UITheme.ButtonPresets.Red
+			enabledFillColor = nil
+			enabledFillGrad = UITheme.Gradients.ButtonRed.Color
+			enabledFillRef = sequenceEndColor(UITheme.Gradients.ButtonRed.Color)
+			enabledTextColor = UITheme.Palette.Text.Primary
+			enabledStroke.Color = redSpec.Stroke
+			plate.SetFill(nil, nil, UITheme.Gradients.ButtonRed.Color)
+			plate.Stroke.Color = redSpec.Stroke
+			applyLabelTextStroke(enabledTextColor)
+			label.TextColor3 = enabledTextColor
+			return
+		end
+		local spec = (UITheme.ButtonPresets :: any)[preset]
+		if not spec then
+			return
+		end
+		if spec.Top and spec.Bottom then
+			local gradSeq = ColorSequence.new(spec.Top, spec.Bottom)
+			enabledFillColor = nil
+			enabledFillGrad = gradSeq
+			enabledFillRef = sequenceEndColor(gradSeq)
+			plate.SetFill(nil, nil, gradSeq)
+		else
+			enabledFillColor = spec.Bottom
+			enabledFillGrad = nil
+			if spec.Bottom ~= nil then
+				enabledFillRef = spec.Bottom
+			end
+			plate.SetFill(spec.Bottom, nil, nil)
+		end
+		-- Contrast fix: derive the label ink from the preset fill (Text.OnAccent
+		-- on bright gold/green/cyan ramps, Text.Primary on dark slate ramps).
+		enabledTextColor = if spec.Bottom ~= nil then resolveLabelTextColor(spec.Bottom) else UITheme.Palette.Text.Primary
+		enabledStroke.Color = spec.Stroke
+		plate.Stroke.Color = spec.Stroke
+		applyLabelTextStroke(enabledTextColor)
+		label.TextColor3 = enabledTextColor
+	end
+
+	local function setAccent(
+		fillColor: Color3,
+		strokeColor: Color3?,
+		fillGrad: ColorSequence?,
+		strokeThickness: number?,
+		strokeTransparency: number?,
+		textColor: Color3?,
+		bgTransparency: number?
+	)
+		plate.SetFill(fillColor, bgTransparency, fillGrad)
+		if strokeColor then
+			plate.Stroke.Color = strokeColor
+		end
+		if strokeThickness ~= nil then
+			plate.Stroke.Thickness = strokeThickness
+		end
+		if strokeTransparency ~= nil then
+			plate.Stroke.Transparency = strokeTransparency
+		end
+		-- Contrast fix: re-derive the label ink from the new fill unless the
+		-- caller pins an explicit text color; never re-attach a text stroke.
+		local refColor = fillReferenceColor(fillColor, fillGrad)
+		if textColor then
+			enabledTextColor = textColor
+		elseif refColor ~= nil then
+			enabledTextColor = resolveLabelTextColor(refColor)
+		end
+		if refColor ~= nil then
+			enabledFillRef = refColor
+		end
+		label.TextColor3 = enabledTextColor
+		applyLabelTextStroke(enabledTextColor)
+	end
+
+	local function setIconKey(artKey: string)
+		if icon then
+			AnimeIcons.SetImageKey(icon, artKey, false)
+		else
+			local createdIcon = AnimeIcons.CreateImage(content, artKey, {
+				Size = UDim2.fromOffset(props.IconSize or 14, props.IconSize or 14),
+				Tint = UITheme.Palette.Text.Primary,
+				DropShadow = false,
+				ZIndex = baseZIndex + 6,
+			})
+			createdIcon.LayoutOrder = 1
+			icon = createdIcon
+		end
+	end
+
+	if props.Disabled then
+		setEnabled(false)
+	end
+
+	return {
+		Button = btn,
+		Label = label,
+		Stroke = plate.Stroke,
+		Icon = icon,
+		Plate = plate,
+		SetText = setText,
+		SetEnabled = setEnabled,
+		SetPreset = setPreset,
+		SetAccent = setAccent,
+		SetIconKey = setIconKey,
+	}
+end
+
+return GlassPrimitives

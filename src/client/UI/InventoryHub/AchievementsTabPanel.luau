@@ -7,6 +7,8 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local AnimeTheme = require(script.Parent.Parent.AnimeTheme)
+local UITheme = require(script.Parent.Parent.UITheme)
+local Palette = UITheme.Palette
 local AnimeIcons = require(script.Parent.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.Parent.LivingUIMotion)
 local UIComponents = require(script.Parent.Parent.UIComponents)
@@ -23,7 +25,8 @@ type BranchMeta = {
 	DisplayName: string,
 	ArtKey: string,
 	AccentColor: Color3,
-	GetProgress: (ach: any) -> number,
+	ProgressSpec: UITheme.GradientSpec,
+	GetProgress: (ach: any, profile: Types.PlayerProfileData?) -> number,
 	FormatDescription: (tier: any) -> string,
 	FormatRewardPill: (tier: any) -> string,
 	FormatPermanentReward: (tier: any) -> string,
@@ -34,21 +37,20 @@ type LeftCardRef = {
 	Panel: GlassPrimitives.GlassPanelHandle,
 	Button: TextButton,
 	HoverHandle: GlassPrimitives.HoverScaleHandle,
-	IconStroke: UIStroke,
 	IconSpotlight: Frame,
-	PhaseDeg: number,
-	DescLabel: TextLabel,
-	RewardPill: TextLabel,
-	ProgressText: TextLabel,
-	ProgBar: GlassPrimitives.ProgressBarHandle,
+	TierBadge: TextLabel,
+	ReadyDot: Frame,
+	ProgFill: Frame,
+	ProgFillGradient: UIGradient,
 }
 
 local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "Playtime",
 		DisplayName = "Online Time",
-		ArtKey = "Summon_ShopLuck",
-		AccentColor = Color3.fromHex("#38BDF8"),
+		ArtKey = "Profile_Playtime",
+		AccentColor = Palette.Accents.Cyan.Base,
+		ProgressSpec = UITheme.Gradients.ProgressCyan,
 		GetProgress = function(ach: any): number
 			return ach.PlaytimeSeconds or 0
 		end,
@@ -70,7 +72,8 @@ local BRANCH_ORDER: { BranchMeta } = {
 		Branch = "Kills",
 		DisplayName = "Kill Monsters",
 		ArtKey = "Equip_Weapon",
-		AccentColor = Color3.fromHex("#F87171"),
+		AccentColor = Palette.Accents.Red.Base,
+		ProgressSpec = UITheme.Gradients.ProgressRed,
 		GetProgress = function(ach: any): number
 			return ach.MonstersKilled or 0
 		end,
@@ -87,8 +90,9 @@ local BRANCH_ORDER: { BranchMeta } = {
 	{
 		Branch = "TowerFloor",
 		DisplayName = "Climb Tower",
-		ArtKey = "Summon_ShopPack",
-		AccentColor = Color3.fromHex("#FAC14D"),
+		ArtKey = "Profile_BestFloor",
+		AccentColor = Palette.Accents.Gold.Base,
+		ProgressSpec = UITheme.Gradients.ProgressGold,
 		GetProgress = function(ach: any): number
 			return ach.HighestTowerFloor or 0
 		end,
@@ -106,7 +110,8 @@ local BRANCH_ORDER: { BranchMeta } = {
 		Branch = "Summons",
 		DisplayName = "Roll Banner",
 		ArtKey = "Store_RemoteSummon",
-		AccentColor = Color3.fromHex("#C084FC"),
+		AccentColor = Palette.Accents.Purple.Base,
+		ProgressSpec = UITheme.Gradients.ProgressPurple,
 		GetProgress = function(ach: any): number
 			return ach.TotalSummons or 0
 		end,
@@ -124,7 +129,8 @@ local BRANCH_ORDER: { BranchMeta } = {
 		Branch = "TowerBosses",
 		DisplayName = "Slay Bosses",
 		ArtKey = "Summon_ShopMythic",
-		AccentColor = Color3.fromHex("#4ADE80"),
+		AccentColor = Palette.Accents.Green.Base,
+		ProgressSpec = UITheme.Gradients.ProgressGreen,
 		GetProgress = function(ach: any): number
 			return ach.TotalBossesCleared or 0
 		end,
@@ -136,6 +142,38 @@ local BRANCH_ORDER: { BranchMeta } = {
 		end,
 		FormatPermanentReward = function(tier: any): string
 			return string.format("+%d%% Squad HP\n+%d Gems", math.floor((tier.BonusValue or 0) * 100 + 0.5), tier.GemsReward or 0)
+		end,
+	},
+	{
+		Branch = "UnitIndex",
+		DisplayName = "Unit Index",
+		ArtKey = "Index",
+		AccentColor = Palette.Accents.Cyan.Base,
+		ProgressSpec = UITheme.Gradients.ProgressCyan,
+		GetProgress = function(_ach: any, profile: Types.PlayerProfileData?): number
+			local disc = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
+			local count = 0
+			local seen: { [string]: boolean } = {}
+			for _, def in pairs(GameConfig.Units) do
+				if def.IsBaseIndexUnit == true and not seen[def.Id] then
+					seen[def.Id] = true
+					if disc[def.Id] == true then
+						count += 1
+					end
+				end
+			end
+			return count
+		end,
+		FormatDescription = function(tier: any): string
+			return string.format("Discover %d Units in Index", tier.Threshold or 0)
+		end,
+		FormatRewardPill = function(tier: any): string
+			local pct = math.floor((tier.BonusValue or 0) * 100 + 0.5)
+			return string.format("+%d%% DMG/HP", pct)
+		end,
+		FormatPermanentReward = function(tier: any): string
+			local pct = math.floor((tier.BonusValue or 0) * 100 + 0.5)
+			return string.format("+%d%% DMG & HP\n+%d Gems", pct, tier.GemsReward or 0)
 		end,
 	},
 }
@@ -166,7 +204,7 @@ local function getBranchSnapshot(meta: BranchMeta, profile: Types.PlayerProfileD
 	local displayIdx = math.clamp(claimedTier + 1, 1, totalTiers)
 	local tier = tiers[displayIdx] or { Threshold = 1, BonusValue = 0, GemsReward = 0 }
 	local target = math.max(1, tier.Threshold or 1)
-	local current = if ach then math.max(0, math.floor(meta.GetProgress(ach))) else 0
+	local current = if ach then math.max(0, math.floor(meta.GetProgress(ach, profile))) else 0
 	local ratio = if isAllClaimed then 1 else math.clamp(current / target, 0, 1)
 	local isReady = (not isAllClaimed) and (current >= target)
 
@@ -202,12 +240,12 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 		Name = "AchieveLeftList",
 		Position = UDim2.fromOffset(14, 8),
 		Size = UDim2.new(0.54, -20, 1, -20),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.22,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
@@ -221,17 +259,48 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	leftList.Parent = leftPanel.Frame
 	GlassPrimitives.StyleScrollFrame(leftList)
 
-	local lLayout = Instance.new("UIListLayout")
-	lLayout.FillDirection = Enum.FillDirection.Vertical
-	lLayout.Padding = UDim.new(0, 10)
-	lLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	lLayout.Parent = leftList
+	local lGrid = Instance.new("UIGridLayout")
+	lGrid.CellSize = UDim2.fromOffset(220, 126)
+	lGrid.CellPadding = UDim2.fromOffset(12, 12)
+	lGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	lGrid.Parent = leftList
+
+	local function updateAchieveGridCellSize()
+		local rawW = leftList.AbsoluteSize.X
+		local rawH = leftList.AbsoluteSize.Y
+		if rawW <= 40 then
+			return
+		end
+		local uiScaleVal = 1
+		local anc: Instance? = leftList.Parent
+		while anc do
+			if anc.Name == "ModalLayer" then
+				local sc = anc:FindFirstChildOfClass("UIScale")
+				if sc and sc.Scale > 0.05 then
+					uiScaleVal = sc.Scale
+				end
+				break
+			end
+			anc = anc.Parent
+		end
+		local availW = (rawW / uiScaleVal) - 20
+		local availH = (rawH / uiScaleVal) - 20
+		local cols = 2
+		local rows = 3
+		local padX = 12
+		local padY = 12
+		local cellW = math.clamp(math.floor((availW - padX * (cols - 1)) / cols), 160, 420)
+		local cellH = math.clamp(math.floor((availH - padY * (rows - 1)) / rows), 104, 180)
+		lGrid.CellSize = UDim2.fromOffset(cellW, cellH)
+	end
+	leftList:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateAchieveGridCellSize)
+	task.defer(updateAchieveGridCellSize)
 
 	local lPad = Instance.new("UIPadding")
-	lPad.PaddingTop = UDim.new(0, 2)
-	lPad.PaddingBottom = UDim.new(0, 4)
-	lPad.PaddingLeft = UDim.new(0, 2)
-	lPad.PaddingRight = UDim.new(0, 2)
+	lPad.PaddingTop = UDim.new(0, 4)
+	lPad.PaddingBottom = UDim.new(0, 8)
+	lPad.PaddingLeft = UDim.new(0, 4)
+	lPad.PaddingRight = UDim.new(0, 10)
 	lPad.Parent = leftList
 
 	-- Right Column (46%): Detail & Claim Glass Panel
@@ -239,51 +308,52 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 		Name = "AchieveDetailPanel",
 		Position = UDim2.new(0.54, 6, 0, 8),
 		Size = UDim2.new(0.46, -20, 1, -20),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.22,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
 
 	local detailCategoryLabel = Instance.new("TextLabel")
-	detailCategoryLabel.Position = UDim2.fromOffset(20, 18)
-	detailCategoryLabel.Size = UDim2.new(1, -40, 0, 18)
+	detailCategoryLabel.Position = UDim2.fromOffset(20, 16)
+	detailCategoryLabel.Size = UDim2.new(1, -40, 0, 22)
 	detailCategoryLabel.BackgroundTransparency = 1
-	detailCategoryLabel.Font = Enum.Font.BuilderSansBold
-	detailCategoryLabel.TextSize = 14
+	detailCategoryLabel.Font = UITheme.Fonts.Secondary
+	detailCategoryLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	detailCategoryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	detailCategoryLabel.TextColor3 = AnimeTheme.Colors.TextCyan
+	detailCategoryLabel.TextColor3 = Palette.Text.Cyan
 	detailCategoryLabel.Text = "Permanent Milestone"
 	detailCategoryLabel.ZIndex = 47
 	detailCategoryLabel.Parent = rightPanel.Frame
 
 	local detailTitleLabel = Instance.new("TextLabel")
-	detailTitleLabel.Position = UDim2.fromOffset(20, 40)
+	detailTitleLabel.Position = UDim2.fromOffset(20, 42)
 	detailTitleLabel.Size = UDim2.new(1, -40, 0, 30)
 	detailTitleLabel.BackgroundTransparency = 1
-	detailTitleLabel.Font = Enum.Font.BuilderSansExtraBold
-	detailTitleLabel.TextSize = 27
+	detailTitleLabel.Font = UITheme.Fonts.Primary
+	detailTitleLabel.TextSize = UITheme.Typography.Scale.H2.Size
 	detailTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	detailTitleLabel.TextColor3 = Color3.new(1, 1, 1)
+	detailTitleLabel.TextColor3 = Palette.Text.Primary
+	detailTitleLabel.TextStrokeTransparency = 1
 	detailTitleLabel.Text = "Online Time"
 	detailTitleLabel.ZIndex = 47
 	detailTitleLabel.Parent = rightPanel.Frame
-	GlassPrimitives.ApplyDropShadow(detailTitleLabel, 2, 0.45)
 
 	local detailDescLabel = Instance.new("TextLabel")
 	detailDescLabel.Position = UDim2.fromOffset(20, 74)
 	detailDescLabel.Size = UDim2.new(1, -40, 0, 36)
 	detailDescLabel.BackgroundTransparency = 1
-	detailDescLabel.Font = Enum.Font.BuilderSansBold
-	detailDescLabel.TextSize = 15
+	detailDescLabel.Font = UITheme.Fonts.Secondary
+	detailDescLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	detailDescLabel.TextWrapped = true
 	detailDescLabel.TextXAlignment = Enum.TextXAlignment.Left
 	detailDescLabel.TextYAlignment = Enum.TextYAlignment.Top
-	detailDescLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+	detailDescLabel.TextColor3 = Palette.Text.Secondary
+	detailDescLabel.TextStrokeTransparency = 1
 	detailDescLabel.Text = ""
 	detailDescLabel.ZIndex = 47
 	detailDescLabel.Parent = rightPanel.Frame
@@ -291,23 +361,24 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	local progBox = GlassPrimitives.CreateGlassPanel(rightPanel.Frame, {
 		Position = UDim2.fromOffset(20, 122),
 		Size = UDim2.new(1, -40, 0, 82),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 6),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.28,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 47,
 	})
 
 	local detailPctLabel = Instance.new("TextLabel")
 	detailPctLabel.Position = UDim2.fromOffset(14, 10)
-	detailPctLabel.Size = UDim2.new(0.5, 0, 0, 18)
+	detailPctLabel.Size = UDim2.new(0.5, -14, 0, 18)
 	detailPctLabel.BackgroundTransparency = 1
-	detailPctLabel.Font = Enum.Font.BuilderSansBold
-	detailPctLabel.TextSize = 14
+	detailPctLabel.Font = UITheme.Fonts.Secondary
+	detailPctLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	detailPctLabel.TextXAlignment = Enum.TextXAlignment.Left
-	detailPctLabel.TextColor3 = AnimeTheme.Colors.TextGold
+	detailPctLabel.TextColor3 = Palette.Text.Primary
+	detailPctLabel.TextStrokeTransparency = 1
 	detailPctLabel.Text = "Progress 0%"
 	detailPctLabel.ZIndex = 49
 	detailPctLabel.Parent = progBox.Frame
@@ -316,30 +387,77 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	detailCountLabel.Position = UDim2.new(0.5, 0, 0, 10)
 	detailCountLabel.Size = UDim2.new(0.5, -14, 0, 18)
 	detailCountLabel.BackgroundTransparency = 1
-	detailCountLabel.Font = Enum.Font.BuilderSansExtraBold
-	detailCountLabel.TextSize = 15
+	detailCountLabel.Font = UITheme.Fonts.Primary
+	detailCountLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	detailCountLabel.TextXAlignment = Enum.TextXAlignment.Right
-	detailCountLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
+	detailCountLabel.TextColor3 = Palette.Text.Primary
+	detailCountLabel.TextStrokeTransparency = 1
 	detailCountLabel.Text = "0 / 1"
 	detailCountLabel.ZIndex = 49
 	detailCountLabel.Parent = progBox.Frame
 
-	local detailProgBar = GlassPrimitives.CreateProgressBar(
-		progBox.Frame,
-		UDim2.new(1, -28, 0, 16),
-		UDim2.fromOffset(14, 34),
-		AnimeTheme.Colors.Achievements.Neon,
-		49
-	)
+	-- Star Rail progress bar (Bible §3.1): pill track on Surfaces.Track with a
+	-- 1px inset stroke, gradient fill from UITheme.Gradients.Progress*.
+	local detailProgTrack = Instance.new("Frame")
+	detailProgTrack.Name = "DetailProgTrack"
+	detailProgTrack.Position = UDim2.fromOffset(14, 36)
+	detailProgTrack.Size = UDim2.new(1, -28, 0, UITheme.Metrics.ProgressThin)
+	detailProgTrack.BackgroundColor3 = Palette.Surfaces.Track
+	detailProgTrack.BackgroundTransparency = 0.05
+	detailProgTrack.BorderSizePixel = 0
+	detailProgTrack.ClipsDescendants = true
+	detailProgTrack.ZIndex = 49
+	detailProgTrack.Parent = progBox.Frame
+	local detailProgTrackCorner = Instance.new("UICorner")
+	detailProgTrackCorner.CornerRadius = UDim.new(1, 0)
+	detailProgTrackCorner.Parent = detailProgTrack
+	local detailProgTrackStroke = Instance.new("UIStroke")
+	detailProgTrackStroke.Thickness = UITheme.StrokePresets.Inset.Thickness
+	detailProgTrackStroke.Color = UITheme.StrokePresets.Inset.Color
+	detailProgTrackStroke.Transparency = UITheme.StrokePresets.Inset.Transparency
+	detailProgTrackStroke.Parent = detailProgTrack
+
+	local detailProgFill = Instance.new("Frame")
+	detailProgFill.Name = "DetailProgFill"
+	detailProgFill.Size = UDim2.fromScale(0, 1)
+	detailProgFill.BackgroundColor3 = Palette.Text.Primary
+	detailProgFill.BorderSizePixel = 0
+	detailProgFill.ZIndex = 50
+	detailProgFill.Parent = detailProgTrack
+	local detailProgFillCorner = Instance.new("UICorner")
+	detailProgFillCorner.CornerRadius = UDim.new(1, 0)
+	detailProgFillCorner.Parent = detailProgFill
+	local detailProgFillGradient = Instance.new("UIGradient")
+	detailProgFillGradient.Rotation = UITheme.Gradients.ProgressGold.Rotation
+	detailProgFillGradient.Color = UITheme.Gradients.ProgressGold.Color
+	detailProgFillGradient.Parent = detailProgFill
+
+	local detailProgBar = {
+		SetProgress = function(ratio: number)
+			local r = math.clamp(ratio, 0, 1)
+			local trackWidth = detailProgTrack.AbsoluteSize.X
+			local minScale = 0
+			if trackWidth > 8 then
+				-- Bible §3.1: minimum visible fill so 0% never looks broken.
+				minScale = math.min(6 / trackWidth, 1)
+			end
+			detailProgFill.Size = UDim2.fromScale(math.max(r, minScale), 1)
+		end,
+		SetFillGradient = function(spec: UITheme.GradientSpec)
+			detailProgFillGradient.Rotation = spec.Rotation
+			detailProgFillGradient.Color = spec.Color
+		end,
+	}
 
 	local detailRemainLabel = Instance.new("TextLabel")
 	detailRemainLabel.Position = UDim2.fromOffset(14, 56)
 	detailRemainLabel.Size = UDim2.new(1, -28, 0, 16)
 	detailRemainLabel.BackgroundTransparency = 1
-	detailRemainLabel.Font = Enum.Font.BuilderSansBold
-	detailRemainLabel.TextSize = 13
+	detailRemainLabel.Font = UITheme.Fonts.Secondary
+	detailRemainLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	detailRemainLabel.TextXAlignment = Enum.TextXAlignment.Left
-	detailRemainLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+	detailRemainLabel.TextColor3 = Palette.Text.Secondary
+	detailRemainLabel.TextStrokeTransparency = 1
 	detailRemainLabel.Text = ""
 	detailRemainLabel.ZIndex = 49
 	detailRemainLabel.Parent = progBox.Frame
@@ -347,12 +465,12 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	local rewBox = GlassPrimitives.CreateGlassPanel(rightPanel.Frame, {
 		Position = UDim2.fromOffset(20, 220),
 		Size = UDim2.new(1, -40, 0, 126),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 6),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.28,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 47,
 	})
 
@@ -360,10 +478,11 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	rwHeader.Position = UDim2.fromOffset(14, 10)
 	rwHeader.Size = UDim2.new(1, -28, 0, 16)
 	rwHeader.BackgroundTransparency = 1
-	rwHeader.Font = Enum.Font.BuilderSansBold
-	rwHeader.TextSize = 13
+	rwHeader.Font = UITheme.Fonts.Secondary
+	rwHeader.TextSize = UITheme.Typography.Scale.Caption.Size
 	rwHeader.TextXAlignment = Enum.TextXAlignment.Left
-	rwHeader.TextColor3 = AnimeTheme.Colors.TextGold
+	rwHeader.TextColor3 = Palette.Text.Secondary
+	rwHeader.TextStrokeTransparency = 1
 	rwHeader.Text = "REWARD"
 	rwHeader.ZIndex = 49
 	rwHeader.Parent = rewBox.Frame
@@ -371,17 +490,16 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	local rwSlot = GlassPrimitives.CreateGlassPanel(rewBox.Frame, {
 		Position = UDim2.fromOffset(14, 34),
 		Size = UDim2.fromOffset(76, 76),
-		BackgroundColor = Color3.fromHex("#08080D"),
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = Color3.new(1, 1, 1),
-		StrokeThickness = 2.0,
-		StrokeTransparency = 0,
+		BackgroundColor = Palette.Surfaces.InsetDeep,
+		BackgroundTransparency = 0.05,
+		CornerRadius = UITheme.Radii.Slot,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 48,
 	})
-	LivingUIMotion.AttachRotatingGradient(rwSlot.Stroke, LivingUIMotion.Palettes.IridescentSlot, 50, 0)
-	local detailRewardSpotlight = GlassPrimitives.CreateRadialSpotlight(rwSlot.Frame, AnimeTheme.Colors.Achievements.Neon, 49, 0.90, 0.50)
+	local detailRewardSpotlight = GlassPrimitives.CreateRadialSpotlight(rwSlot.Frame, Palette.Accents.Gold.Base, 49, 0.90, 0.50)
 	local detailRewardIcon = AnimeIcons.CreateImage(rwSlot.Frame, "Summon_ShopLuck", {
 		Name = "RewardIconAI",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -412,8 +530,8 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 			IconKey = selMeta.ArtKey,
 			Description = selMeta.FormatPermanentReward(snap.Tier),
 			Tags = {
-				{ Text = selMeta.FormatRewardPill(snap.Tier), Color = AnimeTheme.Colors.TextGold },
-				{ Text = "+" .. tostring(snap.Tier.GemsReward or 0) .. " Gems", Color = AnimeTheme.Colors.TextCyan },
+				{ Text = selMeta.FormatRewardPill(snap.Tier), Color = Palette.Text.Gold },
+				{ Text = "+" .. tostring(snap.Tier.GemsReward or 0) .. " Gems", Color = Palette.Text.Cyan },
 			},
 			FooterText = if snap.IsAllClaimed
 				then "All milestone tiers claimed!"
@@ -426,12 +544,13 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	detailRewardText.Position = UDim2.fromOffset(104, 34)
 	detailRewardText.Size = UDim2.new(1, -118, 0, 38)
 	detailRewardText.BackgroundTransparency = 1
-	detailRewardText.Font = Enum.Font.BuilderSansExtraBold
-	detailRewardText.TextSize = 18
+	detailRewardText.Font = UITheme.Fonts.Primary
+	detailRewardText.TextSize = UITheme.Typography.Scale.Price.Size
 	detailRewardText.TextWrapped = true
 	detailRewardText.TextXAlignment = Enum.TextXAlignment.Left
 	detailRewardText.TextYAlignment = Enum.TextYAlignment.Center
-	detailRewardText.TextColor3 = AnimeTheme.Colors.TextPrimary
+	detailRewardText.TextColor3 = Palette.Text.Primary
+	detailRewardText.TextStrokeTransparency = 1
 	detailRewardText.Text = "+0.05x Permanent Luck"
 	detailRewardText.ZIndex = 49
 	detailRewardText.Parent = rewBox.Frame
@@ -439,19 +558,19 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	local gemRewardPill = GlassPrimitives.CreateGlassPanel(rewBox.Frame, {
 		Position = UDim2.fromOffset(104, 76),
 		Size = UDim2.fromOffset(124, 28),
-		BackgroundColor = Color3.fromRGB(16, 22, 34),
-		BackgroundTransparency = 0.20,
-		CornerRadius = UDim.new(0, 6),
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.80,
+		BackgroundColor = Palette.Surfaces.Panel,
+		BackgroundTransparency = 0.15,
+		CornerRadius = UITheme.Radii.Pill,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 49,
 	})
-	AnimeIcons.CreateImage(gemRewardPill.Frame, "Store_MineOre", {
+	AnimeIcons.CreateImage(gemRewardPill.Frame, "Summon_GemCrystal", {
 		Name = "AchGemIcon",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 8, 0.5, 0),
 		Size = UDim2.fromOffset(16, 16),
-		Tint = Color3.fromRGB(56, 224, 255),
 		DropShadow = false,
 		ZIndex = 50,
 	})
@@ -459,10 +578,11 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	detailGemsRewardLabel.Position = UDim2.fromOffset(30, 0)
 	detailGemsRewardLabel.Size = UDim2.new(1, -36, 1, 0)
 	detailGemsRewardLabel.BackgroundTransparency = 1
-	detailGemsRewardLabel.Font = Enum.Font.BuilderSansExtraBold
-	detailGemsRewardLabel.TextSize = 15
+	detailGemsRewardLabel.Font = UITheme.Fonts.Primary
+	detailGemsRewardLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	detailGemsRewardLabel.TextXAlignment = Enum.TextXAlignment.Left
-	detailGemsRewardLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
+	detailGemsRewardLabel.TextColor3 = Palette.Text.Primary
+	detailGemsRewardLabel.TextStrokeTransparency = 1
 	detailGemsRewardLabel.Text = "+0"
 	detailGemsRewardLabel.ZIndex = 50
 	detailGemsRewardLabel.Parent = gemRewardPill.Frame
@@ -479,46 +599,30 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 			local cardRef = leftCards[meta.Branch]
 			if cardRef then
 				local snap = getBranchSnapshot(meta, profile)
-				cardRef.DescLabel.Text = if snap.IsAllClaimed
-					then string.format("MAX (%d/%d)", snap.TotalTiers, snap.TotalTiers)
-					else string.format("Tier %d/%d  |  %s", snap.TierIndex, snap.TotalTiers, meta.FormatDescription(snap.Tier))
-				cardRef.RewardPill.Text = meta.FormatRewardPill(snap.Tier)
-				cardRef.ProgressText.Text = string.format(
-					"%s / %s",
-					formatBranchValue(meta.Branch, snap.Current),
-					formatBranchValue(meta.Branch, snap.Target)
-				)
-				cardRef.ProgBar.SetProgress(snap.Ratio)
-				cardRef.ProgBar.SetFillColor(
-					if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else meta.AccentColor
-				)
+				cardRef.TierBadge.Text = if snap.IsAllClaimed
+					then "MAX"
+					else string.format("%d/%d", snap.TierIndex, snap.TotalTiers)
+				cardRef.TierBadge.TextColor3 = if snap.IsAllClaimed or snap.IsReady
+					then Palette.Text.Green
+					else Palette.Text.Secondary
+				cardRef.ReadyDot.Visible = snap.IsReady
+				cardRef.ProgFill.Size = UDim2.fromScale(math.clamp(snap.Ratio, 0, 1), 1)
+				cardRef.ProgFillGradient.Color = if snap.IsReady or snap.IsAllClaimed
+					then UITheme.Gradients.ProgressGreen.Color
+					else meta.ProgressSpec.Color
 
-				-- Iridescent rotating slot border on claimable or high-tier milestone icon slots
-				local useIridescent = snap.IsReady or snap.IsAllClaimed or snap.TierIndex >= 3
-				local existingRot = cardRef.IconStroke:FindFirstChild("LivingRotGradient")
-				if useIridescent then
-					cardRef.IconStroke.Color = Color3.new(1, 1, 1)
-					cardRef.IconStroke.Thickness = 2.0
-					cardRef.IconStroke.Transparency = 0
-					if not existingRot then
-						LivingUIMotion.AttachRotatingGradient(cardRef.IconStroke, LivingUIMotion.Palettes.IridescentSlot, 50, cardRef.PhaseDeg)
-					end
-				else
-					if existingRot then
-						existingRot:Destroy()
-					end
-					cardRef.IconStroke.Color = meta.AccentColor
-					cardRef.IconStroke.Thickness = 1.5
-					cardRef.IconStroke.Transparency = 0.12
-				end
-				GlassPrimitives.SetRadialSpotlightColor(cardRef.IconSpotlight, if snap.IsReady then AnimeTheme.Colors.TextGreen else meta.AccentColor)
+				GlassPrimitives.SetRadialSpotlightColor(cardRef.IconSpotlight, if snap.IsReady then Palette.Accents.Green.Base else meta.AccentColor)
 
 				if meta.Branch == selectedBranch then
-					cardRef.HoverHandle.SetBaseStroke(meta.AccentColor, 1.8, 0.08)
+					cardRef.HoverHandle.SetBaseStroke(meta.AccentColor, 2.0, 0.05)
 				elseif snap.IsReady then
-					cardRef.HoverHandle.SetBaseStroke(AnimeTheme.Colors.TextGreen, 1.8, 0.08)
+					cardRef.HoverHandle.SetBaseStroke(Palette.Accents.Green.Base, 1.5, 0.10)
 				else
-					cardRef.HoverHandle.SetBaseStroke(Color3.fromHex("#2D2D3A"), 1.0, 0.45)
+					cardRef.HoverHandle.SetBaseStroke(
+						UITheme.StrokePresets.Hairline.Color,
+						UITheme.StrokePresets.Hairline.Thickness,
+						UITheme.StrokePresets.Hairline.Transparency
+					)
 				end
 			end
 		end
@@ -530,7 +634,7 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 			lastDetailArtKey = selMeta.ArtKey
 			AnimeIcons.SetImageKey(detailRewardIcon, selMeta.ArtKey, false)
 		end
-		GlassPrimitives.SetRadialSpotlightColor(detailRewardSpotlight, if snap.IsReady then AnimeTheme.Colors.TextGreen else selMeta.AccentColor)
+		GlassPrimitives.SetRadialSpotlightColor(detailRewardSpotlight, if snap.IsReady then Palette.Accents.Green.Base else selMeta.AccentColor)
 		detailCategoryLabel.Text = string.format("Tier %d / %d", snap.TierIndex, snap.TotalTiers)
 		detailCategoryLabel.TextColor3 = selMeta.AccentColor
 		detailTitleLabel.Text = selMeta.DisplayName
@@ -554,8 +658,8 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 		end
 
 		detailProgBar.SetProgress(snap.Ratio)
-		detailProgBar.SetFillColor(
-			if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else selMeta.AccentColor
+		detailProgBar.SetFillGradient(
+			if snap.IsReady or snap.IsAllClaimed then UITheme.Gradients.ProgressGreen else selMeta.ProgressSpec
 		)
 		local permFull = selMeta.FormatPermanentReward(snap.Tier)
 		local firstLine = string.split(permFull, "\n")[1] or permFull
@@ -570,7 +674,7 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 			end
 		elseif snap.IsReady then
 			detailClaimBtn.SetText("CLAIM REWARD")
-			detailClaimBtn.SetPreset("Green")
+			detailClaimBtn.SetPreset("Gold")
 			detailClaimBtn.SetEnabled(not isClaiming)
 			if claimSheen then
 				claimSheen.Visible = not isClaiming
@@ -584,16 +688,18 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 		end
 	end
 
+	-- Gold CTA (Claim): text inherits ButtonPresets.Gold.TextColor = Palette.Text.OnAccent; no text stroke.
 	detailClaimBtn = GlassPrimitives.CreateGlassButton({
 		Parent = rightPanel.Frame,
 		Name = "ClaimAchievementBtn",
-		Position = UDim2.new(0, 20, 1, -66),
-		Size = UDim2.new(1, -40, 0, 48),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -20, 1, -20),
+		Size = UDim2.fromOffset(224, 44),
 		Text = "In Progress",
-		TextSize = 18,
-		Preset = "Green",
+		TextSize = UITheme.Typography.Scale.Body.Size,
+		Preset = "Gold",
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		CornerRadius = UITheme.Radii.Button,
 		ZIndex = 48,
 		OnClick = function()
 			if isClaiming then
@@ -626,11 +732,10 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 	end
 
 	for idx, meta in ipairs(BRANCH_ORDER) do
-		local phaseDeg = ((idx - 1) * 72) % 360
 		local btn = Instance.new("TextButton")
 		btn.Name = "AchieveCard_" .. meta.Branch
 		btn.LayoutOrder = idx
-		btn.Size = UDim2.new(1, 0, 0, 82)
+		btn.Size = UDim2.fromOffset(118, 118)
 		btn.BackgroundTransparency = 1
 		btn.AutoButtonColor = false
 		btn.Text = ""
@@ -639,123 +744,134 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 
 		local cardPanel = GlassPrimitives.CreateGlassPanel(btn, {
 			Size = UDim2.fromScale(1, 1),
-			BackgroundColor = Color3.fromHex("#0B0B10"),
-			BackgroundTransparency = 0.08,
-			CornerRadius = UDim.new(0, 8),
-			StrokeColor = Color3.fromHex("#2D2D3A"),
-			StrokeThickness = 1.0,
-			StrokeTransparency = 0.45,
+			BackgroundColor = Palette.Surfaces.Card,
+			BackgroundTransparency = 0.24,
+			CornerRadius = UITheme.Radii.Row,
+			StrokeColor = UITheme.StrokePresets.Hairline.Color,
+			StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+			StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+			ClipsDescendants = true,
 			ZIndex = 47,
 		})
-		local hoverHandle = GlassPrimitives.AttachHoverScale(btn, cardPanel.Stroke, 1.02)
+		local hoverHandle = GlassPrimitives.AttachHoverScale(btn, cardPanel.Stroke, 1.03)
 
-		local iconSlot = GlassPrimitives.CreateGlassPanel(cardPanel.Frame, {
-			Position = UDim2.new(0, 12, 0.5, -27),
-			Size = UDim2.fromOffset(54, 54),
-			BackgroundColor = Color3.fromHex("#08080D"),
-			BackgroundTransparency = 0.12,
-			CornerRadius = UDim.new(0, 8),
-			StrokeColor = meta.AccentColor,
-			StrokeThickness = 1.5,
-			StrokeTransparency = 0.12,
-			ClipsDescendants = true,
-			ZIndex = 48,
+		local iconSpotlight = GlassPrimitives.CreateRadialSpotlight(cardPanel.Frame, meta.AccentColor, 48, 0.84, 0.42)
+		-- Star Rail card polish: subtle accent glow rising from the bottom edge.
+		local bottomGlow = Instance.new("Frame")
+		bottomGlow.Name = "BottomGlow"
+		bottomGlow.AnchorPoint = Vector2.new(0.5, 1)
+		bottomGlow.Position = UDim2.fromScale(0.5, 1)
+		bottomGlow.Size = UDim2.new(1, 0, 0.38, 0)
+		bottomGlow.BackgroundColor3 = meta.AccentColor
+		bottomGlow.BorderSizePixel = 0
+		bottomGlow.ZIndex = 47
+		bottomGlow.Parent = cardPanel.Frame
+		local bottomGlowGradient = Instance.new("UIGradient")
+		bottomGlowGradient.Rotation = 90
+		bottomGlowGradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0.85),
 		})
-		local iconSpotlight = GlassPrimitives.CreateRadialSpotlight(iconSlot.Frame, meta.AccentColor, 49, 0.88, 0.50)
-		AnimeIcons.CreateImage(iconSlot.Frame, meta.ArtKey, {
+		bottomGlowGradient.Parent = bottomGlow
+		AnimeIcons.CreateImage(cardPanel.Frame, meta.ArtKey, {
 			Name = "BranchIconAI",
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromScale(0.82, 0.82),
+			Position = UDim2.fromScale(0.5, 0.38),
+			Size = UDim2.fromOffset(44, 44),
 			DropShadow = true,
 			ZIndex = 50,
 		})
 
+		local tierBadge = Instance.new("TextLabel")
+		tierBadge.Name = "TierBadge"
+		tierBadge.Position = UDim2.fromOffset(7, 6)
+		tierBadge.Size = UDim2.fromOffset(38, 16)
+		tierBadge.BackgroundTransparency = 1
+		tierBadge.Font = UITheme.Fonts.Primary
+		tierBadge.TextSize = UITheme.Typography.Scale.Micro.Size
+		tierBadge.TextXAlignment = Enum.TextXAlignment.Left
+		tierBadge.TextColor3 = Palette.Text.Secondary
+		tierBadge.TextStrokeTransparency = 1
+		tierBadge.Text = "1/3"
+		tierBadge.ZIndex = 51
+		tierBadge.Parent = cardPanel.Frame
+
+		local readyDot = Instance.new("Frame")
+		readyDot.Name = "ReadyDot"
+		readyDot.AnchorPoint = Vector2.new(1, 0)
+		readyDot.Position = UDim2.new(1, -8, 0, 8)
+		readyDot.Size = UDim2.fromOffset(9, 9)
+		readyDot.BackgroundColor3 = Palette.Accents.Green.Base
+		readyDot.BorderSizePixel = 0
+		readyDot.Visible = false
+		readyDot.ZIndex = 51
+		readyDot.Parent = cardPanel.Frame
+		local dotCorner = Instance.new("UICorner")
+		dotCorner.CornerRadius = UITheme.Radii.Pill
+		dotCorner.Parent = readyDot
+
 		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Position = UDim2.fromOffset(76, 8)
-		titleLbl.Size = UDim2.new(1, -206, 0, 20)
+		titleLbl.AnchorPoint = Vector2.new(0.5, 1)
+		titleLbl.Position = UDim2.new(0.5, 0, 1, -21)
+		titleLbl.Size = UDim2.new(1, -16, 0, 26)
 		titleLbl.BackgroundTransparency = 1
-		titleLbl.Font = Enum.Font.BuilderSansExtraBold
-		titleLbl.TextSize = 17
-		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-		titleLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+		titleLbl.Font = UITheme.Fonts.Primary
+		titleLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+		titleLbl.TextWrapped = true
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Center
+		titleLbl.TextYAlignment = Enum.TextYAlignment.Center
+		titleLbl.TextColor3 = Palette.Text.Primary
+		titleLbl.TextStrokeTransparency = 1
 		titleLbl.Text = meta.DisplayName
-		titleLbl.ZIndex = 49
+		titleLbl.ZIndex = 50
 		titleLbl.Parent = cardPanel.Frame
-		GlassPrimitives.ApplyTextConstraint(titleLbl, 12, 18)
-		GlassPrimitives.ApplyTextStroke(titleLbl, 1.8)
+		GlassPrimitives.ApplyTextConstraint(titleLbl, 10, 14)
 
-		local descLbl = Instance.new("TextLabel")
-		descLbl.Position = UDim2.fromOffset(76, 30)
-		descLbl.Size = UDim2.new(1, -88, 0, 16)
-		descLbl.BackgroundTransparency = 1
-		descLbl.Font = Enum.Font.BuilderSansBold
-		descLbl.TextSize = 13
-		descLbl.TextXAlignment = Enum.TextXAlignment.Left
-		descLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
-		descLbl.Text = "Tier 1/3"
-		descLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		descLbl.ZIndex = 49
-		descLbl.Parent = cardPanel.Frame
+		local progTrack = Instance.new("Frame")
+		progTrack.Name = "TileProgTrack"
+		progTrack.AnchorPoint = Vector2.new(0.5, 1)
+		progTrack.Position = UDim2.new(0.5, 0, 1, -8)
+		progTrack.Size = UDim2.new(1, -24, 0, UITheme.Metrics.ProgressThin)
+		progTrack.BackgroundColor3 = Palette.Surfaces.Track
+		progTrack.BackgroundTransparency = 0.05
+		progTrack.BorderSizePixel = 0
+		progTrack.ClipsDescendants = true
+		progTrack.ZIndex = 50
+		progTrack.Parent = cardPanel.Frame
+		local progTrackCorner = Instance.new("UICorner")
+		progTrackCorner.CornerRadius = UDim.new(1, 0)
+		progTrackCorner.Parent = progTrack
+		local progTrackStroke = Instance.new("UIStroke")
+		progTrackStroke.Thickness = UITheme.StrokePresets.Inset.Thickness
+		progTrackStroke.Color = UITheme.StrokePresets.Inset.Color
+		progTrackStroke.Transparency = UITheme.StrokePresets.Inset.Transparency
+		progTrackStroke.Parent = progTrack
 
-		local rPillBox = GlassPrimitives.CreateGlassPanel(cardPanel.Frame, {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -10, 0, 8),
-			Size = UDim2.fromOffset(124, 24),
-			BackgroundColor = meta.AccentColor:Lerp(Color3.fromHex("#08080D"), 0.82),
-			BackgroundTransparency = 0.14,
-			CornerRadius = UDim.new(0, 6),
-			StrokeColor = meta.AccentColor,
-			StrokeThickness = 1.2,
-			StrokeTransparency = 0.20,
-			ZIndex = 49,
-		})
-		local rPill = Instance.new("TextLabel")
-		rPill.Position = UDim2.fromOffset(4, 0)
-		rPill.Size = UDim2.new(1, -8, 1, 0)
-		rPill.BackgroundTransparency = 1
-		rPill.Font = Enum.Font.BuilderSansExtraBold
-		rPill.TextSize = 12
-		rPill.TextColor3 = meta.AccentColor:Lerp(Color3.new(1, 1, 1), 0.30)
-		rPill.Text = "+0%"
-		rPill.ZIndex = 50
-		rPill.Parent = rPillBox.Frame
-		GlassPrimitives.ApplyTextConstraint(rPill, 10, 13)
-		GlassPrimitives.ApplyTextStroke(rPill, 1.4)
-
-		local progBar = GlassPrimitives.CreateProgressBar(
-			cardPanel.Frame,
-			UDim2.new(1, -186, 0, 12),
-			UDim2.new(0, 76, 1, -22),
-			meta.AccentColor,
-			49
-		)
-
-		local progLbl = Instance.new("TextLabel")
-		progLbl.AnchorPoint = Vector2.new(1, 1)
-		progLbl.Position = UDim2.new(1, -12, 1, -8)
-		progLbl.Size = UDim2.fromOffset(86, 16)
-		progLbl.BackgroundTransparency = 1
-		progLbl.Font = Enum.Font.BuilderSansBold
-		progLbl.TextSize = 12
-		progLbl.TextXAlignment = Enum.TextXAlignment.Right
-		progLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-		progLbl.Text = "0 / 1"
-		progLbl.ZIndex = 49
-		progLbl.Parent = cardPanel.Frame
+		local progFill = Instance.new("Frame")
+		progFill.Name = "TileProgFill"
+		progFill.Size = UDim2.fromScale(0, 1)
+		progFill.BackgroundColor3 = Palette.Text.Primary
+		progFill.BorderSizePixel = 0
+		progFill.ZIndex = 51
+		progFill.Parent = progTrack
+		local progFillCorner = Instance.new("UICorner")
+		progFillCorner.CornerRadius = UDim.new(1, 0)
+		progFillCorner.Parent = progFill
+		local progFillGradient = Instance.new("UIGradient")
+		progFillGradient.Rotation = meta.ProgressSpec.Rotation
+		progFillGradient.Color = meta.ProgressSpec.Color
+		progFillGradient.Parent = progFill
 
 		leftCards[meta.Branch] = {
 			Meta = meta,
 			Panel = cardPanel,
 			Button = btn,
 			HoverHandle = hoverHandle,
-			IconStroke = iconSlot.Stroke,
 			IconSpotlight = iconSpotlight,
-			PhaseDeg = phaseDeg,
-			DescLabel = descLbl,
-			RewardPill = rPill,
-			ProgressText = progLbl,
-			ProgBar = progBar,
+			TierBadge = tierBadge,
+			ReadyDot = readyDot,
+			ProgFill = progFill,
+			ProgFillGradient = progFillGradient,
 		}
 
 		UIComponents.BindHoverTooltip(btn, function(): UIComponents.HoverTooltipSpec?
@@ -765,25 +881,25 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 				Title = meta.DisplayName,
 				Subtitle = string.format("Milestone Tier %d / %d", snap.TierIndex, snap.TotalTiers),
 				SubtitleColor = meta.AccentColor,
-				AccentColor = if snap.IsReady then AnimeTheme.Colors.TextGreen else meta.AccentColor,
+				AccentColor = if snap.IsReady then Palette.Accents.Green.Base else meta.AccentColor,
 				IconKey = meta.ArtKey,
 				Description = if snap.IsAllClaimed
 					then "All tiers of this permanent milestone have been claimed!"
 					else meta.FormatDescription(snap.Tier),
 				Tags = {
-					{ Text = meta.FormatRewardPill(snap.Tier), Color = AnimeTheme.Colors.TextGold },
-					{ Text = "+" .. tostring(snap.Tier.GemsReward or 0) .. " Gems", Color = AnimeTheme.Colors.TextCyan },
+					{ Text = meta.FormatRewardPill(snap.Tier), Color = Palette.Text.Gold },
+					{ Text = "+" .. tostring(snap.Tier.GemsReward or 0) .. " Gems", Color = Palette.Text.Cyan },
 				},
 				Stats = {
 					{
 						Label = "PROGRESS",
 						Value = string.format("%d%%", math.floor(snap.Ratio * 100 + 0.5)),
-						Color = if snap.IsReady or snap.IsAllClaimed then AnimeTheme.Colors.TextGreen else meta.AccentColor,
+						Color = if snap.IsReady or snap.IsAllClaimed then Palette.Text.Green else meta.AccentColor,
 					},
 					{
 						Label = "CURRENT",
 						Value = string.format("%s/%s", AnimeTheme.FormatCompact(snap.Current), AnimeTheme.FormatCompact(snap.Target)),
-						Color = Color3.new(1, 1, 1),
+						Color = Palette.Text.Primary,
 					},
 				},
 				FooterText = if snap.IsAllClaimed
@@ -806,6 +922,7 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 			isPanelVisible = visible
 			root.Visible = visible
 			if visible then
+				updateAchieveGridCellSize()
 				refresh(UIComponents.GetProfile())
 			else
 				UIComponents.HideHoverTooltip()
@@ -820,4 +937,3 @@ function AchievementsTabPanel.Create(parent: Instance, playSFX: (string) -> ()):
 end
 
 return AchievementsTabPanel
-

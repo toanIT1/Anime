@@ -8,30 +8,32 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local VillageBuildUtils = require(script.Parent.VillageBuildUtils)
 local LobbyHubBuilder = require(script.Parent.LobbyHubBuilder)
+local TowerAndMineBuilder = require(script.Parent.TowerAndMineBuilder)
 
 local MockWorldBuilder = {}
 
 local isBuilt = false
-local WORLD_LAYOUT_VERSION = 13
+local WORLD_LAYOUT_VERSION = 14
 
 local COLOR_SKIN = Color3.fromRGB(255, 224, 196)
 local createPart = VillageBuildUtils.CreatePart
 
 -- ============================================================================
--- DARK FANTASY MANHWA TWILIGHT LIGHTING SETUP
+-- DARK FANTASY GOLDEN DUSK LIGHTING & VOLUMETRIC CLOUDS SETUP
 -- ============================================================================
 local function setupDarkFantasyLighting()
-	Lighting.ClockTime = 17.95
-	Lighting.Brightness = 1.35
-	Lighting.ExposureCompensation = -0.10
-	Lighting.Ambient = Color3.fromRGB(70, 76, 96)
-	Lighting.OutdoorAmbient = Color3.fromRGB(112, 126, 158)
-	Lighting.ColorShift_Top = Color3.fromRGB(168, 188, 232)
-	Lighting.ColorShift_Bottom = Color3.fromRGB(48, 54, 76)
-	Lighting.EnvironmentDiffuseScale = 0.72
-	Lighting.EnvironmentSpecularScale = 0.30
+	Lighting.ClockTime = 17.25
+	Lighting.GeographicLatitude = 26
+	Lighting.Brightness = 2.7
+	Lighting.ExposureCompensation = 0.05
+	Lighting.Ambient = Color3.fromRGB(84, 90, 112)
+	Lighting.OutdoorAmbient = Color3.fromRGB(120, 128, 158)
+	Lighting.ColorShift_Top = Color3.fromRGB(255, 220, 182)
+	Lighting.ColorShift_Bottom = Color3.fromRGB(84, 92, 124)
+	Lighting.EnvironmentDiffuseScale = 0.78
+	Lighting.EnvironmentSpecularScale = 0.45
 	Lighting.GlobalShadows = true
-	Lighting.ShadowSoftness = 0.28
+	Lighting.ShadowSoftness = 0.36
 
 	-- Remove stray Roblox template post-processing effects sitting directly inside Workspace or duplicate Skies in Lighting
 	for _, strayName in ipairs({ "Bloom", "Blur", "ColorCorrection", "SunRays" }) do
@@ -42,9 +44,7 @@ local function setupDarkFantasyLighting()
 	end
 
 	for _, child in ipairs(Lighting:GetChildren()) do
-		if child:IsA("Sky") and child.Name ~= "DarkFantasySky" then
-			child:Destroy()
-		elseif child:IsA("SunRaysEffect") or child:IsA("BlurEffect") then
+		if (child:IsA("Sky") and child.Name ~= "DarkFantasySky") or child:IsA("BlurEffect") then
 			child:Destroy()
 		end
 	end
@@ -58,9 +58,9 @@ local function setupDarkFantasyLighting()
 	end
 	local realSky = sky :: Sky
 	realSky.CelestialBodiesShown = true
-	realSky.MoonAngularSize = 14
-	realSky.SunAngularSize = 10
-	realSky.StarCount = 2600
+	realSky.MoonAngularSize = 11
+	realSky.SunAngularSize = 8
+	realSky.StarCount = 1600
 
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmosphere then
@@ -70,12 +70,13 @@ local function setupDarkFantasyLighting()
 		atmosphere = newAtm
 	end
 	local realAtm = atmosphere :: Atmosphere
-	realAtm.Density = 0.16
-	realAtm.Offset = 0.10
-	realAtm.Color = Color3.fromRGB(68, 82, 114)
-	realAtm.Decay = Color3.fromRGB(44, 52, 76)
-	realAtm.Haze = 1.15
-	realAtm.Glare = 0.08
+	-- fog/haze off: keep the sky object but make it visually inert
+	realAtm.Density = 0
+	realAtm.Offset = 0.25
+	realAtm.Color = Color3.fromRGB(196, 214, 238)
+	realAtm.Decay = Color3.fromRGB(126, 146, 176)
+	realAtm.Haze = 0
+	realAtm.Glare = 0
 
 	local cc = Lighting:FindFirstChild("SimulatorColorCorrection") or Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 	if not cc or not cc:IsA("ColorCorrectionEffect") then
@@ -86,10 +87,10 @@ local function setupDarkFantasyLighting()
 	end
 	local realCC = cc :: ColorCorrectionEffect
 	realCC.Enabled = true
-	realCC.Saturation = 0.08
-	realCC.Contrast = 0.05
-	realCC.Brightness = 0
-	realCC.TintColor = Color3.fromRGB(240, 244, 255)
+	realCC.Saturation = 0.17
+	realCC.Contrast = 0.15
+	realCC.Brightness = 0.01
+	realCC.TintColor = Color3.fromRGB(255, 250, 242)
 
 	local bloom = Lighting:FindFirstChild("SimulatorBloom") or Lighting:FindFirstChildOfClass("BloomEffect")
 	if not bloom or not bloom:IsA("BloomEffect") then
@@ -100,9 +101,9 @@ local function setupDarkFantasyLighting()
 	end
 	local realBloom = bloom :: BloomEffect
 	realBloom.Enabled = true
-	realBloom.Intensity = 0.12
-	realBloom.Size = 12
-	realBloom.Threshold = 2.40
+	realBloom.Intensity = 0.28
+	realBloom.Size = 18
+	realBloom.Threshold = 1.35
 
 	local dof = Lighting:FindFirstChild("SimulatorDOF") or Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
 	if not dof or not dof:IsA("DepthOfFieldEffect") then
@@ -113,98 +114,38 @@ local function setupDarkFantasyLighting()
 	end
 	local realDOF = dof :: DepthOfFieldEffect
 	realDOF.Enabled = false
-end
+	realDOF.FarIntensity = 0.09
+	realDOF.FocusDistance = 105
+	realDOF.InFocusRadius = 135
+	realDOF.NearIntensity = 0
 
--- ============================================================================
--- DUNGEON ARENAS (TRIAL & RAID)
--- ============================================================================
-local function buildDungeonArenasIfMissing()
-	local arenas = Workspace:FindFirstChild("DungeonArenas")
-	if not arenas then
-		local folder = Instance.new("Folder")
-		folder.Name = "DungeonArenas"
-		folder.Parent = Workspace
-		arenas = folder
-	end
-	local realArenas = arenas :: Instance
+	local rays = Lighting:FindFirstChildOfClass("SunRaysEffect") or Instance.new("SunRaysEffect")
+	rays.Name = "DarkFantasySunRays"
+	rays.Enabled = true
+	rays.Intensity = 0.07
+	rays.Spread = 0.58
+	rays.Parent = Lighting
 
-	if not realArenas:FindFirstChild("Trial") then
-		local trialModel = Instance.new("Model")
-		trialModel.Name = "Trial"
-		local pos = GameConfig.DungeonArenas.Trial
-		local floor = createPart({
-			Name = "TrialFloor",
-			Size = Vector3.new(116, 4, 116),
-			Position = pos - Vector3.new(0, 5, 0),
-			Color = Color3.fromRGB(58, 76, 112),
-			Parent = trialModel,
-		})
-		createPart({
-			Name = "TrialRing",
-			Size = Vector3.new(0.18, 86, 86),
-			CFrame = CFrame.new(pos.X, pos.Y - 2.9, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = Color3.fromRGB(72, 198, 255),
-			Material = Enum.Material.Neon,
-			Transparency = 0.65,
-			CanCollide = false,
-			Shape = Enum.PartType.Cylinder,
-			Parent = trialModel,
-		})
-		for i = 1, 8 do
-			local ang = (i - 1) * (math.pi * 2 / 8)
-			local px = pos.X + math.cos(ang) * 52
-			local pz = pos.Z + math.sin(ang) * 52
-			createPart({
-				Name = "TrialPillar_" .. tostring(i),
-				Size = Vector3.new(4, 18, 4),
-				Position = Vector3.new(px, pos.Y + 6, pz),
-				Color = Color3.fromRGB(72, 198, 255),
-				Material = Enum.Material.Neon,
-				Parent = trialModel,
-			})
-		end
-		trialModel.PrimaryPart = floor
-		trialModel.Parent = realArenas
-	end
+	local terrain = Workspace.Terrain
 
-	if not realArenas:FindFirstChild("Raid") then
-		local raidModel = Instance.new("Model")
-		raidModel.Name = "Raid"
-		local pos = GameConfig.DungeonArenas.Raid
-		local floor = createPart({
-			Name = "RaidFloor",
-			Size = Vector3.new(132, 4, 132),
-			Position = pos - Vector3.new(0, 5, 0),
-			Color = Color3.fromRGB(68, 42, 56),
-			Parent = raidModel,
-		})
-		createPart({
-			Name = "RaidRing",
-			Size = Vector3.new(0.18, 96, 96),
-			CFrame = CFrame.new(pos.X, pos.Y - 2.9, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = Color3.fromRGB(248, 72, 92),
-			Material = Enum.Material.Neon,
-			Transparency = 0.60,
-			CanCollide = false,
-			Shape = Enum.PartType.Cylinder,
-			Parent = raidModel,
-		})
-		for i = 1, 8 do
-			local ang = (i - 1) * (math.pi * 2 / 8)
-			local px = pos.X + math.cos(ang) * 58
-			local pz = pos.Z + math.sin(ang) * 58
-			createPart({
-				Name = "RaidPillar_" .. tostring(i),
-				Size = Vector3.new(4.5, 20, 4.5),
-				Position = Vector3.new(px, pos.Y + 7, pz),
-				Color = Color3.fromRGB(248, 72, 92),
-				Material = Enum.Material.Neon,
-				Parent = raidModel,
-			})
-		end
-		raidModel.PrimaryPart = floor
-		raidModel.Parent = realArenas
-	end
+	-- Cohesive terrain palette: warm-neutral stone, deeper greens, non-neon water.
+	terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(92, 116, 70))
+	terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(102, 128, 78))
+	terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(120, 118, 115))
+	terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(116, 102, 76))
+	terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(86, 92, 106))
+	terrain:SetMaterialColor(Enum.Material.Pavement, Color3.fromRGB(154, 150, 142))
+	terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(156, 140, 110))
+	terrain.WaterColor = Color3.fromRGB(40, 88, 108)
+	terrain.WaterTransparency = 0.50
+	terrain.WaterReflectance = 0.30
+
+	local clouds = terrain:FindFirstChildOfClass("Clouds") or Instance.new("Clouds")
+	clouds.Enabled = true
+	clouds.Cover = 0.34
+	clouds.Density = 0.38
+	clouds.Color = Color3.fromRGB(240, 234, 226)
+	clouds.Parent = terrain
 end
 
 -- ============================================================================
@@ -274,7 +215,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(72, 132, 228), ArmColor = Color3.fromRGB(72, 132, 228), LegColor = Color3.fromRGB(42, 46, 58),
 		BeltColor = Color3.fromRGB(255, 214, 72), Weapon = "SpiritSword", WeaponColor = Color3.fromRGB(72, 218, 255), WeaponNeon = true,
 	},
-	DB_Vegeta = {
+	Vegeta = {
 		HairColor = Color3.fromRGB(24, 26, 34), HairStyle = "TallVegeta", EyeStyle = "Fierce",
 		TorsoColor = Color3.fromRGB(238, 242, 248), ArmColor = Color3.fromRGB(42, 78, 178), LegColor = Color3.fromRGB(42, 78, 178),
 		BeltColor = Color3.fromRGB(245, 198, 62),
@@ -284,7 +225,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(58, 52, 98), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(46, 42, 82),
 		BeltColor = Color3.fromRGB(255, 198, 72), Weapon = "Orb", WeaponColor = Color3.fromRGB(178, 68, 245), WeaponNeon = true,
 	},
-	DB_Goku = {
+	Goku = {
 		HairColor = Color3.fromRGB(24, 24, 30), HairStyle = "SpikyGoku", EyeStyle = "Fierce",
 		TorsoColor = Color3.fromRGB(238, 114, 38), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(238, 114, 38),
 		BeltColor = Color3.fromRGB(32, 82, 198),
@@ -316,7 +257,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(146, 118, 72), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(108, 86, 56),
 		BeltColor = Color3.fromRGB(255, 168, 52), Weapon = "Slingshot", WeaponColor = Color3.fromRGB(132, 82, 42),
 	},
-	OP_Chopper = {
+	Chopper = {
 		SkinColor = Color3.fromRGB(218, 168, 118), HairColor = Color3.fromRGB(238, 124, 166), HairStyle = "Bald",
 		Headgear = "ChopperHat", EyeStyle = "Fierce",
 		TorsoColor = Color3.fromRGB(110, 198, 255), ArmColor = Color3.fromRGB(218, 168, 118), LegColor = Color3.fromRGB(162, 68, 78),
@@ -327,7 +268,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(72, 168, 232), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(48, 82, 152),
 		BeltColor = Color3.fromRGB(255, 216, 72), Weapon = "Staff", WeaponColor = Color3.fromRGB(92, 198, 255), WeaponNeon = true,
 	},
-	OP_Sanji = {
+	Sanji = {
 		HairColor = Color3.fromRGB(248, 218, 78), HairStyle = "SweptBang", EyeStyle = "Fierce",
 		TorsoColor = Color3.fromRGB(34, 38, 52), ArmColor = Color3.fromRGB(34, 38, 52), LegColor = Color3.fromRGB(30, 34, 46),
 		BeltColor = Color3.fromRGB(232, 192, 56), Weapon = "IfritFlame", WeaponColor = Color3.fromRGB(82, 198, 255), WeaponNeon = true,
@@ -342,7 +283,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(240, 212, 72), ArmColor = Color3.fromRGB(32, 34, 44), LegColor = Color3.fromRGB(42, 54, 96),
 		BeltColor = Color3.fromRGB(115, 245, 255), Weapon = "Nodachi", WeaponColor = Color3.fromRGB(115, 245, 255), WeaponNeon = true,
 	},
-	OP_Zoro = {
+	Zoro = {
 		HairColor = Color3.fromRGB(54, 178, 86), HairStyle = "ShortCut", EyeStyle = "Scar",
 		TorsoColor = Color3.fromRGB(36, 98, 56), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(32, 36, 44),
 		BeltColor = Color3.fromRGB(198, 52, 62), Weapon = "TripleKatana", WeaponColor = Color3.fromRGB(186, 128, 245),
@@ -364,7 +305,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(238, 240, 248), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(48, 38, 34),
 		BeltColor = Color3.fromRGB(255, 86, 86), Weapon = "Saber", WeaponColor = Color3.fromRGB(255, 78, 86), WeaponNeon = true,
 	},
-	OP_Luffy = {
+	Luffy = {
 		HairColor = Color3.fromRGB(24, 24, 30), HairStyle = "ShortCut", Headgear = "StrawHat", EyeStyle = "Fierce",
 		TorsoColor = Color3.fromRGB(224, 52, 56), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(52, 92, 178),
 		BeltColor = Color3.fromRGB(248, 212, 72),
@@ -448,7 +389,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(255, 255, 255), ArmColor = Color3.fromRGB(255, 255, 255), LegColor = Color3.fromRGB(28, 30, 44),
 		BeltColor = Color3.fromRGB(198, 92, 255), Weapon = "Katana", WeaponColor = Color3.fromRGB(218, 112, 255), WeaponNeon = true,
 	},
-	JJK_Gojo = {
+	Gojo = {
 		HairColor = Color3.fromRGB(238, 244, 255), HairStyle = "TallVegeta", Headgear = "Blindfold", EyeStyle = "Blindfold",
 		TorsoColor = Color3.fromRGB(26, 32, 48), ArmColor = Color3.fromRGB(26, 32, 48), LegColor = Color3.fromRGB(22, 26, 40),
 		BeltColor = Color3.fromRGB(82, 182, 255), Weapon = "Orb", WeaponColor = Color3.fromRGB(86, 198, 255), WeaponNeon = true,
@@ -458,7 +399,7 @@ local UNIT_STYLES: { [string]: UnitVisualStyle } = {
 		TorsoColor = Color3.fromRGB(28, 36, 56), ArmColor = Color3.fromRGB(28, 36, 56), LegColor = Color3.fromRGB(24, 28, 44),
 		BeltColor = Color3.fromRGB(192, 92, 255), Weapon = "Orb", WeaponColor = Color3.fromRGB(192, 82, 255), WeaponNeon = true,
 	},
-	JJK_Sukuna = {
+	Sukuna = {
 		HairColor = Color3.fromRGB(238, 124, 142), HairStyle = "SpikyWild", EyeStyle = "Crimson",
 		TorsoColor = Color3.fromRGB(238, 234, 236), ArmColor = COLOR_SKIN, LegColor = Color3.fromRGB(32, 28, 38),
 		BeltColor = Color3.fromRGB(188, 38, 52), Weapon = "Orb", WeaponColor = Color3.fromRGB(245, 56, 82), WeaponNeon = true,
@@ -603,7 +544,7 @@ local function addHairAndHeadgear(model: Model, headPart: BasePart, headCenter: 
 	addWeldedPart(model, headPart, "HairOrCrown", crownSize * scale, headCenter * CFrame.new(crownPos), crownColor, hairMat)
 
 	if hairStyle == "SpikyGoku" or hairStyle == "SpikyWild" then
-		local spikes = {
+		local spikes: { { Offset: Vector3, Size: Vector3, Rot: Vector3 } } = {
 			{ Offset = Vector3.new(-0.72, 0.55, 0.05), Size = Vector3.new(0.95, 0.45, 0.72), Rot = Vector3.new(0, 0, 28) },
 			{ Offset = Vector3.new(0.76, 0.45, 0.05), Size = Vector3.new(0.95, 0.45, 0.72), Rot = Vector3.new(0, 0, -24) },
 			{ Offset = Vector3.new(-0.42, 0.92, 0.12), Size = Vector3.new(0.68, 0.78, 0.68), Rot = Vector3.new(-10, 0, 20) },
@@ -623,7 +564,7 @@ local function addHairAndHeadgear(model: Model, headPart: BasePart, headCenter: 
 			)
 		end
 	elseif hairStyle == "TallVegeta" or hairStyle == "StarSpiky" then
-		local tallSpikes = {
+		local tallSpikes: { { Offset: Vector3, Size: Vector3, Rot: Vector3 } } = {
 			{ Offset = Vector3.new(0, 1.15, 0.08), Size = Vector3.new(0.85, 1.15, 0.85), Rot = Vector3.new(-8, 0, 0) },
 			{ Offset = Vector3.new(-0.46, 0.96, 0.08), Size = Vector3.new(0.55, 0.9, 0.65), Rot = Vector3.new(0, 0, 22) },
 			{ Offset = Vector3.new(0.46, 0.96, 0.08), Size = Vector3.new(0.55, 0.9, 0.65), Rot = Vector3.new(0, 0, -22) },
@@ -766,7 +707,7 @@ local function buildBlockyUnitRig(unitDef: Types.UnitDefinition, parent: Instanc
 	model.Name = unitDef.Id
 	model:SetAttribute("UnitId", unitDef.Id)
 	model:SetAttribute("Rarity", unitDef.Rarity)
-	model:SetAttribute("WorldId", unitDef.WorldId)
+	model:SetAttribute("Series", unitDef.Series)
 	model:SetAttribute("IsEvolvedForm", unitDef.IsEvolvedForm)
 
 	local rootCF = CFrame.new(0, 3 * scale, 0)
@@ -852,17 +793,17 @@ function MockWorldBuilder.BuildIfMissing()
 	isBuilt = true
 
 	if Workspace:GetAttribute("WorldLayoutVersion") ~= WORLD_LAYOUT_VERSION then
-		for _, folderName in ipairs({ "Lobby", "DungeonArenas" }) do
+		for _, folderName in ipairs({ "Lobby", "DungeonArenas", "MineZones", "TowerArenas" }) do
 			local oldFolder = Workspace:FindFirstChild(folderName)
-			if oldFolder then
+			if oldFolder and not (folderName == "Lobby" and oldFolder:GetAttribute("IsCustomBlenderLobby") == true) then
 				oldFolder:Destroy()
 			end
 		end
 		Workspace:SetAttribute("WorldLayoutVersion", WORLD_LAYOUT_VERSION)
 	end
 
-	-- Always ensure deprecated open-world/mining/enemy folders are purged
-	for _, removedName in ipairs({ "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "Enemies", "Mobs", "Bosses", "ClientEnemyVisuals" }) do
+	-- Always ensure deprecated open-world/mining/dungeon/old-lobby folders are purged
+	for _, removedName in ipairs({ "Lobby", "SpawnLocation", "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone", "DungeonArenas", "Enemies", "Mobs", "Bosses", "ClientEnemyVisuals" }) do
 		local stale = Workspace:FindFirstChild(removedName)
 		if stale then
 			stale:Destroy()
@@ -878,19 +819,10 @@ function MockWorldBuilder.BuildIfMissing()
 		end
 	end
 
-	-- Remove Studio template Baseplate & root SpawnLocation so players spawn cleanly on South Main Road
-	local templateBaseplate = Workspace:FindFirstChild("Baseplate")
-	if templateBaseplate and templateBaseplate:IsA("BasePart") then
-		templateBaseplate:Destroy()
-	end
-	local templateSpawn = Workspace:FindFirstChild("SpawnLocation")
-	if templateSpawn and templateSpawn:IsA("SpawnLocation") then
-		templateSpawn:Destroy()
-	end
-
 	setupDarkFantasyLighting()
-	LobbyHubBuilder.BuildIfMissing(Workspace)
-	buildDungeonArenasIfMissing()
+	-- Replaced by SpawnPlazaBuilder (new Spawn Plaza at (360, 140, 0))
+	-- LobbyHubBuilder.BuildIfMissing(Workspace)
+	TowerAndMineBuilder.BuildAll(Workspace)
 	buildAssetsIfMissing()
 end
 

@@ -325,8 +325,9 @@ function WestVillageBuilder.Build(lobbyRoot: Instance)
 		{ Vector3.new(-96, 0, -110), 1.25 },
 		{ Vector3.new(-82, 0, -104), 1.35 },
 	}) do
-		Utils.BuildDarkPineTree(village, "VillagePine_" .. tostring(i), pt[1], pt[2], i * 7)
-		Utils.BuildGrassTuftCluster(village, pt[1] + Vector3.new(3, 0, 2), 1.1, i * 19)
+		local position, scale = pt[1] :: Vector3, pt[2] :: number
+		Utils.BuildDarkPineTree(village, "VillagePine_" .. tostring(i), position, scale, i * 7)
+		Utils.BuildGrassTuftCluster(village, position + Vector3.new(3, 0, 2), 1.1, i * 19)
 	end
 
 	village.Parent = lobbyRoot

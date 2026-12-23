@@ -10,17 +10,20 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local AnimeTheme = require(script.Parent.Parent.AnimeTheme)
+local UITheme = require(script.Parent.Parent.UITheme)
+local Palette = UITheme.Palette
 local AnimeIcons = require(script.Parent.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.Parent.LivingUIMotion)
 local UIComponents = require(script.Parent.Parent.UIComponents)
 local PortraitAndIconRenderer = require(script.Parent.Parent.PortraitAndIconRenderer)
 local GlassPrimitives = require(script.Parent.GlassPrimitives)
 local UnitShowcaseRoom = require(script.Parent.UnitShowcaseRoom)
+local UnitView = require(script.Parent.Parent.StationUnitUI)
 
 export type UnitsSubMode = "Units" | "Gear"
 export type UnitFilterMode = "All" | "Squad" | "Mythical+" | "DragonBall" | "OnePiece" | "JujutsuKaisen"
 export type UnitSortMode = "Power" | "Rarity" | "Level"
-export type EquipFilterMode = "All" | "Weapon" | "Necklace"
+export type EquipFilterMode = "All" | "Weapon" | "Necklace" | "Relic"
 
 export type UnitsTabPanelHandle = {
 	Root: Frame,
@@ -35,7 +38,15 @@ type RenderedUnitCardEntry = {
 	UnitId: string,
 	CardButton: TextButton,
 	RarityStroke: GlassPrimitives.RarityStrokeHandle,
+	HoverHandle: GlassPrimitives.HoverScaleHandle,
+	SelectionGlow: UIStroke,
 	RarityName: string,
+	NameLabel: TextLabel,
+	NameEffectCleanup: (() -> ())?,
+	SelectedStrokeCleanup: (() -> ())?,
+	SelectedEmbersCleanup: (() -> ())?,
+	SelectedAuraCleanup: (() -> ())?,
+	EmberFxLayer: Frame,
 	PhaseDeg: number,
 	PortraitHolder: Frame,
 	LVLabel: TextLabel,
@@ -51,10 +62,12 @@ type SquadSlotRef = {
 	Index: number,
 	Button: TextButton,
 	RarityStroke: GlassPrimitives.RarityStrokeHandle,
-	Spotlight: Frame,
+	NameScrim: Frame,
+	EmptyStroke: UIStroke,
 	PortraitHolder: Frame,
 	SlotNumLabel: TextLabel,
 	PotLabel: TextLabel,
+	PotStroke: UIStroke,
 	LevelLabel: TextLabel,
 	EmptyLabel: TextLabel,
 	CurrentGUID: string?,
@@ -73,6 +86,12 @@ local RARITY_ORDER: { [string]: number } = {
 	Mythical = 6,
 	Secret = 7,
 	Craft = 8,
+}
+
+-- Accent names let rarity strokes use UITheme.StrokePresets.ByAccent (bible §1.4).
+local RARITY_ACCENT_NAME: { [string]: string } = {
+	Common = "Silver", Uncommon = "Green", Rare = "Blue", Epic = "Purple",
+	Legendary = "Gold", Mythical = "Magenta", Secret = "Red", Craft = "Bronze",
 }
 
 local RARITY_SHORT_CODE: { [string]: string } = {
@@ -117,19 +136,22 @@ local SORT_OPTION_LABELS: { [UnitSortMode]: string } = {
 }
 
 local TIER_COLORS: { [number]: { Border: Color3, Bg: Color3, Label: string } } = {
-	[1] = { Border = Color3.fromHex("#38BDF8"), Bg = Color3.fromHex("#091926"), Label = "TIER 1 GEAR" },
-	[2] = { Border = Color3.fromHex("#C084FC"), Bg = Color3.fromHex("#180C29"), Label = "TIER 2 GEAR" },
-	[3] = { Border = Color3.fromHex("#FBBF24"), Bg = Color3.fromHex("#211607"), Label = "TIER 3 GEAR" },
+	[1] = { Border = AnimeTheme.Colors.AccentCyan, Bg = UITheme.TintedSurface(Palette.Accents.Cyan, 0.45), Label = "TIER 1 GEAR" },
+	[2] = { Border = AnimeTheme.Colors.AccentViolet, Bg = UITheme.TintedSurface(Palette.Accents.Purple, 0.55), Label = "TIER 2 GEAR" },
+	[3] = { Border = Palette.Accents.Gold.Base, Bg = UITheme.TintedSurface(Palette.Accents.Gold, 0.45), Label = "TIER 3 GEAR" },
 }
 
 local SLOT_ART_KEYS: { [Types.EquipmentSlot]: string } = {
 	Weapon = "Equip_Weapon",
 	Necklace = "Equip_Necklace",
+	-- TODO_ICON: IconRelicSlotStarRail
+	Relic = "Item_HakiCrystal",
 }
 
 local SLOT_STAT_LABEL: { [Types.EquipmentSlot]: string } = {
 	Weapon = "DMG",
 	Necklace = "HP",
+	Relic = "HP",
 }
 
 local RANK_SCORE: { [string]: number } = {
@@ -265,6 +287,19 @@ local function formatPassiveBonusText(def: Types.UnitDefinition?): string
 	if not def then
 		return "--"
 	end
+	local meta = def :: {
+		Passive: { Name: string?, Description: string? }?,
+		Role: string?,
+		AttackRangeType: string?,
+		AttackRangeStuds: number?,
+		TargetPriority: string?,
+	}
+	if meta.Passive and type(meta.Passive.Description) == "string" and meta.Passive.Description ~= "" then
+		local rolePrefix = if type(meta.Role) == "string" and meta.Role ~= ""
+			then string.format("[%s · %s] ", meta.Role, meta.AttackRangeType or "Melee")
+			else ""
+		return rolePrefix .. meta.Passive.Description
+	end
 	local pct = math.floor((def.PassiveValue or 0) * 100 + 0.5)
 	if def.PassiveType == "DamagePct" then
 		return string.format("+%d%% Damage", pct)
@@ -279,7 +314,64 @@ local function formatPassiveBonusText(def: Types.UnitDefinition?): string
 	elseif def.PassiveType == "TowerCoinPct" then
 		return string.format("+%d%% TowerCoin", pct)
 	end
+	if pct == 0 then
+		return def.PassiveName or "Tactical Passive"
+	end
 	return string.format("+%d%% %s", pct, def.PassiveType)
+end
+
+-- Bible §2.5 grade chips: S gold, A purple, B green, C teal, D muted on InsetDeep.
+local GRADE_ACCENTS: { [string]: UITheme.AccentSpec } = {
+	S = UITheme.Palette.Accents.Gold,
+	A = UITheme.Palette.Accents.Purple,
+	B = UITheme.Palette.Accents.Green,
+	C = UITheme.Palette.Accents.Teal,
+}
+
+local function getGradeVisual(rank: string?): (Color3, Color3)
+	local letter = string.upper(tostring(rank or "D"))
+	local accent = GRADE_ACCENTS[letter]
+	if not accent then
+		return UITheme.Palette.Text.Muted, UITheme.Palette.Surfaces.InsetDeep
+	end
+	-- Star Rail dark-slate backing (bible §2.5): colored letter/border on InsetDeep.
+	return accent.Base, UITheme.Palette.Surfaces.InsetDeep
+end
+
+-- Bible §4.9: Manga Hard Contrast plate behind each main panel. The plate is a
+-- sibling of the panel frame under the hub ScreenGui, which uses
+-- ZIndexBehavior.Sibling (render is subtree-atomic), so the plate must sit one
+-- ZIndex BELOW the panel frame; at an equal ZIndex it would paint over every
+-- child of the panel no matter the child's own ZIndex.
+local function makeChamferPanel(host: Instance, panel: GlassPrimitives.GlassPanelHandle, accentRuleColor: Color3?): GlassPrimitives.AngledPlateHandle
+	local plate = GlassPrimitives.CreateAngledPlate(host, {
+		Name = panel.Frame.Name .. "Chamfer",
+		Style = "Panel",
+		Size = panel.Frame.Size,
+		Position = panel.Frame.Position,
+		AnchorPoint = panel.Frame.AnchorPoint,
+		ZIndex = panel.Frame.ZIndex - 1,
+		ShowHardShadow = true,
+		BackgroundColor = UITheme.Palette.Surfaces.Panel,
+		BackgroundGradient = UITheme.Gradients.Glass.Color,
+		BackgroundTransparency = 0.06,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.CardOutline.Transparency,
+		AccentRuleColor = accentRuleColor or UITheme.Palette.Accents.Gold.Base,
+	})
+	local hairline = Instance.new("UIStroke")
+	hairline.Name = "InnerHairline"
+	hairline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	hairline.LineJoinMode = Enum.LineJoinMode.Round
+	hairline.Color = UITheme.StrokePresets.Hairline.Color
+	hairline.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	hairline.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	hairline.Parent = plate.Fill
+	panel.Corner.CornerRadius = UITheme.Radii.Sharp
+	panel.Frame.BackgroundTransparency = 1
+	panel.Stroke.Enabled = false
+	return plate
 end
 
 local function computeUnitPower(unit: Types.UnitInstance, profile: Types.PlayerProfileData): number
@@ -310,6 +402,7 @@ function UnitsTabPanel.Create(
 	local isPanelVisible = false
 	local isActionBusy = false
 	local subMode: UnitsSubMode = "Units"
+	local pickFor: string? = nil
 	local filterIdx = 1
 	local sortIdx = 1
 	local searchQuery = ""
@@ -325,7 +418,86 @@ function UnitsTabPanel.Create(
 	local squadSlots: { SquadSlotRef } = {}
 	local activeSellPopup: TextButton? = nil
 	local activePresetsPopup: TextButton? = nil
+	local activePassivePopup: TextButton? = nil
+	local currentPassiveDef: Types.UnitDefinition? = nil
 	local sellPopupOpen = false
+
+	-- Panel-scope motion registry: every attach helper's cleanup() is stored here
+	-- and invoked exactly once before effects are re-attached, so a refresh,
+	-- selection change or close can never accumulate gradients or loop entries.
+	local effectCleanups: { () -> () } = {}
+	local function clearAllEffectCleanups()
+		for _, stop in ipairs(effectCleanups) do
+			stop()
+		end
+		table.clear(effectCleanups)
+	end
+	local function clearAllCardEffectCleanups()
+		for _, entry in ipairs(renderedUnitCards) do
+			if entry.NameEffectCleanup then
+				entry.NameEffectCleanup()
+				entry.NameEffectCleanup = nil
+			end
+			if entry.SelectedStrokeCleanup then
+				entry.SelectedStrokeCleanup()
+				entry.SelectedStrokeCleanup = nil
+			end
+			if entry.SelectedEmbersCleanup then
+				entry.SelectedEmbersCleanup()
+				entry.SelectedEmbersCleanup = nil
+			end
+			if entry.SelectedAuraCleanup then
+				entry.SelectedAuraCleanup()
+				entry.SelectedAuraCleanup = nil
+			end
+		end
+	end
+
+	-- Key (GUID|UnitId|rarity) of the unit whose panel effects are currently
+	-- attached. Effects re-attach only when this key changes, so a periodic
+	-- profile-sync refresh keeps the gradients' phase instead of restarting them.
+	local attachedEffectKey: string? = nil
+
+	-- Living-motion color sequences: 5 symmetric stops so the rotating stroke /
+	-- flowing text loops seamlessly at any phase. Colors come 100% from the palette.
+	local function accentTextSequence(accent: UITheme.AccentSpec): ColorSequence
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, accent.Base),
+			ColorSequenceKeypoint.new(0.25, accent.Light),
+			ColorSequenceKeypoint.new(0.50, Palette.Text.Primary),
+			ColorSequenceKeypoint.new(0.75, accent.Light),
+			ColorSequenceKeypoint.new(1.00, accent.Base),
+		})
+	end
+	-- Đợt 2.7 multi-hue rarity names: closed ColorSequence (first color repeated
+	-- at 1.00) so AttachFlowingTextGradient's phase-shift loop never snaps. All
+	-- colors come from the UITheme palette.
+	local function rarityTextSequence(rarity: string): ColorSequence
+		if rarity == "Mythical" or rarity == "Craft" then
+			return UITheme.RainbowSequence
+		end
+		local colors: { Color3 }
+		if rarity == "Uncommon" then
+			colors = { Palette.Accents.Green.Base, Palette.Accents.Teal.Base, Palette.Accents.Green.Light, Palette.Accents.Teal.Light }
+		elseif rarity == "Rare" then
+			colors = { Palette.Accents.Blue.Base, Palette.Accents.Cyan.Base, Palette.Accents.Blue.Light, Palette.Accents.Cyan.Light }
+		elseif rarity == "Epic" then
+			colors = { Palette.Accents.Purple.Base, Palette.Accents.Magenta.Base, Palette.Accents.Purple.Light, Palette.Accents.Magenta.Light }
+		elseif rarity == "Legendary" then
+			colors = { Palette.Accents.Gold.Dark, Palette.Accents.Gold.Base, Palette.Accents.Gold.Light, Palette.Text.Primary }
+		elseif rarity == "Secret" then
+			colors = { Palette.Accents.Red.Dark, Palette.Accents.Red.Base, Palette.Accents.Magenta.Base, Palette.Accents.Gold.Base }
+		else -- Common and any unknown rarity
+			colors = { Palette.Accents.Silver.Dark, Palette.Accents.Silver.Base, Palette.Text.Primary, Palette.Accents.Silver.Base }
+		end
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, colors[1]),
+			ColorSequenceKeypoint.new(0.25, colors[2]),
+			ColorSequenceKeypoint.new(0.50, colors[3]),
+			ColorSequenceKeypoint.new(0.75, colors[4]),
+			ColorSequenceKeypoint.new(1.00, colors[1]),
+		})
+	end
 
 	-- ========================================================================
 	-- CENTER STAGE: DRAG-TO-ROTATE HIT AREA + TOWER FALLBACK VIEWPORT + HOTBAR
@@ -345,30 +517,45 @@ function UnitsTabPanel.Create(
 	towerFallbackHolder.AnchorPoint = Vector2.new(0.5, 0.5)
 	towerFallbackHolder.Position = UDim2.fromScale(0.505, 0.43)
 	towerFallbackHolder.Size = UDim2.new(0.36, 0, 0.64, 0)
-	towerFallbackHolder.BackgroundTransparency = 1
+	towerFallbackHolder.BackgroundColor3 = UITheme.Effects.Bevel.Color
+	towerFallbackHolder.BackgroundTransparency = 0.08
+	towerFallbackHolder.ClipsDescendants = true
 	towerFallbackHolder.Visible = false
 	towerFallbackHolder.ZIndex = 44
 	towerFallbackHolder.Parent = root
+	AnimeTheme.AddCorner(towerFallbackHolder, UDim.new(0, 14))
+	local fbGalaxyGrad = Instance.new("UIGradient")
+	fbGalaxyGrad.Name = "FallbackGalaxyGradient"
+	fbGalaxyGrad.Rotation = UITheme.Gradients.Shell.Rotation
+	fbGalaxyGrad.Color = UITheme.Gradients.Shell.Color
+	fbGalaxyGrad.Parent = towerFallbackHolder
+
+	AnimeIcons.CreateImage(towerFallbackHolder, "Inventory_Galaxy", {
+		Name = "FallbackGalaxyArt",
+		ScaleType = Enum.ScaleType.Crop,
+		KeepAspectRatio = false,
+		DropShadow = false,
+		ZIndex = 44,
+	})
 
 	local dragHintLabel = Instance.new("TextLabel")
 	dragHintLabel.Name = "DragHintLabel"
 	dragHintLabel.AnchorPoint = Vector2.new(0.5, 1)
-	dragHintLabel.Position = UDim2.new(0.51, 0, 1, -136)
-	dragHintLabel.Size = UDim2.fromOffset(146, 20)
-	dragHintLabel.BackgroundColor3 = Color3.fromRGB(13, 15, 26)
-	dragHintLabel.BackgroundTransparency = 0.55
-	dragHintLabel.Font = Enum.Font.BuilderSansBold
-	dragHintLabel.TextSize = 12
-	dragHintLabel.TextColor3 = Color3.fromRGB(214, 220, 236)
-	dragHintLabel.TextTransparency = 0.15
-	dragHintLabel.Text = "Drag 360"
+	dragHintLabel.Position = UDim2.new(0.51, 0, 1, -152)
+	dragHintLabel.Size = UDim2.fromOffset(188, 22)
+	dragHintLabel.BackgroundColor3 = Palette.Surfaces.Inset
+	dragHintLabel.BackgroundTransparency = 0.42
+	dragHintLabel.Font = UITheme.Fonts.Secondary
+	dragHintLabel.TextSize = 11
+	dragHintLabel.TextColor3 = Palette.Text.Secondary
+	dragHintLabel.TextStrokeTransparency = 1
+	dragHintLabel.Text = "‹  DRAG TO ROTATE 360°  ›"
 	dragHintLabel.ZIndex = 45
 	dragHintLabel.Parent = root
 	local dhC = Instance.new("UICorner")
-	dhC.CornerRadius = UDim.new(0.5, 0)
+	dhC.CornerRadius = UITheme.Radii.Pill
 	dhC.Parent = dragHintLabel
-	GlassPrimitives.ApplyTextStroke(dragHintLabel, 1.2, Color3.fromRGB(5, 4, 10))
-	dragHintLabel.Parent = root
+	AnimeTheme.AddGlassStroke(dragHintLabel, Palette.Surfaces.Edge, 1.0, 0.55)
 
 	-- Pointer drag logic for 3D unit showcase
 	local isPointerDragging = false
@@ -405,23 +592,32 @@ function UnitsTabPanel.Create(
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.51, 0, 1, -12),
 		Size = UDim2.fromOffset(370, 118),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0,
+		BackgroundGradient = UITheme.Gradients.Glass.Color,
+		BackgroundGradientTransparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.00, 0.10),
+			NumberSequenceKeypoint.new(0.50, 0.16),
+			NumberSequenceKeypoint.new(1.00, 0.12),
+		}),
+		BackgroundGradientRotation = 125,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.CardOutline.Transparency,
+		ShowGlow = false,
 		ZIndex = 47,
 	})
+	makeChamferPanel(root, hotbarPanel)
 
 	local hotbarTitle = Instance.new("TextLabel")
 	hotbarTitle.Position = UDim2.fromOffset(14, 8)
 	hotbarTitle.Size = UDim2.new(1, -28, 0, 18)
 	hotbarTitle.BackgroundTransparency = 1
-	hotbarTitle.Font = Enum.Font.BuilderSansExtraBold
-	hotbarTitle.TextSize = 13
+	hotbarTitle.Font = UITheme.Fonts.Primary
+	hotbarTitle.TextSize = UITheme.Typography.Scale.Caption.Size
 	hotbarTitle.TextXAlignment = Enum.TextXAlignment.Left
-	hotbarTitle.TextColor3 = AnimeTheme.Colors.TextSecondary
+	hotbarTitle.TextColor3 = Palette.Text.Secondary
 	hotbarTitle.Text = "SQUAD (0/4)"
 	hotbarTitle.ZIndex = 48
 	hotbarTitle.Parent = hotbarPanel.Frame
@@ -450,15 +646,24 @@ function UnitsTabPanel.Create(
 		Name = "UnitsLeftColumn",
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.new(0.29, -12, 1, -18),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0,
+		BackgroundGradient = UITheme.Gradients.Glass.Color,
+		BackgroundGradientTransparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.00, 0.10),
+			NumberSequenceKeypoint.new(0.50, 0.16),
+			NumberSequenceKeypoint.new(1.00, 0.12),
+		}),
+		BackgroundGradientRotation = 125,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.CardOutline.Transparency,
+		ShowGlow = false,
 		ClipsDescendants = true,
 		ZIndex = 46,
 	})
+	makeChamferPanel(root, leftPanel)
 
 	-- Row 1: Search Box + Sub-mode toggle ("Units" | "Gear")
 	local topRow1 = Instance.new("Frame")
@@ -468,17 +673,19 @@ function UnitsTabPanel.Create(
 	topRow1.ZIndex = 47
 	topRow1.Parent = leftPanel.Frame
 
-	local searchPanel = GlassPrimitives.CreateGlassPanel(topRow1, {
+	local searchPanel = GlassPrimitives.CreateAngledPlate(topRow1, {
 		Name = "SearchPanel",
-		Size = UDim2.new(1, -126, 1, 0),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 6),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
+		Style = "Stat",
+		Size = UDim2.fromScale(1, 1),
 		ZIndex = 47,
+		ShowHardShadow = true,
+		BackgroundColor = UITheme.Palette.Surfaces.InsetDeep,
+		BackgroundTransparency = 0.04,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 	})
+	-- TODO_ICON: IconSearchStarRail
 	AnimeIcons.CreateImage(searchPanel.Frame, "Icon_SearchGlass", {
 		Name = "SearchIcon",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -491,19 +698,16 @@ function UnitsTabPanel.Create(
 	searchInput.Position = UDim2.fromOffset(30, 0)
 	searchInput.Size = UDim2.new(1, -38, 1, 0)
 	searchInput.BackgroundTransparency = 1
-	searchInput.Font = Enum.Font.BuilderSansBold
-	searchInput.TextSize = 14
+	searchInput.Font = UITheme.Fonts.Secondary
+	searchInput.TextSize = UITheme.Typography.Scale.Caption.Size
 	searchInput.TextXAlignment = Enum.TextXAlignment.Left
-	searchInput.TextColor3 = AnimeTheme.Colors.TextPrimary
-	searchInput.PlaceholderColor3 = Color3.fromRGB(148, 156, 174)
+	searchInput.TextColor3 = Palette.Text.Primary
+	searchInput.PlaceholderColor3 = Palette.Text.Muted
 	searchInput.PlaceholderText = "Search..."
 	searchInput.Text = ""
 	searchInput.ClearTextOnFocus = false
 	searchInput.ZIndex = 49
 	searchInput.Parent = searchPanel.Frame
-
-	local subUnitsBtn: GlassPrimitives.GlassButtonHandle
-	local subGearBtn: GlassPrimitives.GlassButtonHandle
 
 	-- Row 2 (Units): Enlarged Filter + Sort dropdown triggers
 	local unitsControlsRow = Instance.new("Frame")
@@ -513,8 +717,8 @@ function UnitsTabPanel.Create(
 	unitsControlsRow.ZIndex = 47
 	unitsControlsRow.Parent = leftPanel.Frame
 
-	local filterBtn: GlassPrimitives.GlassButtonHandle
-	local sortBtn: GlassPrimitives.GlassButtonHandle
+	local filterBtn: GlassPrimitives.AngledButtonHandle
+	local sortBtn: GlassPrimitives.AngledButtonHandle
 	local setFilterSortOpen: ((open: boolean) -> ())? = nil
 
 	-- Row 2 (Gear): Slot filter pills
@@ -534,32 +738,32 @@ function UnitsTabPanel.Create(
 
 	local gearFilterButtons: { [EquipFilterMode]: GlassPrimitives.GlassButtonHandle } = {}
 
-	-- Units Grid Container (strict 12px inner padding + #060608 obsidian bokeh grid host)
+	-- Units Grid Container (strict 12px inner padding + Surfaces.Void obsidian bokeh grid host)
 	local unitsViewContainer = Instance.new("Frame")
 	unitsViewContainer.Name = "UnitsGridView"
 	unitsViewContainer.Position = UDim2.fromOffset(12, 100)
 	unitsViewContainer.Size = UDim2.new(1, -24, 1, -112)
 	unitsViewContainer.BackgroundTransparency = 1
-	unitsViewContainer.ZIndex = 46
+	unitsViewContainer.ZIndex = 48
 	unitsViewContainer.Parent = leftPanel.Frame
 
 	local gridHost = Instance.new("Frame")
 	gridHost.Name = "UnitsGridObsidianHost"
 	gridHost.Position = UDim2.fromOffset(0, 0)
 	gridHost.Size = UDim2.new(1, 0, 1, -104)
-	gridHost.BackgroundColor3 = Color3.fromHex("#060608")
+	gridHost.BackgroundColor3 = Palette.Surfaces.Void
 	gridHost.BackgroundTransparency = 0.08
 	gridHost.BorderSizePixel = 0
 	gridHost.ClipsDescendants = true
-	gridHost.ZIndex = 46
+	gridHost.ZIndex = 48
 	gridHost.Parent = unitsViewContainer
 	local ghCorner = Instance.new("UICorner")
-	ghCorner.CornerRadius = UDim.new(0, 8)
+	ghCorner.CornerRadius = UITheme.Radii.Chip
 	ghCorner.Parent = gridHost
 	local ghStroke = Instance.new("UIStroke")
 	ghStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ghStroke.Color = Color3.fromHex("#2D2D3A")
-	ghStroke.Thickness = 1.0
+	ghStroke.Color = AnimeTheme.Colors.Divider
+	ghStroke.Thickness = UITheme.Metrics.StrokeHairline
 	ghStroke.Transparency = 0.35
 	ghStroke.Parent = gridHost
 
@@ -612,15 +816,16 @@ function UnitsTabPanel.Create(
 
 	local capBox = GlassPrimitives.CreateGlassPanel(unitsFooter, {
 		Position = UDim2.fromOffset(0, 2),
-		Size = UDim2.new(1, -122, 0, 34),
+		Size = UDim2.new(1, -118, 0, 34),
 		BackgroundColor = AnimeTheme.Colors.SlotBg,
 		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 6),
+		CornerRadius = UITheme.Radii.Chip,
 		StrokeColor = AnimeTheme.Colors.WellBorder,
 		StrokeThickness = 1.0,
 		StrokeTransparency = 0.45,
 		ZIndex = 47,
 	})
+	-- TODO_ICON: IconUnitBagStarRail
 	AnimeIcons.CreateImage(capBox.Frame, AnimeIcons.NavigationKeys.Inventory, {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
@@ -631,14 +836,14 @@ function UnitsTabPanel.Create(
 	capacityLabel.Position = UDim2.fromOffset(34, 0)
 	capacityLabel.Size = UDim2.new(1, -42, 1, 0)
 	capacityLabel.BackgroundTransparency = 1
-	capacityLabel.Font = Enum.Font.BuilderSansBold
-	capacityLabel.TextSize = 14
+	capacityLabel.Font = UITheme.Fonts.Secondary
+	capacityLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	capacityLabel.TextXAlignment = Enum.TextXAlignment.Left
 	capacityLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
 	capacityLabel.Text = "Units: 0 / 150"
 	capacityLabel.ZIndex = 48
 	capacityLabel.Parent = capBox.Frame
-	GlassPrimitives.ApplyTextConstraint(capacityLabel, 11, 14)
+	GlassPrimitives.ApplyTextConstraint(capacityLabel, 12, 15)
 
 	-- Gear View Container (Grid + Embedded Gear Inspector, 12px inner padding)
 	local gearViewContainer = Instance.new("Frame")
@@ -647,7 +852,7 @@ function UnitsTabPanel.Create(
 	gearViewContainer.Size = UDim2.new(1, -24, 1, -100)
 	gearViewContainer.BackgroundTransparency = 1
 	gearViewContainer.Visible = false
-	gearViewContainer.ZIndex = 46
+	gearViewContainer.ZIndex = 48
 	gearViewContainer.Parent = leftPanel.Frame
 
 	local gearScroll = Instance.new("ScrollingFrame")
@@ -678,9 +883,9 @@ function UnitsTabPanel.Create(
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 2, 1, -2),
 		Size = UDim2.new(1, -4, 0, 134),
-		BackgroundColor = Color3.fromRGB(0, 0, 0),
+		BackgroundColor = Palette.Surfaces.Scrim,
 		BackgroundTransparency = 0.42,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Chip,
 		StrokeColor = AnimeTheme.Colors.Equipment.Neon,
 		StrokeThickness = 1.2,
 		StrokeTransparency = 0.35,
@@ -690,9 +895,9 @@ function UnitsTabPanel.Create(
 	local gearIconSlot = GlassPrimitives.CreateGlassPanel(gearInspector.Frame, {
 		Position = UDim2.fromOffset(10, 10),
 		Size = UDim2.fromOffset(56, 56),
-		BackgroundColor = Color3.fromHex("#08080D"),
+		BackgroundColor = AnimeTheme.Colors.SlotBg,
 		BackgroundTransparency = 0.14,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Chip,
 		StrokeColor = AnimeTheme.Colors.Equipment.Neon,
 		StrokeThickness = 1.6,
 		StrokeTransparency = 0.12,
@@ -711,8 +916,8 @@ function UnitsTabPanel.Create(
 	gearDetailName.Position = UDim2.fromOffset(74, 8)
 	gearDetailName.Size = UDim2.new(1, -84, 0, 18)
 	gearDetailName.BackgroundTransparency = 1
-	gearDetailName.Font = Enum.Font.BuilderSansExtraBold
-	gearDetailName.TextSize = 14
+	gearDetailName.Font = UITheme.Fonts.Primary
+	gearDetailName.TextSize = UITheme.Typography.Scale.Caption.Size
 	gearDetailName.TextXAlignment = Enum.TextXAlignment.Left
 	gearDetailName.TextColor3 = AnimeTheme.Colors.TextPrimary
 	gearDetailName.Text = "Select Equipment"
@@ -725,8 +930,8 @@ function UnitsTabPanel.Create(
 	gearDetailStat.Position = UDim2.fromOffset(74, 27)
 	gearDetailStat.Size = UDim2.new(1, -84, 0, 16)
 	gearDetailStat.BackgroundTransparency = 1
-	gearDetailStat.Font = Enum.Font.BuilderSansExtraBold
-	gearDetailStat.TextSize = 12
+	gearDetailStat.Font = UITheme.Fonts.Primary
+	gearDetailStat.TextSize = UITheme.Typography.Scale.Caption.Size
 	gearDetailStat.TextXAlignment = Enum.TextXAlignment.Left
 	gearDetailStat.TextColor3 = AnimeTheme.Colors.TextGreen
 	gearDetailStat.Text = "--"
@@ -738,8 +943,8 @@ function UnitsTabPanel.Create(
 	gearDetailBonus.Position = UDim2.fromOffset(74, 44)
 	gearDetailBonus.Size = UDim2.new(1, -84, 0, 15)
 	gearDetailBonus.BackgroundTransparency = 1
-	gearDetailBonus.Font = Enum.Font.BuilderSansBold
-	gearDetailBonus.TextSize = 10
+	gearDetailBonus.Font = UITheme.Fonts.Secondary
+	gearDetailBonus.TextSize = UITheme.Typography.Scale.Micro.Size
 	gearDetailBonus.TextXAlignment = Enum.TextXAlignment.Left
 	gearDetailBonus.TextColor3 = AnimeTheme.Colors.TextSecondary
 	gearDetailBonus.Text = ""
@@ -751,8 +956,8 @@ function UnitsTabPanel.Create(
 	gearDetailOwner.Position = UDim2.fromOffset(10, 70)
 	gearDetailOwner.Size = UDim2.new(1, -20, 0, 15)
 	gearDetailOwner.BackgroundTransparency = 1
-	gearDetailOwner.Font = Enum.Font.BuilderSansBold
-	gearDetailOwner.TextSize = 11
+	gearDetailOwner.Font = UITheme.Fonts.Secondary
+	gearDetailOwner.TextSize = UITheme.Typography.Scale.Micro.Size
 	gearDetailOwner.TextXAlignment = Enum.TextXAlignment.Left
 	gearDetailOwner.TextColor3 = AnimeTheme.Colors.TextGold
 	gearDetailOwner.Text = ""
@@ -768,15 +973,24 @@ function UnitsTabPanel.Create(
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 6),
 		Size = UDim2.new(0.27, -12, 1, -18),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0,
+		BackgroundGradient = UITheme.Gradients.Glass.Color,
+		BackgroundGradientTransparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.00, 0.10),
+			NumberSequenceKeypoint.new(0.50, 0.16),
+			NumberSequenceKeypoint.new(1.00, 0.12),
+		}),
+		BackgroundGradientRotation = 125,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.CardOutline.Transparency,
+		ShowGlow = false,
 		ClipsDescendants = false,
 		ZIndex = 46,
 	})
+	makeChamferPanel(root, rightPanel)
 
 	-- Top Rarity Glow Wash inside StatsPanel (clipped inside cornered header mask)
 	local headerWashClip = Instance.new("Frame")
@@ -784,7 +998,7 @@ function UnitsTabPanel.Create(
 	headerWashClip.Size = UDim2.new(1, 0, 0, 80)
 	headerWashClip.BackgroundTransparency = 1
 	headerWashClip.ClipsDescendants = true
-	headerWashClip.ZIndex = 46
+	headerWashClip.ZIndex = 47
 	headerWashClip.Parent = rightPanel.Frame
 
 	local rarityTopWash = Instance.new("Frame")
@@ -793,10 +1007,10 @@ function UnitsTabPanel.Create(
 	rarityTopWash.BackgroundColor3 = AnimeTheme.Colors.Rarity.Common.Main
 	rarityTopWash.BackgroundTransparency = 0.82
 	rarityTopWash.BorderSizePixel = 0
-	rarityTopWash.ZIndex = 46
+	rarityTopWash.ZIndex = 47
 	rarityTopWash.Parent = headerWashClip
 	local washCorner = Instance.new("UICorner")
-	washCorner.CornerRadius = UDim.new(0, 12)
+	washCorner.CornerRadius = UITheme.Radii.Card
 	washCorner.Parent = rarityTopWash
 	local washGrad = Instance.new("UIGradient")
 	washGrad.Rotation = 90
@@ -806,127 +1020,18 @@ function UnitsTabPanel.Create(
 	})
 	washGrad.Parent = rarityTopWash
 
-	-- Floating Passive & Codex Strip directly left-adjacent to top of StatsPanel
-	local codexStrip = GlassPrimitives.CreateGlassPanel(rightPanel.Frame, {
-		Name = "PassiveCodexStrip",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromOffset(-12, 6),
-		Size = UDim2.fromOffset(244, 100),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
-		ClipsDescendants = true,
-		ZIndex = 47,
+	-- Đợt 3: manga halftone wash over the rarity header band (nil-safe until the PNG lands).
+	local headerHalftone = GlassPrimitives.CreateHalftoneOverlay(headerWashClip, {
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = headerWashClip.ZIndex + 1,
 	})
-	AnimeIcons.CreateImage(codexStrip.Frame, "Skill", {
-		Position = UDim2.fromOffset(12, 10),
-		Size = UDim2.fromOffset(19, 19),
-		Tint = Color3.fromRGB(226, 232, 240),
-		DropShadow = false,
-		ZIndex = 48,
-	})
-	local passiveTitleLbl = Instance.new("TextLabel")
-	passiveTitleLbl.Position = UDim2.fromOffset(36, 9)
-	passiveTitleLbl.Size = UDim2.new(1, -72, 0, 22)
-	passiveTitleLbl.BackgroundTransparency = 1
-	passiveTitleLbl.Font = Enum.Font.BuilderSansExtraBold
-	passiveTitleLbl.TextSize = 16
-	passiveTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	passiveTitleLbl.TextColor3 = AnimeTheme.Colors.TextGold
-	passiveTitleLbl.Text = "Passive"
-	passiveTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	passiveTitleLbl.ZIndex = 48
-	passiveTitleLbl.Parent = codexStrip.Frame
-	GlassPrimitives.ApplyTextConstraint(passiveTitleLbl, 10, 16)
-	GlassPrimitives.ApplyDropShadow(passiveTitleLbl, 2, 0.45)
-
-	local passiveBonusLbl = Instance.new("TextLabel")
-	passiveBonusLbl.Position = UDim2.fromOffset(12, 36)
-	passiveBonusLbl.Size = UDim2.new(1, -24, 0, 18)
-	passiveBonusLbl.BackgroundTransparency = 1
-	passiveBonusLbl.Font = Enum.Font.BuilderSansBold
-	passiveBonusLbl.TextSize = 13
-	passiveBonusLbl.TextXAlignment = Enum.TextXAlignment.Left
-	passiveBonusLbl.TextColor3 = AnimeTheme.Colors.TextCyan
-	passiveBonusLbl.Text = "+0% Bonus"
-	passiveBonusLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	passiveBonusLbl.ZIndex = 48
-	passiveBonusLbl.Parent = codexStrip.Frame
-
-	local codexJumpBtn = GlassPrimitives.CreateGlassButton({
-		Parent = codexStrip.Frame,
-		Name = "CodexJumpBtn",
-		Position = UDim2.fromOffset(12, 60),
-		Size = UDim2.new(1, -24, 0, 28),
-		Text = "Codex",
-		TextSize = 13,
-		FillColor = Color3.fromRGB(28, 16, 52),
-		BackgroundTransparency = 0.14,
-		StrokeColor = AnimeTheme.Colors.Units.Neon,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.40,
-		IconKey = "Index",
-		IconSize = 16,
-		ZIndex = 49,
-		OnClick = function()
-			playSFX("Button")
-			local prof = UIComponents.GetProfile()
-			local g = UIComponents.GetSelectedUnitGUID()
-			local u = if prof and g and prof.Units then prof.Units[g] else nil
-			local def = if u then GameConfig.Units[u.UnitId] else nil
-			local targetSeries: Types.AnimeSeries = if def then def.Series else "DragonBall"
-			onOpenCodexSeries(targetSeries)
-		end,
-	})
-
-	local isCodexCollapsed = false
-	local codexToggleBtn = Instance.new("TextButton")
-	codexToggleBtn.Name = "CodexToggleBtn"
-	codexToggleBtn.AnchorPoint = Vector2.new(1, 0)
-	codexToggleBtn.Position = UDim2.new(1, -8, 0, 8)
-	codexToggleBtn.Size = UDim2.fromOffset(22, 22)
-	codexToggleBtn.BackgroundColor3 = Color3.fromHex("#0B0B10")
-	codexToggleBtn.BackgroundTransparency = 0.08
-	codexToggleBtn.BorderSizePixel = 0
-	codexToggleBtn.AutoButtonColor = false
-	codexToggleBtn.Font = Enum.Font.BuilderSansExtraBold
-	codexToggleBtn.TextSize = 14
-	codexToggleBtn.TextColor3 = AnimeTheme.Colors.TextGold
-	codexToggleBtn.Text = "-"
-	codexToggleBtn.ZIndex = 50
-	codexToggleBtn.Parent = codexStrip.Frame
-	AnimeTheme.AddCorner(codexToggleBtn, UDim.new(0, 6))
-	local ctStroke = AnimeTheme.AddGlassStroke(codexToggleBtn, AnimeTheme.Colors.Divider, 1.2, 0.25)
-	AnimeTheme.AttachCardHoverSnap(codexToggleBtn, ctStroke)
-
-	local activeCodexTween: Tween? = nil
-	codexToggleBtn.Activated:Connect(function()
-		playSFX("Button")
-		isCodexCollapsed = not isCodexCollapsed
-		codexToggleBtn.Text = if isCodexCollapsed then "+" else "-"
-		passiveBonusLbl.Visible = not isCodexCollapsed
-		codexJumpBtn.Button.Visible = not isCodexCollapsed
-		local targetSize = if isCodexCollapsed then UDim2.fromOffset(186, 38) else UDim2.fromOffset(244, 100)
-		if activeCodexTween then
-			activeCodexTween:Cancel()
-		end
-		local tween = TweenService:Create(
-			codexStrip.Frame,
-			TweenInfo.new(0.18, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out),
-			{ Size = targetSize }
-		)
-		activeCodexTween = tween
-		tween:Play()
-	end)
+	headerHalftone.Visible = true
 
 	local statsEmptyLabel = Instance.new("TextLabel")
 	statsEmptyLabel.Size = UDim2.fromScale(1, 1)
 	statsEmptyLabel.BackgroundTransparency = 1
-	statsEmptyLabel.Font = Enum.Font.BuilderSansExtraBold
-	statsEmptyLabel.TextSize = 17
+	statsEmptyLabel.Font = UITheme.Fonts.Primary
+	statsEmptyLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	statsEmptyLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
 	statsEmptyLabel.Text = "Summon a Unit to inspect!"
 	statsEmptyLabel.ZIndex = 48
@@ -946,32 +1051,234 @@ function UnitsTabPanel.Create(
 	statsPad.PaddingRight = UDim.new(0, 14)
 	statsPad.Parent = statsBody
 
-	-- Header inside StatsPanel
+	-- Embedded Passive & Codex Card inside StatsBody (keeps center 3D stage completely clean)
+	local codexStrip = GlassPrimitives.CreateGlassPanel(statsBody, {
+		Name = "PassiveCodexStrip",
+		Position = UDim2.fromOffset(0, 309),
+		Size = UDim2.new(1, 0, 0, 54),
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundGradient = UITheme.Gradients.Inset.Color,
+		BackgroundTransparency = 0,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = UITheme.StrokePresets.Inset.Color,
+		StrokeThickness = UITheme.StrokePresets.Inset.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Inset.Transparency,
+		ShowGlow = false,
+		ClipsDescendants = false,
+		ZIndex = 48,
+	})
+	-- Compact 54px Passive & Codex bar (shows only Passive name; click to open detail popup)
+	local codexPad = Instance.new("UIPadding")
+	codexPad.PaddingTop = UDim.new(0, 8)
+	codexPad.PaddingBottom = UDim.new(0, 8)
+	codexPad.PaddingLeft = UDim.new(0, UITheme.Metrics.CardPadding)
+	codexPad.PaddingRight = UDim.new(0, UITheme.Metrics.CardPadding)
+	codexPad.Parent = codexStrip.Frame
+	local passiveIconBox = GlassPrimitives.CreateGlassPanel(codexStrip.Frame, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(36, 36),
+		BackgroundColor = UITheme.TintedSurface(Palette.Accents.Gold, 0.4),
+		BackgroundTransparency = 0.12,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeColor = AnimeTheme.Colors.TextGold,
+		StrokeThickness = 1.2,
+		StrokeTransparency = 0.30,
+		ZIndex = 49,
+	})
+	-- TODO_ICON: IconPassiveStarRail
+	AnimeIcons.CreateImage(passiveIconBox.Frame, "Skill", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(22, 22),
+		Tint = AnimeTheme.Colors.TextGold,
+		DropShadow = false,
+		ZIndex = 50,
+	})
+	local passiveTextColumn = Instance.new("Frame")
+	passiveTextColumn.Name = "PassiveTextColumn"
+	passiveTextColumn.AnchorPoint = Vector2.new(0, 0.5)
+	passiveTextColumn.Position = UDim2.new(0, 46, 0.5, 0)
+	passiveTextColumn.Size = UDim2.new(1, -46 - 92, 0, 24)
+	passiveTextColumn.BackgroundTransparency = 1
+	passiveTextColumn.ZIndex = 49
+	passiveTextColumn.Parent = codexStrip.Frame
+
+	local passiveTitleLbl = Instance.new("TextLabel")
+	passiveTitleLbl.Size = UDim2.fromScale(1, 1)
+	passiveTitleLbl.BackgroundTransparency = 1
+	passiveTitleLbl.Font = UITheme.Typography.Scale.H3.Font
+	passiveTitleLbl.TextSize = UITheme.Typography.Scale.H3.Size
+	passiveTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	passiveTitleLbl.TextYAlignment = Enum.TextYAlignment.Center
+	passiveTitleLbl.TextColor3 = Palette.Text.Primary
+	passiveTitleLbl.Text = "Passive"
+	passiveTitleLbl.TextWrapped = false
+	passiveTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	passiveTitleLbl.ZIndex = 49
+	passiveTitleLbl.Parent = passiveTextColumn
+
+	local passiveBonusLbl = Instance.new("TextLabel")
+	passiveBonusLbl.Size = UDim2.new(1, 0, 0, 0)
+	passiveBonusLbl.Visible = false
+	passiveBonusLbl.BackgroundTransparency = 1
+	passiveBonusLbl.Font = UITheme.Typography.Scale.Caption.Font
+	passiveBonusLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+	passiveBonusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	passiveBonusLbl.TextColor3 = Palette.Text.Secondary
+	passiveBonusLbl.Text = "+0% Bonus"
+	passiveBonusLbl.TextWrapped = true
+	passiveBonusLbl.TextTruncate = Enum.TextTruncate.None
+	passiveBonusLbl.ZIndex = 49
+	passiveBonusLbl.Parent = passiveTextColumn
+
+	local passiveHitBtn = Instance.new("TextButton")
+	passiveHitBtn.Name = "PassiveDetailHitBtn"
+	passiveHitBtn.Position = UDim2.fromOffset(0, 0)
+	passiveHitBtn.Size = UDim2.new(1, -90, 1, 0)
+	passiveHitBtn.BackgroundTransparency = 1
+	passiveHitBtn.Text = ""
+	passiveHitBtn.AutoButtonColor = false
+	passiveHitBtn.ZIndex = 51
+	passiveHitBtn.Parent = codexStrip.Frame
+
+	passiveHitBtn.MouseEnter:Connect(function()
+		codexStrip.Stroke.Color = Palette.Accents.Gold.Base
+		codexStrip.Stroke.Transparency = 0.2
+	end)
+	passiveHitBtn.MouseLeave:Connect(function()
+		codexStrip.Stroke.Color = UITheme.StrokePresets.Inset.Color
+		codexStrip.Stroke.Transparency = UITheme.StrokePresets.Inset.Transparency
+	end)
+
+	local codexJumpBtn = GlassPrimitives.CreateAngledButton({
+		Parent = codexStrip.Frame,
+		Name = "CodexJumpBtn",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(82, 32),
+		Text = "Codex",
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		-- TODO_ICON: IconCodexStarRail
+		IconKey = "Index",
+		IconSize = 16,
+		ZIndex = 49,
+		IsPrimaryCTA = false,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		AccentBarColor = Palette.Accents.Purple.Base,
+		OnClick = function()
+			playSFX("Button")
+			local prof = UIComponents.GetProfile()
+			local g = UIComponents.GetSelectedUnitGUID()
+			local u = if prof and g and prof.Units then prof.Units[g] else nil
+			local def = if u then GameConfig.Units[u.UnitId] else nil
+			local targetSeries: Types.AnimeSeries = if def then def.Series else "DragonBall"
+			onOpenCodexSeries(targetSeries)
+		end,
+	})
+
+	-- Compact Visual Hero Header (Name + Top-Right Glowing Potential Emblem + Rarity/Level Micro-Pills)
 	local unitNameLbl = Instance.new("TextLabel")
 	unitNameLbl.Position = UDim2.fromOffset(0, 0)
-	unitNameLbl.Size = UDim2.new(1, 0, 0, 32)
+	unitNameLbl.Size = UDim2.new(1, -50, 0, 32)
 	unitNameLbl.BackgroundTransparency = 1
-	unitNameLbl.Font = Enum.Font.BuilderSansExtraBold
-	unitNameLbl.TextSize = 28
+	unitNameLbl.Font = UITheme.Fonts.Primary
+	unitNameLbl.TextSize = UITheme.Typography.Scale.H2.Size
 	unitNameLbl.TextXAlignment = Enum.TextXAlignment.Left
-	unitNameLbl.TextColor3 = Color3.new(1, 1, 1)
+	unitNameLbl.TextColor3 = Palette.Text.Primary
 	unitNameLbl.Text = "Unit Name"
 	unitNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	unitNameLbl.ZIndex = 48
 	unitNameLbl.Parent = statsBody
-	GlassPrimitives.ApplyTextConstraint(unitNameLbl, 18, 30)
+	GlassPrimitives.ApplyTextConstraint(unitNameLbl, 20, 32)
 	GlassPrimitives.ApplyDropShadow(unitNameLbl, 2, 0.45)
+	GlassPrimitives.ApplyTextStroke(unitNameLbl, 3.0, UITheme.StrokePresets.TextOutline.Color)
+
+	-- Đợt 2.7 header FX overlays: decorative absolute-fill layers, out of any
+	-- layout. Aura (45) sits behind the name/pill text (48+), embers (46) above
+	-- the aura but still below the text; both clip to the header strip.
+	local headerAuraLayer = Instance.new("Frame")
+	headerAuraLayer.Name = "HeaderAuraLayer"
+	headerAuraLayer.Position = UDim2.fromOffset(0, 0)
+	headerAuraLayer.Size = UDim2.new(1, 0, 0, 74)
+	headerAuraLayer.BackgroundTransparency = 1
+	headerAuraLayer.BorderSizePixel = 0
+	headerAuraLayer.Active = false
+	headerAuraLayer.ClipsDescendants = true
+	headerAuraLayer.ZIndex = 45
+	headerAuraLayer.Parent = statsBody
+
+	local headerEmberLayer = Instance.new("Frame")
+	headerEmberLayer.Name = "HeaderRarityEmbers"
+	headerEmberLayer.Position = UDim2.fromOffset(0, 0)
+	headerEmberLayer.Size = UDim2.new(1, 0, 0, 74)
+	headerEmberLayer.BackgroundTransparency = 1
+	headerEmberLayer.BorderSizePixel = 0
+	headerEmberLayer.Active = false
+	headerEmberLayer.ClipsDescendants = true
+	headerEmberLayer.ZIndex = 46
+	headerEmberLayer.Parent = statsBody
+
+	-- Top-Right Potential Rank Emblem (compact glowing square instead of verbose "POT C" pill)
+	-- Grade colours come from the shared bible §2.5 helper (S = gold).
+	local potSeedCol = getGradeVisual("S")
+	local potBadgePanel = GlassPrimitives.CreateGlassPanel(statsBody, {
+		Name = "PotentialRankEmblem",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 2),
+		Size = UDim2.fromOffset(42, 42),
+		BackgroundColor = Palette.Surfaces.Panel,
+		BackgroundTransparency = 0.20,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = potSeedCol,
+		StrokeThickness = 2.0,
+		StrokeTransparency = 0.08,
+		ZIndex = 49,
+	})
+	local potBadgeLbl = Instance.new("TextLabel")
+	potBadgeLbl.Size = UDim2.fromScale(1, 1)
+	potBadgeLbl.BackgroundTransparency = 1
+	potBadgeLbl.Font = UITheme.Fonts.Primary
+	potBadgeLbl.TextSize = UITheme.Typography.Scale.Stat.Size
+	potBadgeLbl.TextColor3 = Palette.Text.Primary
+	potBadgeLbl.Text = "C"
+	potBadgeLbl.ZIndex = 50
+	potBadgeLbl.Parent = potBadgePanel.Frame
+	GlassPrimitives.ApplyTextStroke(potBadgeLbl, UITheme.Metrics.StrokeStrong, Palette.Surfaces.Outline)
+	local potTextGrad = Instance.new("UIGradient")
+	potTextGrad.Name = "PotTextGlowGrad"
+	potTextGrad.Rotation = 90
+	potTextGrad.Color = ColorSequence.new(UITheme.Effects.Bevel.Color, potSeedCol)
+	potTextGrad.Parent = potBadgeLbl
+
+	local potGlowAura = Instance.new("Frame")
+	potGlowAura.Name = "PotBadgeOuterGlow"
+	potGlowAura.AnchorPoint = Vector2.new(0.5, 0.5)
+	potGlowAura.Position = UDim2.fromScale(0.5, 0.5)
+	potGlowAura.Size = UDim2.new(1, 6, 1, 6)
+	potGlowAura.BackgroundColor3 = potSeedCol
+	potGlowAura.BackgroundTransparency = 0.78
+	potGlowAura.BorderSizePixel = 0
+	potGlowAura.ZIndex = 47
+	potGlowAura.Parent = potBadgePanel.Frame
+	AnimeTheme.AddCorner(potGlowAura, UDim.new(0, 11))
+	GlassPrimitives.AttachTooltip(potBadgePanel.Frame, "Potential Rank (D -> S): multiplies all base unit stats.")
 
 	local headerBadgesRow = Instance.new("Frame")
 	headerBadgesRow.Position = UDim2.fromOffset(0, 34)
-	headerBadgesRow.Size = UDim2.new(1, 0, 0, 24)
+	headerBadgesRow.Size = UDim2.new(1, -50, 0, 26)
 	headerBadgesRow.BackgroundTransparency = 1
 	headerBadgesRow.ZIndex = 48
 	headerBadgesRow.Parent = statsBody
 
 	local hbLayout = Instance.new("UIListLayout")
 	hbLayout.FillDirection = Enum.FillDirection.Horizontal
-	hbLayout.Padding = UDim.new(0, 5)
+	hbLayout.Padding = UDim.new(0, 6)
+	hbLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	hbLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	hbLayout.Parent = headerBadgesRow
 
@@ -985,11 +1292,11 @@ function UnitsTabPanel.Create(
 		strokeTrans: number
 	): (GlassPrimitives.GlassPanelHandle, TextLabel)
 		local p = GlassPrimitives.CreateGlassPanel(headerBadgesRow, {
-			Size = UDim2.fromOffset(width, 24),
+			Size = UDim2.fromOffset(width, 26),
 			LayoutOrder = order,
 			BackgroundColor = bgCol,
 			BackgroundTransparency = bgTrans,
-			CornerRadius = UDim.new(0, 5),
+			CornerRadius = UITheme.Radii.Chip,
 			StrokeColor = strokeCol,
 			StrokeThickness = strokeThick,
 			StrokeTransparency = strokeTrans,
@@ -999,223 +1306,429 @@ function UnitsTabPanel.Create(
 		lbl.Position = UDim2.fromOffset(4, 0)
 		lbl.Size = UDim2.new(1, -8, 1, 0)
 		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.BuilderSansExtraBold
-		lbl.TextSize = 13
+		lbl.Font = UITheme.Fonts.Primary
+		lbl.TextSize = UITheme.Typography.Scale.Caption.Size
 		lbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 		lbl.Text = "--"
 		lbl.TextTruncate = Enum.TextTruncate.AtEnd
 		lbl.ZIndex = 49
 		lbl.Parent = p.Frame
-		GlassPrimitives.ApplyTextConstraint(lbl, 9, 13)
-		GlassPrimitives.ApplyTextStroke(lbl, 1.4, Color3.fromRGB(5, 4, 10))
+		GlassPrimitives.ApplyTextConstraint(lbl, 12, 15)
+		GlassPrimitives.ApplyTextStroke(lbl, UITheme.Metrics.StrokeBody, Palette.Surfaces.Outline)
 		return p, lbl
 	end
 
-	local neutralBg = Color3.fromRGB(40, 42, 52)
-	local neutralStroke = Color3.fromRGB(160, 168, 182)
-	local rarBadgePanel, rarBadgeLbl = makeHeaderPill(1, 80, Color3.fromRGB(0, 0, 0), 0.72, AnimeTheme.Colors.Units.Neon, 1.4, 0.10)
-	local seriesBadgePanel, seriesBadgeLbl = makeHeaderPill(2, 92, neutralBg, 0.60, neutralStroke, 1.0, 0.55)
-	local potBadgePanel, potBadgeLbl = makeHeaderPill(3, 58, neutralBg, 0.35, AnimeTheme.Colors.Potential.S, 1.5, 0.08)
-	local potTextGrad = Instance.new("UIGradient")
-	potTextGrad.Name = "PotTextGlowGrad"
-	potTextGrad.Rotation = 90
-	potTextGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), AnimeTheme.Colors.Potential.S)
-	potTextGrad.Parent = potBadgeLbl
+	local neutralBg = Palette.Surfaces.PanelRaised
+	local neutralStroke = Palette.Text.Muted
+	local rarBadgePanel, rarBadgeLbl = makeHeaderPill(1, 86, Palette.Surfaces.Scrim, 0.72, AnimeTheme.Colors.Units.Neon, 1.5, 0.10)
+	local lvBadgePanel, soulLeftLbl = makeHeaderPill(2, 84, neutralBg, 0.35, neutralStroke, 1.2, 0.40)
+	local stageBadgePanel, stageBadgeLbl = makeHeaderPill(3, 74, UITheme.TintedSurface(Palette.Accents.Purple, 0.55), 0.25, AnimeTheme.Colors.AccentViolet, 1.2, 0.20)
+	stageBadgePanel.Frame.Visible = false
 
-	local potGlowAura = Instance.new("Frame")
-	potGlowAura.Name = "PotBadgeOuterGlow"
-	potGlowAura.AnchorPoint = Vector2.new(0.5, 0.5)
-	potGlowAura.Position = UDim2.fromScale(0.5, 0.5)
-	potGlowAura.Size = UDim2.new(1, 6, 1, 6)
-	potGlowAura.BackgroundColor3 = AnimeTheme.Colors.Potential.S
-	potGlowAura.BackgroundTransparency = 0.78
-	potGlowAura.BorderSizePixel = 0
-	potGlowAura.ZIndex = 47
-	potGlowAura.Parent = potBadgePanel.Frame
-	AnimeTheme.AddCorner(potGlowAura, UDim.new(0, 7))
-	local stageBadgePanel, stageBadgeLbl = makeHeaderPill(4, 58, neutralBg, 0.60, neutralStroke, 1.0, 0.55)
-
-	-- Soul Level Bar
-	local soulLeftLbl = Instance.new("TextLabel")
-	soulLeftLbl.Position = UDim2.fromOffset(0, 63)
-	soulLeftLbl.Size = UDim2.new(0.48, 0, 0, 17)
-	soulLeftLbl.BackgroundTransparency = 1
-	soulLeftLbl.Font = Enum.Font.BuilderSansExtraBold
-	soulLeftLbl.TextSize = 15
-	soulLeftLbl.TextXAlignment = Enum.TextXAlignment.Left
-	soulLeftLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
-	soulLeftLbl.Text = "Lv. 1 / 60"
-	soulLeftLbl.ZIndex = 48
-	soulLeftLbl.Parent = statsBody
-	GlassPrimitives.ApplyTextStroke(soulLeftLbl, 1.4, Color3.fromRGB(5, 4, 10))
-
+	-- Compact Evo status tag (only visible when unit can evolve or reaches MAX)
 	local soulRightLbl = Instance.new("TextLabel")
-	soulRightLbl.Position = UDim2.new(0.48, 0, 0, 63)
-	soulRightLbl.Size = UDim2.new(0.52, 0, 0, 17)
+	soulRightLbl.AnchorPoint = Vector2.new(1, 0)
+	soulRightLbl.Position = UDim2.new(1, 0, 0, 46)
+	soulRightLbl.Size = UDim2.fromOffset(115, 16)
 	soulRightLbl.BackgroundTransparency = 1
-	soulRightLbl.Font = Enum.Font.BuilderSansBold
-	soulRightLbl.TextSize = 13
+	soulRightLbl.Font = UITheme.Fonts.Primary
+	soulRightLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 	soulRightLbl.TextXAlignment = Enum.TextXAlignment.Right
 	soulRightLbl.TextColor3 = AnimeTheme.Colors.TextGold
-	soulRightLbl.Text = "Evo Ready"
-	soulRightLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	soulRightLbl.Text = ""
+	soulRightLbl.Visible = false
 	soulRightLbl.ZIndex = 48
 	soulRightLbl.Parent = statsBody
-	GlassPrimitives.ApplyTextConstraint(soulRightLbl, 10, 14)
 
 	local soulProgBar = GlassPrimitives.CreateProgressBar(
 		statsBody,
-		UDim2.new(1, 0, 0, 9),
-		UDim2.fromOffset(0, 83),
+		UDim2.new(1, 0, 0, 7),
+		UDim2.fromOffset(0, 66),
 		AnimeTheme.Colors.Units.Neon,
 		48
 	)
 
-	-- Primary Ranked Stats (UIListLayout vertical)
-	local rankedListFrame = Instance.new("Frame")
-	rankedListFrame.Position = UDim2.fromOffset(0, 98)
-	rankedListFrame.Size = UDim2.new(1, 0, 0, 136)
-	rankedListFrame.BackgroundTransparency = 1
-	rankedListFrame.ZIndex = 48
-	rankedListFrame.Parent = statsBody
+	-- 3-Column Visual Primary Stat Tiles (DMG / HP / SPD — Icon + Big Readable Number + Corner Rank)
+	local statTilesFrame = Instance.new("Frame")
+	statTilesFrame.Name = "PrimaryStatTiles"
+	statTilesFrame.Position = UDim2.fromOffset(0, 81)
+	statTilesFrame.Size = UDim2.new(1, 0, 0, 96)
+	statTilesFrame.BackgroundTransparency = 1
+	statTilesFrame.ZIndex = 48
+	statTilesFrame.Parent = statsBody
 
-	local rankedLayout = Instance.new("UIListLayout")
-	rankedLayout.FillDirection = Enum.FillDirection.Vertical
-	rankedLayout.Padding = UDim.new(0, 5)
-	rankedLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	rankedLayout.Parent = rankedListFrame
+	local tilesLayout = Instance.new("UIGridLayout")
+	tilesLayout.CellSize = UDim2.new(0.3333, -6, 1, 0)
+	tilesLayout.CellPadding = UDim2.fromOffset(8, 0)
+	tilesLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tilesLayout.Parent = statTilesFrame
 
-	local dmgRow = GlassPrimitives.CreateRankedStatRow(rankedListFrame, "Stat_DMG", "Damage", Color3.fromRGB(248, 113, 113), 48)
-	dmgRow.Row.LayoutOrder = 1
-	local hpRow = GlassPrimitives.CreateRankedStatRow(rankedListFrame, "Stat_HP", "Max HP", Color3.fromRGB(74, 222, 128), 48)
-	hpRow.Row.LayoutOrder = 2
-	local spdRow = GlassPrimitives.CreateRankedStatRow(rankedListFrame, "Stat_SPD", "Speed", Color3.fromRGB(56, 189, 248), 48)
-	spdRow.Row.LayoutOrder = 3
+	type StatTileHandle = {
+		Frame: Frame,
+		RankBadge: Frame,
+		ValueLabel: TextLabel,
+		Accent: UITheme.AccentSpec,
+		SetStat: (valStr: string, rankStr: string) -> (),
+	}
 
-	GlassPrimitives.AttachTooltip(dmgRow.Row, "Base Attack Damage scaled by Potential, Gear & Soul Level.")
-	GlassPrimitives.AttachTooltip(hpRow.Row, "Max Health scaled by Potential, Necklace Gear & Soul Level.")
-	GlassPrimitives.AttachTooltip(spdRow.Row, "Movement & Attack Cadence speed.")
-	GlassPrimitives.AttachTooltip(dmgRow.RankBadge, "Potential Rank (C -> S): scales unit Damage growth.")
-	GlassPrimitives.AttachTooltip(hpRow.RankBadge, "Potential Rank (C -> S): scales unit Max HP growth.")
-	GlassPrimitives.AttachTooltip(spdRow.RankBadge, "Potential Rank (C -> S): scales unit Speed growth.")
-	GlassPrimitives.AttachTooltip(codexStrip.Frame, function()
-		return string.format("%s\n%s", passiveTitleLbl.Text, passiveBonusLbl.Text)
-	end)
-
-	-- Derived Stats Box (Recessed well with hairline row dividers; height < 96 keeps recessed border instead of Chrome_InnerCard)
-	local derivedBox = GlassPrimitives.CreateGlassPanel(statsBody, {
-		Name = "DerivedStatsBox",
-		Position = UDim2.fromOffset(0, 240),
-		Size = UDim2.new(1, 0, 0, 94),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
-		ClipsDescendants = true,
-		ZIndex = 48,
-	})
-
-	GlassPrimitives.CreateSectionDivider(derivedBox.Frame, UDim2.fromOffset(0, 29), 49)
-	GlassPrimitives.CreateSectionDivider(derivedBox.Frame, UDim2.fromOffset(0, 58), 49)
-
-	local derivedPad = Instance.new("UIPadding")
-	derivedPad.PaddingTop = UDim.new(0, 4)
-	derivedPad.PaddingBottom = UDim.new(0, 4)
-	derivedPad.PaddingLeft = UDim.new(0, 12)
-	derivedPad.PaddingRight = UDim.new(0, 12)
-	derivedPad.Parent = derivedBox.Frame
-
-	local function createDerivedRow(yPos: number, iconArtKey: string, labelTxt: string, valCol: Color3, isSkillRow: boolean?): TextLabel
-		AnimeIcons.CreateImage(derivedBox.Frame, iconArtKey, {
-			Name = "DerivedIcon_" .. labelTxt,
-			Position = UDim2.fromOffset(0, yPos + 6),
-			Size = UDim2.fromOffset(16, 16),
-			Tint = Color3.fromRGB(226, 232, 240),
-			DropShadow = false,
-			ZIndex = 49,
+	local function createStatTile(order: number, iconKey: string, shortTag: string, accent: UITheme.AccentSpec): StatTileHandle
+		local tile = GlassPrimitives.CreateAngledPlate(statTilesFrame, {
+			Name = "Tile_" .. shortTag,
+			Style = "Stat",
+			LayoutOrder = order,
+			ZIndex = 48,
+			ShowHardShadow = true,
+			BackgroundColor = Palette.Surfaces.InsetDeep,
+			BackgroundGradient = UITheme.Gradients.Inset.Color,
+			BackgroundTransparency = 0,
+			StrokeColor = UITheme.StrokePresets.Hairline.Color,
+			StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+			StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+			AccentBarColor = accent.Base,
 		})
 
-		local lblWidth = if isSkillRow then 58 else 82
-		local lbl = Instance.new("TextLabel")
-		lbl.Position = UDim2.fromOffset(23, yPos)
-		lbl.Size = UDim2.fromOffset(lblWidth, 28)
-		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.BuilderSansMedium
-		lbl.TextSize = 16
-		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.TextColor3 = Color3.fromRGB(185, 190, 200)
-		lbl.Text = labelTxt
-		lbl.ZIndex = 49
-		lbl.Parent = derivedBox.Frame
+		local rankBadge = Instance.new("Frame")
+		rankBadge.Name = "RankPill"
+		rankBadge.AnchorPoint = Vector2.new(1, 0)
+		rankBadge.Position = UDim2.new(1, -5, 0, 5)
+		rankBadge.Size = UDim2.fromOffset(24, 21)
+		rankBadge.BackgroundColor3 = Palette.Surfaces.PanelRaised
+		rankBadge.BackgroundTransparency = 0.10
+		rankBadge.BorderSizePixel = 0
+		rankBadge.ZIndex = 53
+		rankBadge.Parent = tile.Frame
+		AnimeTheme.AddCorner(rankBadge, UDim.new(0, 5))
+		local rbStroke = Instance.new("UIStroke")
+		rbStroke.Color = AnimeTheme.Colors.WellBorder
+		rbStroke.Thickness = UITheme.Metrics.StrokeBody
+		rbStroke.Transparency = 0.20
+		rbStroke.Parent = rankBadge
 
-		local valWrap = Instance.new("Frame")
-		valWrap.Name = "ValueAlignWrap_" .. labelTxt
-		valWrap.AnchorPoint = Vector2.new(1, 0)
-		valWrap.Position = UDim2.new(1, 0, 0, yPos)
-		valWrap.Size = UDim2.new(1, -(28 + lblWidth), 0, 28)
-		valWrap.BackgroundTransparency = 1
-		valWrap.ZIndex = 49
-		valWrap.Parent = derivedBox.Frame
+		local rankLbl = Instance.new("TextLabel")
+		rankLbl.Size = UDim2.fromScale(1, 1)
+		rankLbl.BackgroundTransparency = 1
+		rankLbl.Font = UITheme.Fonts.Primary
+		rankLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+		rankLbl.TextColor3 = Palette.Text.Primary
+		rankLbl.Text = "C"
+		rankLbl.ZIndex = 54
+		rankLbl.Parent = rankBadge
 
-		local valLayout = Instance.new("UIListLayout")
-		valLayout.FillDirection = Enum.FillDirection.Horizontal
-		valLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-		valLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-		valLayout.Parent = valWrap
+		AnimeIcons.CreateImage(tile.Frame, iconKey, {
+			Name = "StatIcon",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 9),
+			Size = UDim2.fromOffset(28, 28),
+			DropShadow = true,
+			ZIndex = 53,
+		})
+
+		local valLbl = Instance.new("TextLabel")
+		valLbl.Name = "StatValue"
+		valLbl.Position = UDim2.fromOffset(4, 40)
+		valLbl.Size = UDim2.new(1, -8, 0, 30)
+		valLbl.BackgroundTransparency = 1
+		valLbl.Font = UITheme.Fonts.Primary
+		valLbl.TextSize = UITheme.Typography.Scale.Stat.Size
+		valLbl.TextColor3 = accent.Base
+		valLbl.Text = "--"
+		valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		valLbl.ZIndex = 53
+		valLbl.Parent = tile.Frame
+		GlassPrimitives.ApplyTextConstraint(valLbl, 16, UITheme.Typography.Scale.Stat.Size)
+		GlassPrimitives.ApplyTextStroke(valLbl, UITheme.StrokePresets.TextOutline.Thickness, UITheme.StrokePresets.TextOutline.Color)
+
+		local tagLbl = Instance.new("TextLabel")
+		tagLbl.Name = "StatTag"
+		tagLbl.Position = UDim2.fromOffset(4, 72)
+		tagLbl.Size = UDim2.new(1, -8, 0, 16)
+		tagLbl.BackgroundTransparency = 1
+		tagLbl.Font = UITheme.Fonts.Primary
+		tagLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+		tagLbl.TextColor3 = Palette.Text.Secondary
+		tagLbl.Text = shortTag
+		tagLbl.ZIndex = 53
+		tagLbl.Parent = tile.Frame
+
+		return {
+			Frame = tile.Frame,
+			RankBadge = rankBadge,
+			ValueLabel = valLbl,
+			Accent = accent,
+			SetStat = function(valStr: string, rankStr: string)
+				valLbl.Text = valStr
+				rankLbl.Text = rankStr
+				local gCol, gFill = getGradeVisual(rankStr)
+				rankLbl.TextColor3 = gCol
+				rbStroke.Color = gCol
+				rankBadge.BackgroundColor3 = gFill
+			end,
+		}
+	end
+
+	-- TODO_ICON: StatDmgStarRail
+	local dmgTile = createStatTile(1, "Stat_DMG", "DMG", Palette.Accents.Red)
+	-- TODO_ICON: StatHpStarRail
+	local hpTile = createStatTile(2, "Stat_HP", "HP", Palette.Accents.Green)
+	-- TODO_ICON: StatSpdStarRail
+	local spdTile = createStatTile(3, "Stat_SPD", "SPD", Palette.Accents.Cyan)
+
+	GlassPrimitives.AttachTooltip(dmgTile.Frame, "Attack Damage (scaled by Potential, Gear & Soul Level).")
+	GlassPrimitives.AttachTooltip(hpTile.Frame, "Max Health (scaled by Potential, Necklace & Soul Level).")
+	GlassPrimitives.AttachTooltip(spdTile.Frame, "Attack & Movement Speed.")
+	GlassPrimitives.AttachTooltip(passiveHitBtn, function()
+		return string.format("%s\nClick to view passive details.", passiveTitleLbl.Text)
+	end)
+
+	-- 2-Column Combat Metrics Row (DPS + CRIT visual chips)
+	local metricsRow = Instance.new("Frame")
+	metricsRow.Name = "CombatMetricsRow"
+	metricsRow.Position = UDim2.fromOffset(0, 185)
+	metricsRow.Size = UDim2.new(1, 0, 0, 58)
+	metricsRow.BackgroundTransparency = 1
+	metricsRow.ZIndex = 48
+	metricsRow.Parent = statsBody
+
+	local function createMetricChip(isRight: boolean, iconKey: string, shortTag: string, accent: UITheme.AccentSpec): TextLabel
+		local chip = GlassPrimitives.CreateAngledPlate(metricsRow, {
+			Name = "Metric_" .. shortTag,
+			AnchorPoint = if isRight then Vector2.new(1, 0) else Vector2.new(0, 0),
+			Position = if isRight then UDim2.new(1, 0, 0, 0) else UDim2.fromOffset(0, 0),
+			Size = UDim2.new(0.5, -4, 1, 0),
+			Style = "Stat",
+			ZIndex = 48,
+			ShowHardShadow = true,
+			BackgroundColor = Palette.Surfaces.InsetDeep,
+			BackgroundGradient = UITheme.Gradients.Inset.Color,
+			BackgroundTransparency = 0,
+			StrokeColor = UITheme.StrokePresets.Hairline.Color,
+			StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+			StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+			AccentBarColor = accent.Base,
+		})
+
+		AnimeIcons.CreateImage(chip.Frame, iconKey, {
+			Name = "MetricIcon",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 14, 0.5, 0),
+			Size = UDim2.fromOffset(24, 24),
+			DropShadow = false,
+			ZIndex = 53,
+		})
 
 		local val = Instance.new("TextLabel")
-		val.Size = UDim2.fromScale(1, 1)
+		val.Position = UDim2.fromOffset(44, 6)
+		val.Size = UDim2.new(1, -50, 0, 26)
 		val.BackgroundTransparency = 1
-		val.Font = if isSkillRow then Enum.Font.BuilderSansBold else Enum.Font.BuilderSansExtraBold
-		val.TextSize = if isSkillRow then 17 else 18
-		val.TextXAlignment = Enum.TextXAlignment.Right
-		val.TextColor3 = if isSkillRow then Color3.fromHex("#BAE6FD") else valCol
+		val.Font = UITheme.Fonts.Primary
+		val.TextSize = UITheme.Typography.Scale.Stat.Size
+		val.TextXAlignment = Enum.TextXAlignment.Left
+		val.TextColor3 = accent.Base
 		val.Text = "--"
 		val.TextTruncate = Enum.TextTruncate.AtEnd
-		val.ZIndex = 49
-		val.Parent = valWrap
-		GlassPrimitives.ApplyTextConstraint(val, 13, if isSkillRow then 17 else 18)
-		GlassPrimitives.ApplyTextStroke(val, if isSkillRow then 1.3 else 1.5, Color3.fromRGB(0, 0, 0))
+		val.ZIndex = 53
+		val.Parent = chip.Frame
+		GlassPrimitives.ApplyTextConstraint(val, 14, UITheme.Typography.Scale.Stat.Size)
+		GlassPrimitives.ApplyTextStroke(val, UITheme.Metrics.StrokeStrong, Palette.Surfaces.Outline)
+
+		local tag = Instance.new("TextLabel")
+		tag.Position = UDim2.fromOffset(44, 33)
+		tag.Size = UDim2.new(1, -50, 0, 16)
+		tag.BackgroundTransparency = 1
+		tag.Font = UITheme.Fonts.Primary
+		tag.TextSize = UITheme.Typography.Scale.Caption.Size
+		tag.TextXAlignment = Enum.TextXAlignment.Left
+		tag.TextColor3 = Palette.Text.Secondary
+		tag.Text = shortTag
+		tag.ZIndex = 53
+		tag.Parent = chip.Frame
 		return val
 	end
 
-	local estDpsValueLbl = createDerivedRow(0, "Achieve_Kills", "DPS", Color3.fromRGB(250, 204, 21), false)
-	local critValueLbl = createDerivedRow(29, "Store_PotentialReset", "Crit", Color3.fromRGB(244, 114, 182), false)
-	local skillValueLbl = createDerivedRow(58, "Skill", "Skill", Color3.fromRGB(125, 249, 255), true)
+	-- TODO_ICON: StatDpsStarRail
+	local estDpsValueLbl = createMetricChip(false, "Achieve_Kills", "DPS", Palette.Accents.Gold)
+	-- TODO_ICON: StatCritStarRail
+	local critValueLbl = createMetricChip(true, "Store_PotentialReset", "CRIT", Palette.Accents.Magenta)
 
-	-- Equipped Gear Section (directly below DerivedStatsBox, eliminating dead space)
-	local gearSectionLbl = Instance.new("TextLabel")
-	gearSectionLbl.Name = "EquippedGearTitle"
-	gearSectionLbl.Position = UDim2.fromOffset(0, 342)
-	gearSectionLbl.Size = UDim2.new(1, 0, 0, 16)
-	gearSectionLbl.BackgroundTransparency = 1
-	gearSectionLbl.Font = Enum.Font.BuilderSansExtraBold
-	gearSectionLbl.TextSize = 13
-	gearSectionLbl.TextXAlignment = Enum.TextXAlignment.Left
-	gearSectionLbl.TextColor3 = AnimeTheme.Colors.TextMuted
-	gearSectionLbl.Text = "GEAR"
-	gearSectionLbl.ZIndex = 48
-	gearSectionLbl.Parent = statsBody
+	-- Compact Visual Skill Card (Icon Badge + Skill Name + Target/Multiplier Pill)
+	local skillCard = GlassPrimitives.CreateGlassPanel(statsBody, {
+		Name = "SkillShowcaseCard",
+		Position = UDim2.fromOffset(0, 244),
+		Size = UDim2.new(1, 0, 0, 58),
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundGradient = UITheme.Gradients.Inset.Color,
+		BackgroundTransparency = 0,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = UITheme.StrokePresets.Inset.Color,
+		StrokeThickness = UITheme.StrokePresets.Inset.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Inset.Transparency,
+		ShowGlow = false,
+		ZIndex = 48,
+	})
 
+	local skillIconBox = GlassPrimitives.CreateGlassPanel(skillCard.Frame, {
+		Name = "SkillIconWell",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(42, 42),
+		BackgroundColor = UITheme.TintedSurface(Palette.Accents.Cyan, 0.3),
+		BackgroundTransparency = 0.10,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeColor = AnimeTheme.Colors.AccentCyan,
+		StrokeThickness = 1.3,
+		StrokeTransparency = 0.30,
+		ZIndex = 49,
+	})
+	-- TODO_ICON: IconSkillStarRail
+	AnimeIcons.CreateImage(skillIconBox.Frame, "Skill", {
+		Name = "SkillIcon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(26, 26),
+		DropShadow = false,
+		ZIndex = 50,
+	})
+
+	local skillValueLbl = Instance.new("TextLabel")
+	skillValueLbl.Name = "SkillName"
+	skillValueLbl.Position = UDim2.fromOffset(60, 8)
+	skillValueLbl.Size = UDim2.new(1, -174, 0, 25)
+	skillValueLbl.BackgroundTransparency = 1
+	skillValueLbl.Font = UITheme.Fonts.Primary
+	skillValueLbl.TextSize = UITheme.Typography.Scale.H3.Size
+	skillValueLbl.TextXAlignment = Enum.TextXAlignment.Left
+	skillValueLbl.TextColor3 = Palette.Text.Primary
+	skillValueLbl.Text = "--"
+	skillValueLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	skillValueLbl.ZIndex = 49
+	skillValueLbl.Parent = skillCard.Frame
+	GlassPrimitives.ApplyTextConstraint(skillValueLbl, 14, 20)
+	GlassPrimitives.ApplyTextStroke(skillValueLbl, UITheme.Metrics.StrokeBody, Palette.Surfaces.Outline)
+
+	local skillTargetLbl = Instance.new("TextLabel")
+	skillTargetLbl.Name = "SkillTargetTag"
+	skillTargetLbl.Position = UDim2.fromOffset(60, 34)
+	skillTargetLbl.Size = UDim2.new(1, -138, 0, 17)
+	skillTargetLbl.BackgroundTransparency = 1
+	skillTargetLbl.Font = UITheme.Fonts.Primary
+	skillTargetLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+	skillTargetLbl.TextXAlignment = Enum.TextXAlignment.Left
+	skillTargetLbl.TextColor3 = Palette.Accents.Cyan.Light
+	skillTargetLbl.Text = "SINGLE"
+	skillTargetLbl.ZIndex = 49
+	skillTargetLbl.Parent = skillCard.Frame
+
+	-- Đợt 3: Combat Stat Plate. Static plate only — no UIScale, Size or Position
+	-- tween, so the DMG multiplier never moves or pulses.
+	local skillStatPlate = GlassPrimitives.CreateAngledPlate(skillCard.Frame, {
+		Name = "SkillCombatStatPlate",
+		Style = "Stat",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(96, 44),
+		ZIndex = 49,
+		ShowHardShadow = true,
+		BackgroundColor = Palette.Surfaces.InsetDeep,
+		BackgroundGradient = UITheme.Gradients.Inset.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		AccentBarColor = Palette.Accents.Gold.Base,
+	})
+	local skillAccentBar = skillStatPlate.Frame:FindFirstChild("AccentBar") :: Frame?
+	local skillPlateContent = Instance.new("Frame")
+	skillPlateContent.Name = "SkillPlateContent"
+	skillPlateContent.Size = UDim2.fromScale(1, 1)
+	skillPlateContent.BackgroundTransparency = 1
+	skillPlateContent.ZIndex = 54
+	skillPlateContent.Parent = skillStatPlate.Frame
+	local skillPlatePad = Instance.new("UIPadding")
+	skillPlatePad.PaddingLeft = UDim.new(0, 12)
+	skillPlatePad.PaddingRight = UDim.new(0, 6)
+	skillPlatePad.PaddingTop = UDim.new(0, 2)
+	skillPlatePad.PaddingBottom = UDim.new(0, 2)
+	skillPlatePad.Parent = skillPlateContent
+	local skillPlateLayout = Instance.new("UIListLayout")
+	skillPlateLayout.FillDirection = Enum.FillDirection.Vertical
+	skillPlateLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	skillPlateLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	skillPlateLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	skillPlateLayout.Padding = UDim.new(0, 0)
+	skillPlateLayout.Parent = skillPlateContent
+	local skillStatTagLbl = Instance.new("TextLabel")
+	skillStatTagLbl.Name = "SkillStatTag"
+	skillStatTagLbl.LayoutOrder = 1
+	skillStatTagLbl.AutomaticSize = Enum.AutomaticSize.Y
+	skillStatTagLbl.Size = UDim2.new(1, 0, 0, 0)
+	skillStatTagLbl.BackgroundTransparency = 1
+	skillStatTagLbl.Font = UITheme.Fonts.Primary
+	skillStatTagLbl.TextSize = UITheme.Typography.Scale.Micro.Size
+	skillStatTagLbl.TextXAlignment = Enum.TextXAlignment.Left
+	skillStatTagLbl.TextColor3 = Palette.Text.Secondary
+	skillStatTagLbl.Text = "DMG"
+	skillStatTagLbl.ZIndex = 55
+	skillStatTagLbl.Parent = skillPlateContent
+	local skillMultLbl = Instance.new("TextLabel")
+	skillMultLbl.Name = "SkillMultValue"
+	skillMultLbl.LayoutOrder = 2
+	skillMultLbl.AutomaticSize = Enum.AutomaticSize.Y
+	skillMultLbl.Size = UDim2.new(1, 0, 0, 0)
+	skillMultLbl.BackgroundTransparency = 1
+	skillMultLbl.Font = UITheme.Fonts.Primary
+	skillMultLbl.TextSize = UITheme.Typography.Scale.Price.Size
+	skillMultLbl.TextXAlignment = Enum.TextXAlignment.Left
+	skillMultLbl.TextColor3 = Palette.Accents.Gold.Light
+	skillMultLbl.Text = "1.50x"
+	skillMultLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	skillMultLbl.ZIndex = 55
+	skillMultLbl.Parent = skillPlateContent
+	GlassPrimitives.ApplyTextStroke(skillMultLbl, UITheme.StrokePresets.TextOutline.Thickness, UITheme.StrokePresets.TextOutline.Color)
+	local skillMultGrad = Instance.new("UIGradient")
+	skillMultGrad.Rotation = UITheme.Gradients.MetalGold.Rotation
+	skillMultGrad.Color = UITheme.Gradients.MetalGold.Color
+	skillMultGrad.Parent = skillMultLbl
+
+	-- Visual Gear Slot Row (2 distinctive arcane-tinted slots below PassiveCard)
 	local equippedGearRow = Instance.new("Frame")
 	equippedGearRow.Name = "EquippedGearRow"
-	equippedGearRow.Position = UDim2.fromOffset(0, 361)
-	equippedGearRow.Size = UDim2.new(1, 0, 0, 44)
+	equippedGearRow.Position = UDim2.fromOffset(0, 370)
+	equippedGearRow.Size = UDim2.new(1, 0, 0, 58)
 	equippedGearRow.BackgroundTransparency = 1
 	equippedGearRow.ZIndex = 48
 	equippedGearRow.Parent = statsBody
+
+	-- Keep the gear row below the auto-height passive strip. AbsoluteSize is in
+	-- scaled pixels, so convert with the gear row's own 58px design height.
+	local function syncGearRowBelowPassive()
+		local pxScale = equippedGearRow.AbsoluteSize.Y / 58
+		if pxScale <= 0 then
+			return
+		end
+		local passiveH = math.max(54, math.floor(codexStrip.Frame.AbsoluteSize.Y / pxScale + 0.5))
+		equippedGearRow.Position = UDim2.fromOffset(0, 309 + passiveH + 6)
+	end
+	codexStrip.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncGearRowBelowPassive)
+	task.defer(syncGearRowBelowPassive)
 
 	-- Bottom-Right Action Dock (Evolve + Presets row, then primary Equip + Lock + Sell with hover-safe gaps)
 	local actionGrid = Instance.new("Frame")
 	actionGrid.Name = "StatsActionGrid"
 	actionGrid.AnchorPoint = Vector2.new(0, 1)
 	actionGrid.Position = UDim2.fromScale(0, 1)
-	actionGrid.Size = UDim2.new(1, 0, 0, 96)
+	actionGrid.Size = UDim2.new(1, 0, 0, 112)
 	actionGrid.BackgroundTransparency = 1
 	actionGrid.ZIndex = 48
 	actionGrid.Parent = statsBody
+	local comparison = Instance.new("Frame")
+	comparison.Name = "UnitComparison"
+	comparison.AnchorPoint = actionGrid.AnchorPoint
+	comparison.Position = actionGrid.Position
+	comparison.Size = actionGrid.Size
+	comparison.BackgroundTransparency = 1
+	comparison.ZIndex = actionGrid.ZIndex
+	comparison.Visible = false
+	comparison.Parent = statsBody
 
 	-- Forward declared button handles + helper functions
 	local refresh: (profile: Types.PlayerProfileData?) -> ()
@@ -1260,7 +1773,7 @@ function UnitsTabPanel.Create(
 		local def = GameConfig.Units[unit.UnitId]
 		local rarity = if def then def.Rarity else "Common"
 		local rPal = GlassPrimitives.GetRarityColors(rarity)
-		local potCol = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
+		local potCol = getGradeVisual(unit.Potential)
 		local seriesCfg = if def then (GameConfig.SeriesInfo :: { [string]: any })[def.Series] else nil
 		local seriesName = if seriesCfg then seriesCfg.DisplayName else (if def then def.Series else "Multiverse")
 		local soulLv = math.max(1, prof.SoulTowerLevel or 1)
@@ -1273,7 +1786,7 @@ function UnitsTabPanel.Create(
 		local tags: { UIComponents.TooltipTag } = {
 			{ Text = seriesName, Color = AnimeTheme.Colors.TextCyan },
 			{ Text = "POT " .. tostring(unit.Potential), Color = potCol },
-			{ Text = if isEvoStage then "EVOLVED" else "BASE", Color = if isEvoStage then Color3.fromHex("#C084FC") else Color3.fromHex("#94A3B8") },
+			{ Text = if isEvoStage then "EVOLVED" else "BASE", Color = if isEvoStage then AnimeTheme.Colors.AccentViolet else AnimeTheme.Colors.TextDim },
 		}
 		if unit.IsLocked then
 			table.insert(tags, { Text = "LOCKED", Color = AnimeTheme.Colors.TextGold })
@@ -1366,54 +1879,8 @@ function UnitsTabPanel.Create(
 		gearControlsRow.Visible = not isUnits
 		gearViewContainer.Visible = not isUnits
 
-		if isUnits then
-			subUnitsBtn.SetPreset("Gold")
-			subGearBtn.SetAccent(Color3.fromHex("#111118"), Color3.fromHex("#2D2D3A"), nil, 1.0, 0.45, Color3.fromHex("#9CA3AF"), 0.16)
-		else
-			subUnitsBtn.SetAccent(Color3.fromHex("#111118"), Color3.fromHex("#2D2D3A"), nil, 1.0, 0.45, Color3.fromHex("#9CA3AF"), 0.16)
-			subGearBtn.SetPreset("Purple")
-		end
-
 		refresh(UIComponents.GetProfile())
 	end
-
-	-- Create Left Controls & Footer Buttons
-	subUnitsBtn = GlassPrimitives.CreateGlassButton({
-		Parent = topRow1,
-		Name = "SubModeUnitsBtn",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -64, 0, 0),
-		Size = UDim2.fromOffset(54, 32),
-		Text = "Units",
-		TextSize = 13,
-		Preset = "Gold",
-		CornerRadius = UDim.new(0, 8),
-		ZIndex = 48,
-		OnClick = function()
-			playSFX("Button")
-			setSubModeInternal("Units", nil)
-		end,
-	})
-	subGearBtn = GlassPrimitives.CreateGlassButton({
-		Parent = topRow1,
-		Name = "SubModeGearBtn",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 0),
-		Size = UDim2.fromOffset(52, 32),
-		Text = "Gear",
-		TextSize = 13,
-		FillColor = Color3.fromHex("#111118"),
-		BackgroundTransparency = 0.16,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = Color3.fromHex("#2D2D3A"),
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
-		ZIndex = 48,
-		OnClick = function()
-			playSFX("Button")
-			setSubModeInternal("Gear", nil)
-		end,
-	})
 
 	local isFilterSortOpen = false
 	local filterOptionBtns: { [number]: GlassPrimitives.GlassButtonHandle } = {}
@@ -1422,7 +1889,7 @@ function UnitsTabPanel.Create(
 	local filterSortBackdrop = Instance.new("TextButton")
 	filterSortBackdrop.Name = "FilterSortBackdropCatcher"
 	filterSortBackdrop.Size = UDim2.fromScale(1, 1)
-	filterSortBackdrop.BackgroundColor3 = Color3.fromHex("#04060A")
+	filterSortBackdrop.BackgroundColor3 = Palette.Surfaces.Void
 	filterSortBackdrop.BackgroundTransparency = 0.72
 	filterSortBackdrop.Text = ""
 	filterSortBackdrop.AutoButtonColor = false
@@ -1434,11 +1901,11 @@ function UnitsTabPanel.Create(
 		Name = "FilterSortDropdownPanel",
 		Position = UDim2.fromOffset(24, 102),
 		Size = UDim2.new(0.29, -36, 0, 262),
-		BackgroundColor = Color3.fromHex("#0C0F1A"),
+		BackgroundColor = Palette.Surfaces.Panel,
 		BackgroundTransparency = 0.04,
-		CornerRadius = UDim.new(0, 10),
+		CornerRadius = UITheme.Radii.Row,
 		StrokeColor = AnimeTheme.Colors.TextCyan,
-		StrokeGradient = ColorSequence.new(AnimeTheme.Colors.TextCyan, Color3.fromHex("#3B82F6")),
+		StrokeGradient = ColorSequence.new(Palette.Text.Cyan, Palette.Accents.Blue.Base),
 		StrokeThickness = 1.6,
 		StrokeTransparency = 0.15,
 		ClipsDescendants = true,
@@ -1452,8 +1919,8 @@ function UnitsTabPanel.Create(
 	drawerHeaderLbl.Position = UDim2.fromOffset(12, 10)
 	drawerHeaderLbl.Size = UDim2.new(1, -50, 0, 18)
 	drawerHeaderLbl.BackgroundTransparency = 1
-	drawerHeaderLbl.Font = Enum.Font.BuilderSansExtraBold
-	drawerHeaderLbl.TextSize = 12
+	drawerHeaderLbl.Font = UITheme.Fonts.Primary
+	drawerHeaderLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 	drawerHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
 	drawerHeaderLbl.TextColor3 = AnimeTheme.Colors.TextCyan
 	drawerHeaderLbl.Text = "FILTER & SORT UNITS"
@@ -1467,8 +1934,8 @@ function UnitsTabPanel.Create(
 		lbl.Position = UDim2.fromOffset(12, yPos)
 		lbl.Size = UDim2.new(1, -24, 0, 14)
 		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.BuilderSansExtraBold
-		lbl.TextSize = 11
+		lbl.Font = UITheme.Fonts.Primary
+		lbl.TextSize = UITheme.Typography.Scale.Micro.Size
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 		lbl.Text = text
@@ -1517,25 +1984,34 @@ function UnitsTabPanel.Create(
 	sortGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	sortGridLayout.Parent = sortGridHolder
 
+	local filterChevron: TextLabel? = nil
+	local sortChevron: TextLabel? = nil
+
 	local function syncFilterSortUI()
-		local arrow = if isFilterSortOpen then "  ^" else "  v"
-		filterBtn.SetText(FILTER_LABELS[FILTER_ORDER[filterIdx]] .. arrow)
-		sortBtn.SetText(SORT_LABELS[SORT_ORDER[sortIdx]] .. arrow)
+		filterBtn.SetText(FILTER_LABELS[FILTER_ORDER[filterIdx]])
+		sortBtn.SetText(SORT_LABELS[SORT_ORDER[sortIdx]])
+		local rot = if isFilterSortOpen then -90 else 90
+		if filterChevron then
+			filterChevron.Rotation = rot
+		end
+		if sortChevron then
+			sortChevron.Rotation = rot
+		end
 
 		if isFilterSortOpen or filterIdx ~= 1 then
 			filterBtn.SetAccent(
-				Color3.fromHex("#0E293A"),
+				UITheme.TintedSurface(Palette.Accents.Cyan, 0.4),
 				AnimeTheme.Colors.TextCyan,
 				nil,
 				1.6,
 				0.08,
-				Color3.new(1, 1, 1),
+				UITheme.Effects.Bevel.Color,
 				0.05
 			)
 		else
 			filterBtn.SetAccent(
-				Color3.fromHex("#121624"),
-				Color3.fromHex("#364262"),
+				Palette.Surfaces.Panel,
+				Palette.Surfaces.Edge,
 				nil,
 				1.5,
 				0.18,
@@ -1546,7 +2022,7 @@ function UnitsTabPanel.Create(
 
 		if isFilterSortOpen or sortIdx ~= 1 then
 			sortBtn.SetAccent(
-				Color3.fromHex("#281E0B"),
+				UITheme.TintedSurface(Palette.Accents.Gold, 0.4),
 				AnimeTheme.Colors.TextGold,
 				nil,
 				1.6,
@@ -1556,8 +2032,8 @@ function UnitsTabPanel.Create(
 			)
 		else
 			sortBtn.SetAccent(
-				Color3.fromHex("#121624"),
-				Color3.fromHex("#364262"),
+				Palette.Surfaces.Panel,
+				Palette.Surfaces.Edge,
 				nil,
 				1.5,
 				0.18,
@@ -1568,17 +2044,17 @@ function UnitsTabPanel.Create(
 
 		for i, btn in ipairs(filterOptionBtns) do
 			if i == filterIdx then
-				btn.SetAccent(Color3.fromHex("#0E3548"), AnimeTheme.Colors.TextCyan, nil, 1.6, 0.05, Color3.new(1, 1, 1), 0.04)
+				btn.SetAccent(UITheme.TintedSurface(Palette.Accents.Cyan, 0.45), AnimeTheme.Colors.TextCyan, nil, 1.6, 0.05, Palette.Text.Primary, 0.04)
 			else
-				btn.SetAccent(Color3.fromHex("#131623"), Color3.fromHex("#2B3249"), nil, 1.1, 0.35, Color3.fromRGB(205, 212, 226), 0.08)
+				btn.SetAccent(Palette.Surfaces.Inset, Palette.Surfaces.Edge, nil, 1.1, 0.35, Palette.Text.Secondary, 0.08)
 			end
 		end
 
 		for i, btn in ipairs(sortOptionBtns) do
 			if i == sortIdx then
-				btn.SetAccent(Color3.fromHex("#362609"), AnimeTheme.Colors.TextGold, nil, 1.6, 0.05, AnimeTheme.Colors.TextGold, 0.04)
+				btn.SetAccent(UITheme.TintedSurface(Palette.Accents.Gold, 0.5), AnimeTheme.Colors.TextGold, nil, 1.6, 0.05, AnimeTheme.Colors.TextGold, 0.04)
 			else
-				btn.SetAccent(Color3.fromHex("#131623"), Color3.fromHex("#2B3249"), nil, 1.1, 0.35, Color3.fromRGB(205, 212, 226), 0.08)
+				btn.SetAccent(Palette.Surfaces.Inset, Palette.Surfaces.Edge, nil, 1.1, 0.35, Palette.Text.Secondary, 0.08)
 			end
 		end
 	end
@@ -1607,14 +2083,12 @@ function UnitsTabPanel.Create(
 		Position = UDim2.new(1, -10, 0, 8),
 		Size = UDim2.fromOffset(24, 24),
 		Text = "✕",
-		TextSize = 12,
-		FillColor = Color3.fromHex("#1A1E2E"),
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 6),
-		StrokeColor = Color3.fromHex("#364262"),
-		StrokeThickness = 1.1,
-		StrokeTransparency = 0.25,
-		HoverStrokeColor = AnimeTheme.Colors.TextCyan,
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		FillColor = Palette.Surfaces.CardHover,
+		BackgroundTransparency = 1,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeThickness = 0,
+		StrokeTransparency = 1,
 		ZIndex = 76,
 		OnClick = function()
 			playSFX("Button")
@@ -1631,8 +2105,8 @@ function UnitsTabPanel.Create(
 			LayoutOrder = idx,
 			Size = UDim2.fromScale(1, 1),
 			Text = FILTER_OPTION_LABELS[mode] or mode,
-			TextSize = 13,
-			CornerRadius = UDim.new(0, 8),
+			TextSize = UITheme.Typography.Scale.Caption.Size,
+			CornerRadius = UITheme.Radii.Chip,
 			HoverStrokeColor = AnimeTheme.Colors.TextCyan,
 			ZIndex = 75,
 			OnClick = function()
@@ -1651,8 +2125,8 @@ function UnitsTabPanel.Create(
 			LayoutOrder = idx,
 			Size = UDim2.fromScale(1, 1),
 			Text = SORT_OPTION_LABELS[mode] or mode,
-			TextSize = 13,
-			CornerRadius = UDim.new(0, 8),
+			TextSize = UITheme.Typography.Scale.Caption.Size,
+			CornerRadius = UITheme.Radii.Chip,
 			HoverStrokeColor = AnimeTheme.Colors.TextGold,
 			ZIndex = 75,
 			OnClick = function()
@@ -1664,21 +2138,19 @@ function UnitsTabPanel.Create(
 		})
 	end
 
-	filterBtn = GlassPrimitives.CreateGlassButton({
+	filterBtn = GlassPrimitives.CreateAngledButton({
 		Parent = unitsControlsRow,
 		Name = "UnitFilterBtn",
 		Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.new(0.5, -7, 1, 0),
-		Text = FILTER_LABELS[FILTER_ORDER[filterIdx]] .. "  v",
-		TextSize = 15,
-		FillColor = Color3.fromHex("#121624"),
-		BackgroundTransparency = 0.06,
-		CornerRadius = UDim.new(0, 9),
-		StrokeColor = Color3.fromHex("#364262"),
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.18,
-		HoverStrokeColor = AnimeTheme.Colors.TextCyan,
-		ZIndex = 48,
+		Text = FILTER_LABELS[FILTER_ORDER[filterIdx]],
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		FillGradient = UITheme.Gradients.MetalDark.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ZIndex = 47,
 		OnClick = function()
 			playSFX("Button")
 			if setFilterSortOpen then
@@ -1686,22 +2158,20 @@ function UnitsTabPanel.Create(
 			end
 		end,
 	})
-	sortBtn = GlassPrimitives.CreateGlassButton({
+	sortBtn = GlassPrimitives.CreateAngledButton({
 		Parent = unitsControlsRow,
 		Name = "UnitSortBtn",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 0, 0, 0),
 		Size = UDim2.new(0.5, -7, 1, 0),
-		Text = SORT_LABELS[SORT_ORDER[sortIdx]] .. "  v",
-		TextSize = 15,
-		FillColor = Color3.fromHex("#121624"),
-		BackgroundTransparency = 0.06,
-		CornerRadius = UDim.new(0, 9),
-		StrokeColor = Color3.fromHex("#364262"),
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.18,
-		HoverStrokeColor = AnimeTheme.Colors.TextGold,
-		ZIndex = 48,
+		Text = SORT_LABELS[SORT_ORDER[sortIdx]],
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		FillGradient = UITheme.Gradients.MetalDark.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ZIndex = 47,
 		OnClick = function()
 			playSFX("Button")
 			if setFilterSortOpen then
@@ -1709,20 +2179,63 @@ function UnitsTabPanel.Create(
 			end
 		end,
 	})
+	local function addDropdownChevron(btnRoot: GuiObject): TextLabel
+		local chev = Instance.new("TextLabel")
+		chev.Name = "DropdownChevron"
+		chev.AnchorPoint = Vector2.new(1, 0.5)
+		chev.Position = UDim2.new(1, -12, 0.5, 0)
+		chev.Size = UDim2.fromOffset(14, 14)
+		chev.BackgroundTransparency = 1
+		chev.Font = UITheme.Fonts.Primary
+		chev.TextSize = 14
+		chev.TextColor3 = Palette.Text.Secondary
+		chev.TextStrokeTransparency = 1
+		chev.Text = "›"
+		chev.Rotation = 90
+		chev.ZIndex = 49
+		chev.Parent = btnRoot
+		return chev
+	end
+	filterChevron = addDropdownChevron(filterBtn.Button)
+	sortChevron = addDropdownChevron(sortBtn.Button)
 	syncFilterSortUI()
 
-	for idx, mode in ipairs({ "All", "Weapon", "Necklace" } :: { EquipFilterMode }) do
+	GlassPrimitives.CreateGlassButton({
+		Parent = gearControlsRow,
+		Name = "GearBackToUnitsBtn",
+		LayoutOrder = 0,
+		Size = UDim2.new(0.20, -4, 1, 0),
+		Text = "‹ Units",
+		TextSize = UITheme.Typography.Scale.Micro.Size,
+		FillColor = Palette.Surfaces.Card,
+		BackgroundTransparency = 0.22,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeColor = Palette.Surfaces.Edge,
+		StrokeThickness = 1,
+		StrokeTransparency = 0.4,
+		TextColor = Palette.Text.Primary,
+		ZIndex = 48,
+		OnClick = function()
+			playSFX("Button")
+			setSubModeInternal("Units")
+		end,
+	})
+
+	for idx, mode in ipairs({ "All", "Weapon", "Necklace", "Relic" } :: { EquipFilterMode }) do
 		gearFilterButtons[mode] = GlassPrimitives.CreateGlassButton({
 			Parent = gearControlsRow,
 			Name = "GearFilter_" .. mode,
 			LayoutOrder = idx,
-			Size = UDim2.new(0.333, -4, 1, 0),
+			Size = UDim2.new(0.20, -4, 1, 0),
 			Text = mode,
-			TextSize = 11,
-			FillColor = Color3.fromRGB(0, 0, 0),
-			BackgroundTransparency = 0.45,
-			StrokeThickness = 0,
-			StrokeTransparency = 1,
+			TextSize = UITheme.Typography.Scale.Micro.Size,
+			FillColor = Palette.Surfaces.Inset,
+			BackgroundTransparency = 0.30,
+			CornerRadius = UITheme.Radii.Chip,
+			StrokeColor = Palette.Surfaces.Edge,
+			StrokeThickness = 1,
+			StrokeTransparency = 0.55,
+			TextColor = Palette.Text.Secondary,
 			ZIndex = 48,
 			OnClick = function()
 				playSFX("Button")
@@ -1733,45 +2246,44 @@ function UnitsTabPanel.Create(
 	end
 
 	-- Left Footer Buttons (Spacious 94px footer with 42px Equip Best / Unequip All, hover-only UIStroke)
-	GlassPrimitives.CreateGlassButton({
+	GlassPrimitives.CreateAngledButton({
 		Parent = unitsFooter,
 		Name = "CapInfoPlusBtn",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -78, 0, 2),
-		Size = UDim2.fromOffset(34, 34),
-		Text = "+",
-		TextSize = 17,
-		FillColor = Color3.fromRGB(16, 32, 52),
-		BackgroundTransparency = 0.25,
-		HoverOnlyStroke = true,
-		HoverStrokeColor = AnimeTheme.Colors.TextCyan,
+		Position = UDim2.new(1, -74, 0, 1),
+		Size = UDim2.fromOffset(UITheme.Metrics.IconButton, UITheme.Metrics.IconButton),
+		Text = "",
+		FillGradient = UITheme.Gradients.MetalDark.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		IsPrimaryCTA = false,
+		-- TODO_ICON: UnitBagExpand
+		IconKey = "Profile_UnitBag",
+		IconSize = 20,
 		ZIndex = 48,
 		OnClick = function()
 			playSFX("Button")
-			UIComponents.ShowConfirmDialog({
-				Title = "UNIT BAG CAPACITY",
-				Message = "Expand Unit Bag (+250 max) via Summons Achievements, or unlock +1 Squad Slot in the Store!",
-				ConfirmText = "Open Store",
-				CancelText = "Close",
-				AccentColor = AnimeTheme.Colors.Inventory.Neon,
-				OnConfirm = function()
-					UIComponents.OpenModal("Store")
-				end,
-			})
+			UIComponents.ShowToast("Expand Unit Bag (+250 max) via Summons Achievements, or unlock +1 Squad Slot in the Store.", "Info")
 		end,
 	})
 
-	GlassPrimitives.CreateGlassButton({
+	GlassPrimitives.CreateAngledButton({
 		Parent = unitsFooter,
 		Name = "BulkSalvageBtn",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 0, 0, 2),
 		Size = UDim2.fromOffset(66, 34),
 		Text = "Sell",
-		TextSize = 14,
-		Preset = "Gold",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		TextColor = UITheme.Palette.Text.Primary,
+		IsPrimaryCTA = false,
 		ZIndex = 48,
 		OnClick = function()
 			playSFX("Button")
@@ -1779,16 +2291,16 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local equipBestBtn = GlassPrimitives.CreateGlassButton({
+	local equipBestBtn = GlassPrimitives.CreateAngledButton({
 		Parent = unitsFooter,
 		Name = "EquipBestBtn",
 		Position = UDim2.fromOffset(0, 50),
 		Size = UDim2.new(0.5, -8, 0, 42),
 		Text = "Equip Best",
-		TextSize = 15,
-		Preset = "Gold",
+		TextSize = UITheme.Typography.Scale.Body.Size,
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		ShowHalftone = true,
+		AccentRuleColor = UITheme.Palette.Accents.Gold.Base,
 		ZIndex = 48,
 		OnClick = function()
 			invokeInventory({ Action = "EquipBestUnits" })
@@ -1796,17 +2308,19 @@ function UnitsTabPanel.Create(
 	})
 	GlassPrimitives.AttachTooltip(equipBestBtn.Button, "Auto-equip your highest power units to Active Squad.")
 
-	local unequipAllBtn = GlassPrimitives.CreateGlassButton({
+	local unequipAllBtn = GlassPrimitives.CreateAngledButton({
 		Parent = unitsFooter,
 		Name = "UnequipAllBtn",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 0, 0, 50),
 		Size = UDim2.new(0.5, -8, 0, 42),
 		Text = "Unequip All",
-		TextSize = 15,
-		Preset = "Red",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Body.Size,
+		FillGradient = UITheme.Gradients.ButtonRed.Color,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		TextColor = UITheme.Palette.Text.Primary,
+		IsPrimaryCTA = false,
 		ZIndex = 48,
 		OnClick = function()
 			invokeInventory({ Action = "UnequipAllUnits" })
@@ -1814,17 +2328,15 @@ function UnitsTabPanel.Create(
 	})
 	GlassPrimitives.AttachTooltip(unequipAllBtn.Button, "Remove all units from Active Squad slots.")
 
-	-- Gear Embedded Inspector Buttons
-	local gearEquipBtn = GlassPrimitives.CreateGlassButton({
+	-- Gear Embedded Inspector Buttons (guaranteed 8px gaps between all 3 buttons)
+	local gearEquipBtn = GlassPrimitives.CreateAngledButton({
 		Parent = gearInspector.Frame,
 		Name = "GearEquipBtn",
 		Position = UDim2.fromOffset(10, 92),
-		Size = UDim2.new(0.46, -10, 0, 32),
+		Size = UDim2.new(0.44, -14, 0, 32),
 		Text = "Equip to Unit",
-		TextSize = 12,
-		Preset = "Green",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		IsPrimaryCTA = false,
 		ZIndex = 49,
 		OnClick = function()
 			local prof = UIComponents.GetProfile()
@@ -1845,16 +2357,14 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local gearLockBtn = GlassPrimitives.CreateGlassButton({
+	local gearLockBtn = GlassPrimitives.CreateAngledButton({
 		Parent = gearInspector.Frame,
 		Name = "GearLockBtn",
-		Position = UDim2.new(0.46, 4, 0, 92),
-		Size = UDim2.new(0.24, -4, 0, 32),
+		Position = UDim2.new(0.44, 4, 0, 92),
+		Size = UDim2.new(0.24, -8, 0, 32),
 		Text = "Lock",
-		TextSize = 12,
-		Preset = "Orange",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		IsPrimaryCTA = false,
 		ZIndex = 49,
 		OnClick = function()
 			if selectedEquipGUID then
@@ -1863,17 +2373,19 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local gearSalvageBtn = GlassPrimitives.CreateGlassButton({
+	local gearSalvageBtn = GlassPrimitives.CreateAngledButton({
 		Parent = gearInspector.Frame,
 		Name = "GearSalvageBtn",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -10, 0, 92),
-		Size = UDim2.new(0.30, -6, 0, 32),
+		Size = UDim2.new(0.32, -14, 0, 32),
 		Text = "Salvage",
-		TextSize = 11,
-		Preset = "Red",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Micro.Size,
+		FillGradient = UITheme.Gradients.ButtonRed.Color,
+		StrokeColor = UITheme.StrokePresets.CardOutline.Color,
+		StrokeThickness = UITheme.StrokePresets.CardOutline.Thickness,
+		TextColor = UITheme.Palette.Text.Primary,
+		IsPrimaryCTA = false,
 		ZIndex = 49,
 		OnClick = function()
 			local prof = UIComponents.GetProfile()
@@ -1898,23 +2410,29 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	-- Equipped Gear Slot Cards (Weapon + Necklace)
-	local weaponSlotBtn = GlassPrimitives.CreateGlassButton({
+	-- Visual Gear Slot Cards (Weapon, Necklace, Relic — 3 equal chamfered buttons)
+	local gearRowLayout = Instance.new("UIListLayout")
+	gearRowLayout.FillDirection = Enum.FillDirection.Horizontal
+	gearRowLayout.Padding = UDim.new(0, 6)
+	gearRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gearRowLayout.Parent = equippedGearRow
+
+	local weaponSlotBtn = GlassPrimitives.CreateAngledButton({
 		Parent = equippedGearRow,
 		Name = "GearBtn_Weapon",
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.5, -7, 0, 44),
-		Text = "Weapon: Empty",
-		TextSize = 14,
-		FillColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.2,
-		StrokeTransparency = 0.40,
-		HoverStrokeColor = AnimeTheme.Colors.Equipment.Neon,
+		LayoutOrder = 1,
+		Size = UDim2.new(1 / 3, -4, 1, 0),
+		Text = "Weapon +",
+		TextSize = UITheme.Typography.Scale.Micro.Size,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		IsPrimaryCTA = false,
+		-- TODO_ICON: IconWeaponSlotStarRail
 		IconKey = "Equip_Weapon",
-		IconSize = 18,
+		IconSize = 22,
 		ZIndex = 49,
 		OnClick = function()
 			playSFX("Button")
@@ -1922,23 +2440,22 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local necklaceSlotBtn = GlassPrimitives.CreateGlassButton({
+	local necklaceSlotBtn = GlassPrimitives.CreateAngledButton({
 		Parent = equippedGearRow,
 		Name = "GearBtn_Necklace",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 0),
-		Size = UDim2.new(0.5, -7, 0, 44),
-		Text = "Necklace: Empty",
-		TextSize = 14,
-		FillColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.WellBorder,
-		StrokeThickness = 1.2,
-		StrokeTransparency = 0.40,
-		HoverStrokeColor = AnimeTheme.Colors.Equipment.Neon,
+		LayoutOrder = 2,
+		Size = UDim2.new(1 / 3, -4, 1, 0),
+		Text = "Necklace +",
+		TextSize = UITheme.Typography.Scale.Micro.Size,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		IsPrimaryCTA = false,
+		-- TODO_ICON: IconNecklaceSlotStarRail
 		IconKey = "Equip_Necklace",
-		IconSize = 18,
+		IconSize = 22,
 		ZIndex = 49,
 		OnClick = function()
 			playSFX("Button")
@@ -1946,51 +2463,42 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local evolveBtn = GlassPrimitives.CreateGlassButton({
-		Parent = actionGrid,
-		Name = "UnitEvolveBtn",
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0.5, -7, 0, 38),
-		Text = "Evolve",
-		TextSize = 16,
-		Preset = "Purple",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+	local relicSlotBtn = GlassPrimitives.CreateAngledButton({
+		Parent = equippedGearRow,
+		Name = "GearBtn_Relic",
+		LayoutOrder = 3,
+		Size = UDim2.new(1 / 3, -4, 1, 0),
+		Text = "Relic +",
+		TextSize = UITheme.Typography.Scale.Micro.Size,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		BackgroundTransparency = 0,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		IsPrimaryCTA = false,
+		-- TODO_ICON: IconRelicSlotStarRail
+		IconKey = "Item_HakiCrystal",
+		IconSize = 22,
 		ZIndex = 49,
 		OnClick = function()
-			local g = UIComponents.GetSelectedUnitGUID()
-			if not g then
-				return
-			end
-			task.spawn(function()
-				local ok, res = pcall(function()
-					return Remotes.GetFunction(Remotes.FunctionNames.EvolveUnit):InvokeServer(g)
-				end)
-				if ok and type(res) == "table" then
-					local success = res.Success == true
-					UIComponents.ShowToast(
-						tostring(res.Message or (if success then "Evolved!" else "Cannot evolve")),
-						if success then "Success" else "Warning"
-					)
-					playSFX(if success then "LevelUp" else "Error")
-				end
-			end)
+			playSFX("Button")
+			setSubModeInternal("Gear", "Relic")
 		end,
 	})
-	local evolveSheen = LivingUIMotion.AttachSpecularSheen(evolveBtn.Button, 3.2, 0.28)
-	evolveSheen.Visible = false
 
-	GlassPrimitives.CreateGlassButton({
+	GlassPrimitives.CreateAngledButton({
 		Parent = actionGrid,
 		Name = "SquadPresetsBtn",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 0),
-		Size = UDim2.new(0.5, -7, 0, 38),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 38),
 		Text = "Presets",
-		TextSize = 16,
-		Preset = "Purple",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		TextSize = UITheme.Typography.Scale.Body.Size,
+		TextColor = UITheme.Palette.Text.Primary,
+		IsPrimaryCTA = false,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 49,
 		OnClick = function()
 			playSFX("Button")
@@ -1998,16 +2506,15 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local equipToggleBtn = GlassPrimitives.CreateGlassButton({
+	local equipToggleBtn = GlassPrimitives.CreateAngledButton({
 		Parent = actionGrid,
 		Name = "UnitEquipToggleBtn",
-		Position = UDim2.fromOffset(0, 52),
-		Size = UDim2.new(1, -112, 0, 42),
+		Position = UDim2.fromOffset(0, 54),
+		Size = UDim2.new(1, -112, 0, UITheme.Metrics.ButtonHeightLarge),
 		Text = "Equip",
-		TextSize = 18,
-		Preset = "Green",
+		TextSize = UITheme.Typography.Scale.Price.Size,
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		ShowHalftone = true,
 		ZIndex = 49,
 		OnClick = function()
 			local prof = UIComponents.GetProfile()
@@ -2024,18 +2531,21 @@ function UnitsTabPanel.Create(
 		end,
 	})
 
-	local lockUnitBtn = GlassPrimitives.CreateGlassButton({
+	local lockUnitBtn = GlassPrimitives.CreateAngledButton({
 		Parent = actionGrid,
 		Name = "UnitLockBtn",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -56, 0, 52),
-		Size = UDim2.fromOffset(42, 42),
+		Position = UDim2.new(1, -56, 0, 54),
+		Size = UDim2.fromOffset(UITheme.Metrics.ButtonHeightLarge, UITheme.Metrics.ButtonHeightLarge),
 		Text = "",
-		Preset = "Orange",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		-- TODO_ICON: IconLockStarRail
 		IconKey = "Icon_LockClosed",
 		IconSize = 19,
+		IsPrimaryCTA = false,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 49,
 		OnClick = function()
 			local g = UIComponents.GetSelectedUnitGUID()
@@ -2046,17 +2556,23 @@ function UnitsTabPanel.Create(
 	})
 	GlassPrimitives.AttachTooltip(lockUnitBtn.Button, "Lock / Unlock unit to prevent accidental selling.")
 
-	local sellUnitBtn = GlassPrimitives.CreateGlassButton({
+	local sellUnitBtn = GlassPrimitives.CreateAngledButton({
 		Parent = actionGrid,
 		Name = "UnitSellBtn",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 52),
-		Size = UDim2.fromOffset(42, 42),
-		Text = "$",
-		TextSize = 20,
-		Preset = "Gold",
-		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		Position = UDim2.new(1, 0, 0, 54),
+		Size = UDim2.fromOffset(UITheme.Metrics.ButtonHeightLarge, UITheme.Metrics.ButtonHeightLarge),
+		Text = "",
+		-- TODO_ICON: IconSellStarRail
+		IconKey = "Coin",
+		IconSize = 20,
+		TextSize = UITheme.Typography.Scale.Price.Size,
+		TextColor = UITheme.Palette.Text.Gold,
+		IsPrimaryCTA = false,
+		FillGradient = UITheme.Gradients.ButtonSlate.Color,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 49,
 		OnClick = function()
 			playSFX("Button")
@@ -2187,7 +2703,7 @@ function UnitsTabPanel.Create(
 		local overlay = Instance.new("TextButton")
 		overlay.Name = "SellUnitsPopupOverlay"
 		overlay.Size = UDim2.fromScale(1, 1)
-		overlay.BackgroundColor3 = Color3.fromHex("#04060A")
+		overlay.BackgroundColor3 = Palette.Surfaces.Void
 		overlay.BackgroundTransparency = 0.42
 		overlay.Text = ""
 		overlay.AutoButtonColor = false
@@ -2201,7 +2717,7 @@ function UnitsTabPanel.Create(
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(580, 460),
 			BackgroundTransparency = 0.14,
-			CornerRadius = UDim.new(0, 12),
+			CornerRadius = UITheme.Radii.Card,
 			StrokeColor = AnimeTheme.Colors.ActionGold.Light,
 			StrokeThickness = 2.0,
 			ZIndex = 92,
@@ -2222,8 +2738,8 @@ function UnitsTabPanel.Create(
 		titleLbl.Position = UDim2.fromOffset(22, 16)
 		titleLbl.Size = UDim2.new(1, -72, 0, 24)
 		titleLbl.BackgroundTransparency = 1
-		titleLbl.Font = Enum.Font.BuilderSansExtraBold
-		titleLbl.TextSize = 18
+		titleLbl.Font = UITheme.Fonts.Primary
+		titleLbl.TextSize = UITheme.Typography.Scale.Price.Size
 		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 		titleLbl.TextColor3 = AnimeTheme.Colors.TextGold
 		titleLbl.Text = "SALVAGE SPARE HEROES -> TOWERCOIN"
@@ -2240,7 +2756,7 @@ function UnitsTabPanel.Create(
 			Position = UDim2.fromOffset(18, 48),
 			Size = UDim2.new(1, -36, 0, 42),
 			BackgroundTransparency = 0.45,
-			CornerRadius = UDim.new(0, 8),
+			CornerRadius = UITheme.Radii.Chip,
 			StrokeThickness = 0,
 			StrokeTransparency = 1,
 			ZIndex = 94,
@@ -2250,8 +2766,8 @@ function UnitsTabPanel.Create(
 		infoLbl.Position = UDim2.fromOffset(12, 0)
 		infoLbl.Size = UDim2.new(0.58, 0, 1, 0)
 		infoLbl.BackgroundTransparency = 1
-		infoLbl.Font = Enum.Font.BuilderSansBold
-		infoLbl.TextSize = 12
+		infoLbl.Font = UITheme.Fonts.Secondary
+		infoLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 		infoLbl.TextXAlignment = Enum.TextXAlignment.Left
 		infoLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 		infoLbl.Text = "Click spare unlocked units to sell"
@@ -2262,8 +2778,8 @@ function UnitsTabPanel.Create(
 		previewLbl.Position = UDim2.new(0, 18, 1, -90)
 		previewLbl.Size = UDim2.new(1, -36, 0, 22)
 		previewLbl.BackgroundTransparency = 1
-		previewLbl.Font = Enum.Font.BuilderSansExtraBold
-		previewLbl.TextSize = 14
+		previewLbl.Font = UITheme.Fonts.Primary
+		previewLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 		previewLbl.TextXAlignment = Enum.TextXAlignment.Center
 		previewLbl.TextColor3 = AnimeTheme.Colors.TextGold
 		previewLbl.Text = "Total Gain: +0 TowerCoin"
@@ -2296,7 +2812,7 @@ function UnitsTabPanel.Create(
 			Position = UDim2.fromOffset(18, 98),
 			Size = UDim2.new(1, -36, 1, -196),
 			BackgroundTransparency = 0.46,
-			CornerRadius = UDim.new(0, 9),
+			CornerRadius = UITheme.Radii.Row,
 			StrokeThickness = 0,
 			StrokeTransparency = 1,
 			ZIndex = 94,
@@ -2400,7 +2916,7 @@ function UnitsTabPanel.Create(
 			fBtn.Parent = fodderScroll
 
 			local fc = Instance.new("UICorner")
-			fc.CornerRadius = UDim.new(0, 8)
+			fc.CornerRadius = UITheme.Radii.Chip
 			fc.Parent = fBtn
 
 			local fStroke = GlassPrimitives.AttachRarityStroke(fBtn, rar, 1.6, fBorderPhase)
@@ -2424,8 +2940,8 @@ function UnitsTabPanel.Create(
 			coinLbl.Position = UDim2.fromOffset(5, 3)
 			coinLbl.Size = UDim2.new(1, -10, 0, 14)
 			coinLbl.BackgroundTransparency = 1
-			coinLbl.Font = Enum.Font.BuilderSansBold
-			coinLbl.TextSize = 10
+			coinLbl.Font = UITheme.Fonts.Secondary
+			coinLbl.TextSize = UITheme.Typography.Scale.Micro.Size
 			coinLbl.TextXAlignment = Enum.TextXAlignment.Left
 			coinLbl.TextColor3 = AnimeTheme.Colors.TextGold
 			coinLbl.Text = "+" .. AnimeTheme.FormatCompact(fVal)
@@ -2437,14 +2953,14 @@ function UnitsTabPanel.Create(
 			fName.Position = UDim2.new(0, 4, 1, -18)
 			fName.Size = UDim2.new(1, -8, 0, 15)
 			fName.BackgroundTransparency = 1
-			fName.Font = Enum.Font.BuilderSansExtraBold
-			fName.TextSize = 11
+			fName.Font = UITheme.Fonts.Primary
+			fName.TextSize = UITheme.Typography.Scale.Micro.Size
 			fName.TextColor3 = AnimeTheme.Colors.TextPrimary
 			fName.Text = if fDef then fDef.Name else fUnit.UnitId
 			fName.TextTruncate = Enum.TextTruncate.AtEnd
 			fName.ZIndex = 98
 			fName.Parent = fBtn
-			GlassPrimitives.ApplyTextConstraint(fName, 8, 11)
+			GlassPrimitives.ApplyTextConstraint(fName, 12, 14)
 			GlassPrimitives.ApplyTextStroke(fName, 1.4)
 			GlassPrimitives.ApplyMythicTitleGradient(fName, rar == "Mythical" or rar == "Craft", fTitlePhase)
 
@@ -2478,7 +2994,7 @@ function UnitsTabPanel.Create(
 			Position = UDim2.new(1, -10, 0.5, 0),
 			Size = UDim2.fromOffset(168, 28),
 			Text = "SELECT ALL SPARE",
-			TextSize = 11,
+			TextSize = UITheme.Typography.Scale.Micro.Size,
 			Preset = "Orange",
 			IsPrimaryCTA = true,
 			ZIndex = 96,
@@ -2497,7 +3013,7 @@ function UnitsTabPanel.Create(
 			Position = UDim2.new(0.5, 0, 1, -14),
 			Size = UDim2.fromOffset(250, 42),
 			Text = "SALVAGE SELECTED",
-			TextSize = 15,
+			TextSize = UITheme.Typography.Scale.Body.Size,
 			Preset = "Gold",
 			IsPrimaryCTA = true,
 			ZIndex = 96,
@@ -2540,6 +3056,250 @@ function UnitsTabPanel.Create(
 		updatePreview()
 	end
 
+	local function openPassiveDetailPopup()
+		if activePassivePopup and activePassivePopup.Parent then
+			activePassivePopup:Destroy()
+			activePassivePopup = nil
+		end
+
+		local def = currentPassiveDef
+		if not def then
+			return
+		end
+
+		local meta = def :: {
+			Passive: { Name: string?, Description: string?, Trigger: string? }?,
+			Role: string?,
+			AttackRangeType: string?,
+			AttackRangeStuds: number?,
+			TargetPriority: string?,
+		}
+		local pName = if meta.Passive and type(meta.Passive.Name) == "string" and meta.Passive.Name ~= ""
+			then meta.Passive.Name
+			else (def.PassiveName or "Passive")
+		local pDesc = if meta.Passive and type(meta.Passive.Description) == "string" and meta.Passive.Description ~= ""
+			then meta.Passive.Description
+			else formatPassiveBonusText(def)
+
+		local overlay = Instance.new("TextButton")
+		overlay.Name = "PassiveDetailPopupOverlay"
+		overlay.Size = UDim2.fromScale(1, 1)
+		overlay.BackgroundColor3 = Palette.Surfaces.Void
+		overlay.BackgroundTransparency = 0.42
+		overlay.Text = ""
+		overlay.AutoButtonColor = false
+		overlay.ZIndex = 90
+		overlay.Parent = UIComponents.GetPopupLayer()
+		activePassivePopup = overlay
+
+		local function closePopup()
+			if overlay.Parent then
+				overlay:Destroy()
+			end
+			if activePassivePopup == overlay then
+				activePassivePopup = nil
+			end
+		end
+		overlay.Activated:Connect(closePopup)
+
+		local cardPanel = GlassPrimitives.CreateGlassPanel(overlay, {
+			Name = "PassiveDetailCard",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(440, 0),
+			BackgroundColor = Palette.Surfaces.Panel,
+			BackgroundTransparency = 0.06,
+			CornerRadius = UITheme.Radii.Card,
+			StrokeColor = Palette.Accents.Gold.Base,
+			StrokeThickness = 2.0,
+			ZIndex = 92,
+		})
+		cardPanel.Frame.AutomaticSize = Enum.AutomaticSize.Y
+
+		local closeBtn = UIComponents.CreateCloseButton(cardPanel.Frame, closePopup)
+		closeBtn.ZIndex = 98
+
+		local contentFrame = Instance.new("Frame")
+		contentFrame.Name = "PassiveDetailContent"
+		contentFrame.Size = UDim2.new(1, 0, 0, 0)
+		contentFrame.AutomaticSize = Enum.AutomaticSize.Y
+		contentFrame.BackgroundTransparency = 1
+		contentFrame.ZIndex = 93
+		contentFrame.Parent = cardPanel.Frame
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0, 18)
+		pad.PaddingBottom = UDim.new(0, 18)
+		pad.PaddingLeft = UDim.new(0, 18)
+		pad.PaddingRight = UDim.new(0, 18)
+		pad.Parent = contentFrame
+
+		local list = Instance.new("UIListLayout")
+		list.FillDirection = Enum.FillDirection.Vertical
+		list.Padding = UDim.new(0, 12)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = contentFrame
+
+		-- Header Row
+		local headerRow = Instance.new("Frame")
+		headerRow.LayoutOrder = 1
+		headerRow.Size = UDim2.new(1, -40, 0, 42)
+		headerRow.BackgroundTransparency = 1
+		headerRow.ZIndex = 94
+		headerRow.Parent = contentFrame
+
+		local badge = GlassPrimitives.CreateGlassPanel(headerRow, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.fromOffset(38, 38),
+			BackgroundColor = UITheme.TintedSurface(Palette.Accents.Gold, 0.4),
+			BackgroundTransparency = 0.1,
+			CornerRadius = UITheme.Radii.Chip,
+			StrokeColor = AnimeTheme.Colors.TextGold,
+			StrokeThickness = 1.2,
+			StrokeTransparency = 0.25,
+			ZIndex = 95,
+		})
+		AnimeIcons.CreateImage(badge.Frame, "Skill", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(22, 22),
+			Tint = AnimeTheme.Colors.TextGold,
+			DropShadow = false,
+			ZIndex = 96,
+		})
+
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Position = UDim2.fromOffset(48, 0)
+		titleLbl.Size = UDim2.new(1, -48, 0, 24)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.Font = UITheme.Typography.Scale.H2.Font
+		titleLbl.TextSize = UITheme.Typography.Scale.H2.Size
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		titleLbl.TextColor3 = Palette.Accents.Gold.Light
+		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		titleLbl.Text = pName
+		titleLbl.ZIndex = 95
+		titleLbl.Parent = headerRow
+
+		local subLbl = Instance.new("TextLabel")
+		subLbl.Position = UDim2.fromOffset(48, 23)
+		subLbl.Size = UDim2.new(1, -48, 0, 18)
+		subLbl.BackgroundTransparency = 1
+		subLbl.Font = UITheme.Typography.Scale.Caption.Font
+		subLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+		subLbl.TextXAlignment = Enum.TextXAlignment.Left
+		subLbl.TextColor3 = Palette.Text.Secondary
+		subLbl.Text = string.format("%s · %s", def.Name, def.Series)
+		subLbl.ZIndex = 95
+		subLbl.Parent = headerRow
+
+		-- Metadata Chips Row
+		local chipsRow = Instance.new("Frame")
+		chipsRow.LayoutOrder = 2
+		chipsRow.Size = UDim2.new(1, 0, 0, 0)
+		chipsRow.AutomaticSize = Enum.AutomaticSize.Y
+		chipsRow.BackgroundTransparency = 1
+		chipsRow.ZIndex = 94
+		chipsRow.Parent = contentFrame
+
+		local chipsLayout = Instance.new("UIListLayout")
+		chipsLayout.FillDirection = Enum.FillDirection.Horizontal
+		chipsLayout.Wraps = true
+		chipsLayout.Padding = UDim.new(0, 6)
+		chipsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		chipsLayout.Parent = chipsRow
+
+		local function addChip(order: number, labelText: string, accentColor: Color3)
+			local chip = Instance.new("Frame")
+			chip.LayoutOrder = order
+			chip.AutomaticSize = Enum.AutomaticSize.X
+			chip.Size = UDim2.fromOffset(0, 22)
+			chip.BackgroundColor3 = Palette.Surfaces.InsetDeep
+			chip.BorderSizePixel = 0
+			chip.ZIndex = 95
+			chip.Parent = chipsRow
+			AnimeTheme.AddCorner(chip, UITheme.Radii.Chip)
+			local st = Instance.new("UIStroke")
+			st.Color = accentColor
+			st.Thickness = 1
+			st.Transparency = 0.45
+			st.Parent = chip
+			local cp = Instance.new("UIPadding")
+			cp.PaddingLeft = UDim.new(0, 8)
+			cp.PaddingRight = UDim.new(0, 8)
+			cp.Parent = chip
+			local cl = Instance.new("TextLabel")
+			cl.AutomaticSize = Enum.AutomaticSize.X
+			cl.Size = UDim2.fromScale(0, 1)
+			cl.BackgroundTransparency = 1
+			cl.Font = UITheme.Typography.Scale.Micro.Font
+			cl.TextSize = UITheme.Typography.Scale.Micro.Size
+			cl.TextColor3 = accentColor
+			cl.Text = labelText
+			cl.ZIndex = 96
+			cl.Parent = chip
+		end
+
+		if type(meta.Role) == "string" and meta.Role ~= "" then
+			addChip(1, meta.Role, Palette.Accents.Gold.Base)
+		end
+		if type(meta.AttackRangeType) == "string" and meta.AttackRangeType ~= "" then
+			local studsText = if type(meta.AttackRangeStuds) == "number"
+				then string.format("%s · %.0f studs", meta.AttackRangeType, meta.AttackRangeStuds)
+				else meta.AttackRangeType
+			addChip(2, studsText, Palette.Accents.Cyan.Base)
+		end
+		if type(meta.TargetPriority) == "string" and meta.TargetPriority ~= "" then
+			addChip(3, "Target: " .. meta.TargetPriority, Palette.Accents.Purple.Light)
+		end
+		if meta.Passive and type(meta.Passive.Trigger) == "string" and meta.Passive.Trigger ~= "" then
+			addChip(4, "Trigger: " .. meta.Passive.Trigger, Palette.Accents.Green.Base)
+		end
+
+		-- Description Inset Card
+		local descPanel = GlassPrimitives.CreateGlassPanel(contentFrame, {
+			Name = "PassiveDescriptionBox",
+			Size = UDim2.new(1, 0, 0, 0),
+			BackgroundColor = Palette.Surfaces.Inset,
+			BackgroundGradient = UITheme.Gradients.Inset.Color,
+			BackgroundTransparency = 0,
+			CornerRadius = UITheme.Radii.Row,
+			StrokeColor = UITheme.StrokePresets.Inset.Color,
+			StrokeThickness = UITheme.StrokePresets.Inset.Thickness,
+			StrokeTransparency = UITheme.StrokePresets.Inset.Transparency,
+			ShowGlow = false,
+			ZIndex = 94,
+		})
+		descPanel.Frame.LayoutOrder = 3
+		descPanel.Frame.AutomaticSize = Enum.AutomaticSize.Y
+		local descPad = Instance.new("UIPadding")
+		descPad.PaddingTop = UDim.new(0, 12)
+		descPad.PaddingBottom = UDim.new(0, 12)
+		descPad.PaddingLeft = UDim.new(0, 14)
+		descPad.PaddingRight = UDim.new(0, 14)
+		descPad.Parent = descPanel.Frame
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Size = UDim2.new(1, 0, 0, 0)
+		descLbl.AutomaticSize = Enum.AutomaticSize.Y
+		descLbl.BackgroundTransparency = 1
+		descLbl.Font = UITheme.Typography.Scale.Body.Font
+		descLbl.TextSize = UITheme.Typography.Scale.Body.Size
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.TextYAlignment = Enum.TextYAlignment.Top
+		descLbl.TextWrapped = true
+		descLbl.TextColor3 = Palette.Text.Primary
+		descLbl.Text = pDesc
+		descLbl.ZIndex = 95
+		descLbl.Parent = descPanel.Frame
+	end
+
+	passiveHitBtn.Activated:Connect(function()
+		playSFX("Button")
+		openPassiveDetailPopup()
+	end)
+
 	openPresetsPopup = function()
 		if activePresetsPopup and activePresetsPopup.Parent then
 			activePresetsPopup:Destroy()
@@ -2554,7 +3314,7 @@ function UnitsTabPanel.Create(
 		local overlay = Instance.new("TextButton")
 		overlay.Name = "SquadPresetsPopupOverlay"
 		overlay.Size = UDim2.fromScale(1, 1)
-		overlay.BackgroundColor3 = Color3.fromHex("#04060A")
+		overlay.BackgroundColor3 = Palette.Surfaces.Void
 		overlay.BackgroundTransparency = 0.42
 		overlay.Text = ""
 		overlay.AutoButtonColor = false
@@ -2566,11 +3326,13 @@ function UnitsTabPanel.Create(
 			Name = "PresetsGlassCard",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(490, 390),
-			BackgroundTransparency = 0.14,
-			CornerRadius = UDim.new(0, 12),
-			StrokeColor = AnimeTheme.Colors.Profile.Light,
-			StrokeThickness = 2.0,
+			Size = UDim2.fromOffset(500, 396),
+			BackgroundColor = Palette.Surfaces.Glass,
+			BackgroundTransparency = 0.16,
+			CornerRadius = UITheme.Radii.Panel,
+			StrokeColor = UITheme.StrokePresets.Hairline.Color,
+			StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+			StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 			ZIndex = 92,
 		})
 
@@ -2586,14 +3348,14 @@ function UnitsTabPanel.Create(
 		titleLbl.Position = UDim2.fromOffset(22, 16)
 		titleLbl.Size = UDim2.new(1, -72, 0, 24)
 		titleLbl.BackgroundTransparency = 1
-		titleLbl.Font = Enum.Font.BuilderSansExtraBold
-		titleLbl.TextSize = 18
+		titleLbl.Font = UITheme.Fonts.Primary
+		titleLbl.TextSize = UITheme.Typography.Scale.H3.Size
 		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-		titleLbl.TextColor3 = AnimeTheme.Colors.Profile.Light
-		titleLbl.Text = "SQUAD PRESETS (1 - 5)"
+		titleLbl.TextColor3 = Palette.Text.Primary
+		titleLbl.TextStrokeTransparency = 1
+		titleLbl.Text = "SQUAD PRESETS (1–5)"
 		titleLbl.ZIndex = 95
 		titleLbl.Parent = cardPanel.Frame
-		GlassPrimitives.ApplyTextStroke(titleLbl, 1.6)
 
 		local rowsList = Instance.new("Frame")
 		rowsList.Position = UDim2.fromOffset(18, 54)
@@ -2616,12 +3378,12 @@ function UnitsTabPanel.Create(
 			local rowPanel = GlassPrimitives.CreateGlassPanel(rowsList, {
 				LayoutOrder = i,
 				Size = UDim2.new(1, 0, 0, 56),
-				BackgroundColor = Color3.fromRGB(0, 0, 0),
-				BackgroundTransparency = 0.44,
-				CornerRadius = UDim.new(0, 9),
-				StrokeColor = if preset then AnimeTheme.Colors.Profile.Light else Color3.fromRGB(14, 10, 24),
-				StrokeThickness = if preset then 1.2 else 0,
-				StrokeTransparency = if preset then 0.30 else 1,
+				BackgroundColor = Palette.Surfaces.Inset,
+				BackgroundTransparency = 0.25,
+				CornerRadius = UITheme.Radii.Row,
+				StrokeColor = if preset then Palette.Accents.Gold.Base else UITheme.StrokePresets.Hairline.Color,
+				StrokeThickness = 1,
+				StrokeTransparency = if preset then 0.35 else 0.55,
 				ZIndex = 94,
 			})
 
@@ -2629,8 +3391,8 @@ function UnitsTabPanel.Create(
 			slotLbl.Position = UDim2.fromOffset(12, 8)
 			slotLbl.Size = UDim2.new(1, -184, 0, 20)
 			slotLbl.BackgroundTransparency = 1
-			slotLbl.Font = Enum.Font.BuilderSansExtraBold
-			slotLbl.TextSize = 14
+			slotLbl.Font = UITheme.Fonts.Primary
+			slotLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 			slotLbl.TextXAlignment = Enum.TextXAlignment.Left
 			slotLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
 			slotLbl.Text = if preset then preset.Name else string.format("Preset #%d (Empty)", i)
@@ -2642,8 +3404,8 @@ function UnitsTabPanel.Create(
 			detailLbl.Position = UDim2.fromOffset(12, 30)
 			detailLbl.Size = UDim2.new(1, -184, 0, 16)
 			detailLbl.BackgroundTransparency = 1
-			detailLbl.Font = Enum.Font.BuilderSansBold
-			detailLbl.TextSize = 11
+			detailLbl.Font = UITheme.Fonts.Secondary
+			detailLbl.TextSize = UITheme.Typography.Scale.Micro.Size
 			detailLbl.TextXAlignment = Enum.TextXAlignment.Left
 			detailLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 			detailLbl.Text = if preset then string.format("%d Units saved", #preset.UnitGUIDs) else "No units saved yet"
@@ -2656,8 +3418,9 @@ function UnitsTabPanel.Create(
 				Position = UDim2.new(1, -92, 0.5, 0),
 				Size = UDim2.fromOffset(76, 32),
 				Text = "Save",
-				TextSize = 12,
-				Preset = "Purple",
+				TextSize = UITheme.Typography.Scale.Caption.Size,
+				Preset = "Gold",
+				CornerRadius = UITheme.Radii.Button,
 				IsPrimaryCTA = true,
 				ZIndex = 96,
 				OnClick = function()
@@ -2681,9 +3444,15 @@ function UnitsTabPanel.Create(
 				Position = UDim2.new(1, -10, 0.5, 0),
 				Size = UDim2.fromOffset(74, 32),
 				Text = "Load",
-				TextSize = 12,
-				Preset = "Green",
-				IsPrimaryCTA = true,
+				TextSize = UITheme.Typography.Scale.Caption.Size,
+				FillColor = Palette.Surfaces.Card,
+				BackgroundTransparency = 0.2,
+				CornerRadius = UITheme.Radii.Button,
+				StrokeColor = UITheme.StrokePresets.Hairline.Color,
+				StrokeThickness = 1,
+				StrokeTransparency = 0.35,
+				TextColor = Palette.Text.Primary,
+				IsPrimaryCTA = false,
 				ZIndex = 96,
 				OnClick = function()
 					invokeInventory({
@@ -2704,6 +3473,9 @@ function UnitsTabPanel.Create(
 	-- ========================================================================
 	-- REFRESH: STATS PANEL, HOTBAR, UNITS GRID, GEAR GRID
 	-- ========================================================================
+	-- GUID of the unit currently rendered in the stats body; drives the slide-in
+	-- reveal whenever the selection changes (bible §4.7 PanelFade motion).
+	local lastShownUnitGUID: string? = nil
 	local function refreshStatsAndShowcase(profile: Types.PlayerProfileData?, overrideGuid: string?)
 		local selectedGuid = overrideGuid or UIComponents.GetSelectedUnitGUID()
 		local unit = if profile and selectedGuid and profile.Units then profile.Units[selectedGuid] else nil
@@ -2717,6 +3489,12 @@ function UnitsTabPanel.Create(
 		end
 
 		if not profile or not unit then
+			-- Empty state: stop every panel effect before parking the body.
+			if attachedEffectKey ~= nil then
+				clearAllEffectCleanups()
+				attachedEffectKey = nil
+			end
+			lastShownUnitGUID = nil
 			statsBody.Visible = false
 			statsEmptyLabel.Visible = true
 			codexStrip.Frame.Visible = false
@@ -2724,27 +3502,85 @@ function UnitsTabPanel.Create(
 		end
 
 		statsBody.Visible = true
+		if pickFor then
+			UnitView.comparison(comparison, pickFor, unit)
+		end
 		statsEmptyLabel.Visible = false
 		codexStrip.Frame.Visible = true
+
+		-- Smooth unit-switch reveal (bible §4.7): nudge the body right, then tween
+		-- it home with the shared PanelFade timing so a new selection slides in.
+		if unit.GUID ~= lastShownUnitGUID then
+			lastShownUnitGUID = unit.GUID
+			statsBody.Position = UDim2.fromOffset(10, 0)
+			TweenService:Create(statsBody, TweenInfo.new(UITheme.Effects.Motion.PanelFade, UITheme.Effects.Motion.EasingStyle, UITheme.Effects.Motion.EasingDirection), { Position = UDim2.fromOffset(0, 0) }):Play()
+		end
 
 		local def = GameConfig.Units[unit.UnitId]
 		local rarity = if def then def.Rarity else "Common"
 		local rPal = GlassPrimitives.GetRarityColors(rarity)
-		local potCol = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
 		local seriesCfg = if def then (GameConfig.SeriesInfo :: { [string]: any })[def.Series] else nil
 
 		local isMythicOrCraft = (rarity == "Mythical" or rarity == "Craft")
 		local isSecret = (rarity == "Secret")
-		rarityTopWash.BackgroundColor3 = if isSecret then Color3.fromHex("#450A0A") else rPal.Main
-		rarityTopWash.BackgroundTransparency = if isSecret then 0.35 else 0.78
+		-- Rarity wash cross-fades instead of snapping (bible §4.7 Select timing);
+		-- Secret keeps the stronger red tint, everything else a subtler veil.
+		local targetWashColor = if isSecret then UITheme.TintedSurface(Palette.Accents.Red, 0.45) else rPal.Main
+		local targetWashTrans = if isSecret then 0.50 else 0.84
+		TweenService:Create(rarityTopWash, TweenInfo.new(UITheme.Effects.Motion.Select, UITheme.Effects.Motion.EasingStyle, UITheme.Effects.Motion.EasingDirection), { BackgroundColor3 = targetWashColor, BackgroundTransparency = targetWashTrans }):Play()
+		-- Living effects (Bible §4.7): re-attach only when the selected unit/rarity
+		-- changed, so a periodic profile-sync refresh keeps gradient phase instead
+		-- of rebuilding every UIGradient from 0.
 		unitNameLbl.Text = if def then def.Name else unit.UnitId
-		unitNameLbl.TextColor3 = if isSecret then Color3.fromHex("#FFE4E6") else Color3.new(1, 1, 1)
-		GlassPrimitives.ApplyMythicTitleGradient(unitNameLbl, isMythicOrCraft, 0)
+		GlassPrimitives.ApplyTextStroke(unitNameLbl, 3.0, UITheme.StrokePresets.TextOutline.Color)
+		local effectKey = unit.GUID .. "|" .. unit.UnitId .. "|" .. rarity
+		local rarityAccent = Palette.AccentByRarity[rarity] or Palette.AccentByRarity.Common
+		if attachedEffectKey ~= effectKey then
+			clearAllEffectCleanups()
+			-- Stat numbers and the rarity pill stay sharp and static (bible §1.3:
+			-- accent belongs on values and rarity names, never as flowing noise).
+			for _, tile in ipairs({ dmgTile, hpTile, spdTile }) do
+				tile.ValueLabel.TextColor3 = tile.Accent.Base
+			end
+			estDpsValueLbl.TextColor3 = Palette.Accents.Gold.Base
+			critValueLbl.TextColor3 = Palette.Accents.Magenta.Base
+			rarBadgeLbl.TextColor3 = rarityAccent.Light
+			-- Header name: flowing gradient ONLY for Mythical/Craft/Secret; every
+			-- other rarity gets the static bible §4.8 rarity name gradient over
+			-- crisp Text.Primary glyphs. Swap out any leftover gradient first.
+			for _, child in ipairs(unitNameLbl:GetChildren()) do
+				if child:IsA("UIGradient") and (child.Name == "LivingFlowingTextGrad" or child.Name == "StaticRarityNameGrad") then
+					child:Destroy()
+				end
+			end
+			if isMythicOrCraft or isSecret then
+				-- UIGradient on a TextLabel multiplies TextColor3: once the flowing
+				-- gradient is attached the helper owns the label color (white), so the
+				-- rarity tint is applied only at (re-)attach time.
+				unitNameLbl.TextColor3 = rarityAccent.Base
+				table.insert(effectCleanups, LivingUIMotion.AttachFlowingTextGradient(unitNameLbl, rarityTextSequence(rarity)))
+			else
+				local nameGradSpec = UITheme.RarityNameGradient(rarity)
+				local staticNameGrad = Instance.new("UIGradient")
+				staticNameGrad.Name = "StaticRarityNameGrad"
+				staticNameGrad.Rotation = nameGradSpec.Rotation
+				staticNameGrad.Color = nameGradSpec.Color
+				staticNameGrad.Parent = unitNameLbl
+				unitNameLbl.TextColor3 = Palette.Text.Primary
+			end
+			-- Soft two-tone aura behind the header text + floating rarity embers.
+			table.insert(effectCleanups, LivingUIMotion.AttachSubtleAura(headerAuraLayer, rarityAccent.Base, rarityAccent.Light, 12))
+			table.insert(effectCleanups, LivingUIMotion.AttachRarityEmbers(headerEmberLayer, { rarityAccent.Base, rarityAccent.Light, Palette.Text.Primary }, 7))
+			attachedEffectKey = effectKey
+		end
 
 		rarBadgeLbl.Text = string.upper(rarity)
-		rarBadgeLbl.TextColor3 = rPal.Main:Lerp(Color3.new(1, 1, 1), 0.25)
-		rarBadgePanel.Frame.BackgroundColor3 = if isSecret then Color3.fromHex("#450A0A") else rPal.Main
-		rarBadgePanel.Frame.BackgroundTransparency = if isSecret then 0.18 else 0.72
+		-- Static crisp pill text (bible §1.3): rarity accent light on a dark tag.
+		rarBadgeLbl.TextColor3 = rarityAccent.Light
+		-- Star Rail glass tag backing (bible §1.1): deep inset well instead of a
+		-- washed-out rarity fill so the EPIC pill reads as crisp glass.
+		rarBadgePanel.Frame.BackgroundColor3 = Palette.Surfaces.InsetDeep
+		rarBadgePanel.Frame.BackgroundTransparency = 0.15
 		rarBadgePanel.Stroke.Enabled = true
 		rarBadgePanel.Stroke.Thickness = if isSecret then 2.0 else 1.5
 		rarBadgePanel.Stroke.Transparency = 0
@@ -2754,7 +3590,7 @@ function UnitsTabPanel.Create(
 			end
 		end
 		if isMythicOrCraft then
-			rarBadgePanel.Stroke.Color = Color3.new(1, 1, 1)
+			rarBadgePanel.Stroke.Color = UITheme.Effects.Bevel.Color
 			local rbGrad = Instance.new("UIGradient")
 			rbGrad.Name = "RarityBadgeRainbow"
 			rbGrad.Rotation = 45
@@ -2764,31 +3600,28 @@ function UnitsTabPanel.Create(
 			rarBadgePanel.SetBorderColor(rPal.Main)
 		end
 
-		seriesBadgeLbl.Text = if seriesCfg then seriesCfg.DisplayName else (if def then def.Series else "--")
-		seriesBadgeLbl.TextColor3 = Color3.fromRGB(220, 224, 234)
-
 		local potRank = tostring(unit.Potential)
-		local potCol = AnimeTheme.Colors.Potential[potRank] or AnimeTheme.Colors.TextGold
+		local potCol, potFill = getGradeVisual(potRank)
 		local isHighPot = (potRank == "S" or potRank == "A")
-		potBadgeLbl.Text = "POT " .. potRank
-		potBadgeLbl.TextColor3 = Color3.new(1, 1, 1)
+		potBadgeLbl.Text = potRank
+		potBadgeLbl.TextColor3 = Palette.Text.Primary
 		potTextGrad.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0.0, Color3.new(1, 1, 1)),
-			ColorSequenceKeypoint.new(0.55, potCol:Lerp(Color3.new(1, 1, 1), 0.25)),
+			ColorSequenceKeypoint.new(0.0, potCol:Lerp(UITheme.Effects.Bevel.Color, 0.35)),
+			ColorSequenceKeypoint.new(0.55, potCol),
 			ColorSequenceKeypoint.new(1.0, potCol),
 		})
 		local potTextStroke = potBadgeLbl:FindFirstChildOfClass("UIStroke")
 		if potTextStroke then
-			potTextStroke.Color = potCol:Lerp(Color3.fromRGB(8, 6, 12), 0.78)
+			potTextStroke.Color = potCol:Lerp(Palette.Surfaces.Outline, 0.78)
 		end
-		potBadgePanel.Frame.BackgroundColor3 = potCol:Lerp(Color3.fromHex("#090B12"), 0.80)
+		potBadgePanel.Frame.BackgroundColor3 = potFill
 		potBadgePanel.Frame.BackgroundTransparency = if isHighPot then 0.14 else 0.24
-		potBadgePanel.Stroke.Thickness = if potRank == "S" then 1.8 elseif potRank == "A" then 1.6 else 1.3
+		potBadgePanel.Stroke.Thickness = if potRank == "S" then 2.0 elseif potRank == "A" then 1.8 else 1.5
 		potBadgePanel.Stroke.Transparency = if isHighPot then 0.04 else 0.14
 		if isHighPot then
 			potBadgePanel.SetBorderGradient(ColorSequence.new({
 				ColorSequenceKeypoint.new(0.0, potCol),
-				ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+				ColorSequenceKeypoint.new(0.5, UITheme.Effects.Bevel.Color),
 				ColorSequenceKeypoint.new(1.0, potCol),
 			}))
 		else
@@ -2800,69 +3633,114 @@ function UnitsTabPanel.Create(
 		potGlowAura.Visible = (potRank ~= "D")
 
 		local isEvoStage = unit.IsEvolved == true or (def ~= nil and def.IsEvolvedForm == true)
-		stageBadgeLbl.Text = if isEvoStage then "EVOLVED" else "BASE"
-		stageBadgeLbl.TextColor3 = Color3.fromRGB(190, 196, 208)
+		stageBadgePanel.Frame.Visible = isEvoStage
+		stageBadgeLbl.Text = "EVOLVED"
+		stageBadgeLbl.TextColor3 = Palette.Accents.Purple.Light
 
+		currentPassiveDef = def
 		passiveTitleLbl.Text = if def then def.PassiveName else "Passive"
 		passiveBonusLbl.Text = formatPassiveBonusText(def)
 
 		local soulLv = math.max(1, profile.SoulTowerLevel or 1)
 		local maxSoulLv = GameConfig.ServerLimits.MaxSoulTowerLevel or 60
 		local reqSoulLv = if def and def.IsEvolvedForm then 45 else 30
-		soulLeftLbl.Text = string.format("Lv. %d / %d", soulLv, maxSoulLv)
+		soulLeftLbl.Text = string.format("Lv.%d/%d", soulLv, maxSoulLv)
 		soulProgBar.SetProgress(math.clamp(soulLv / math.max(1, maxSoulLv), 0, 1))
 
 		if def and def.EvolvesTo then
+			soulRightLbl.Visible = true
 			if unit.Potential == "S" and soulLv >= reqSoulLv then
-				soulRightLbl.Text = "Evo Ready!"
+				soulRightLbl.Text = "EVO READY"
 				soulRightLbl.TextColor3 = AnimeTheme.Colors.TextGreen
 			else
-				soulRightLbl.Text = string.format("Evo: S & Lv.%d", reqSoulLv)
+				soulRightLbl.Text = string.format("S · Lv.%d", reqSoulLv)
 				soulRightLbl.TextColor3 = AnimeTheme.Colors.TextGold
 			end
 		elseif soulLv >= maxSoulLv then
+			soulRightLbl.Visible = true
 			soulRightLbl.Text = "MAX"
 			soulRightLbl.TextColor3 = AnimeTheme.Colors.TextCyan
 		else
-			soulRightLbl.Text = if isEvoStage then "Evolved Form" else "Final Stage"
-			soulRightLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
+			soulRightLbl.Visible = false
 		end
 
 		local stats = StatCalculator.CalculateUnitFinalStats(unit, profile)
-		dmgRow.SetStat(AnimeTheme.FormatCompact(stats.Damage), unit.StatRanks.Damage)
-		hpRow.SetStat(AnimeTheme.FormatCompact(stats.MaxHP), unit.StatRanks.HP)
-		spdRow.SetStat(string.format("%.1f", stats.Speed), unit.StatRanks.Speed)
+		dmgTile.SetStat(AnimeTheme.FormatCompact(stats.Damage), unit.StatRanks.Damage)
+		hpTile.SetStat(AnimeTheme.FormatCompact(stats.MaxHP), unit.StatRanks.HP)
+		spdTile.SetStat(string.format("%.1f", stats.Speed), unit.StatRanks.Speed)
 
 		local estDps = computeEstDPS(stats)
 		estDpsValueLbl.Text = AnimeTheme.FormatCompact(estDps)
-		critValueLbl.Text = string.format("%d%%  |  %.2fx", math.floor(stats.CritRate * 100 + 0.5), stats.CritDamage)
+		critValueLbl.Text = string.format("%d%% · %.2fx", math.floor(stats.CritRate * 100 + 0.5), stats.CritDamage)
 		if def then
-			skillValueLbl.Text = string.format("%s (%s %.2fx)", def.SkillName, def.SkillTarget, def.SkillMultiplier)
+			skillValueLbl.Text = def.SkillName
+			skillTargetLbl.Text = string.upper(tostring(def.SkillTarget or "Single"))
+			local mult = def.SkillMultiplier or 0
+			local heal = def.SkillHealPercent or 0
+			local stun = def.SkillStunSec or 0
+			if mult > 0 then
+				skillStatTagLbl.Text = "DMG"
+				skillMultLbl.Text = string.format("%.2fx", mult)
+				if skillAccentBar then
+					skillAccentBar.BackgroundColor3 = Palette.Accents.Gold.Base
+				end
+			elseif heal > 0 then
+				skillStatTagLbl.Text = "HEAL"
+				skillMultLbl.Text = string.format("%.0f%%", heal)
+				if skillAccentBar then
+					skillAccentBar.BackgroundColor3 = Palette.Accents.Green.Base
+				end
+			elseif stun > 0 then
+				skillStatTagLbl.Text = "CC"
+				skillMultLbl.Text = string.format("%.1fs", stun)
+				if skillAccentBar then
+					skillAccentBar.BackgroundColor3 = Palette.Accents.Cyan.Base
+				end
+			else
+				skillStatTagLbl.Text = "DMG"
+				skillMultLbl.Text = "--"
+				if skillAccentBar then
+					skillAccentBar.BackgroundColor3 = Palette.Accents.Gold.Base
+				end
+			end
 		else
 			skillValueLbl.Text = "--"
+			skillTargetLbl.Text = ""
+			skillStatTagLbl.Text = "DMG"
+			skillMultLbl.Text = "--"
 		end
 
-		-- Gear slot button summaries
+		-- Gear slot button summaries (arcane tinted empty slots, tier-colored when equipped)
 		local eqMap = (unit.EquippedGear or {}) :: { [string]: string? }
 		local equips = profile.Equipments or {}
 		local wEq = if eqMap.Weapon then equips[eqMap.Weapon] else nil
 		if wEq then
 			local tVis = getEquipTierVisual(wEq)
 			weaponSlotBtn.SetText(string.format("%s +%d", findEquipmentName(wEq), wEq.EnhanceLevel))
-			weaponSlotBtn.SetAccent(tVis.Bg, tVis.Border, nil, 1.3, 0.25)
+			weaponSlotBtn.SetAccent(tVis.Bg, tVis.Border, nil, 1.5, 0.18)
 		else
-			weaponSlotBtn.SetText("Weapon: Empty")
-			weaponSlotBtn.SetAccent(Color3.fromRGB(0, 0, 0), Color3.fromRGB(14, 10, 24), nil, 0, 1)
+			weaponSlotBtn.SetText("Weapon +")
+			weaponSlotBtn.SetAccent(Palette.Surfaces.Slot, UITheme.StrokePresets.Hairline.Color, nil, UITheme.StrokePresets.Hairline.Thickness, UITheme.StrokePresets.Hairline.Transparency, Palette.Text.Secondary, 0.15)
 		end
 
 		local nEq = if eqMap.Necklace then equips[eqMap.Necklace] else nil
 		if nEq then
 			local tVis = getEquipTierVisual(nEq)
 			necklaceSlotBtn.SetText(string.format("%s +%d", findEquipmentName(nEq), nEq.EnhanceLevel))
-			necklaceSlotBtn.SetAccent(tVis.Bg, tVis.Border, nil, 1.3, 0.25)
+			necklaceSlotBtn.SetAccent(tVis.Bg, tVis.Border, nil, 1.5, 0.18)
 		else
-			necklaceSlotBtn.SetText("Necklace: Empty")
-			necklaceSlotBtn.SetAccent(Color3.fromRGB(0, 0, 0), Color3.fromRGB(14, 10, 24), nil, 0, 1)
+			necklaceSlotBtn.SetText("Necklace +")
+			necklaceSlotBtn.SetAccent(Palette.Surfaces.Slot, UITheme.StrokePresets.Hairline.Color, nil, UITheme.StrokePresets.Hairline.Thickness, UITheme.StrokePresets.Hairline.Transparency, Palette.Text.Secondary, 0.15)
+		end
+
+		local rEq = if eqMap.Relic then equips[eqMap.Relic] else nil
+		if rEq then
+			local tVis = getEquipTierVisual(rEq)
+			relicSlotBtn.SetText(string.format("%s +%d", findEquipmentName(rEq), rEq.EnhanceLevel))
+			relicSlotBtn.SetAccent(tVis.Bg, tVis.Border, nil, 1.5, 0.18)
+		else
+			relicSlotBtn.SetText("Relic +")
+			relicSlotBtn.SetAccent(Palette.Surfaces.Slot, UITheme.StrokePresets.Hairline.Color, nil, UITheme.StrokePresets.Hairline.Thickness, UITheme.StrokePresets.Hairline.Transparency, Palette.Text.Secondary, 0.15)
 		end
 
 		local squadSet = buildSquadSet(profile)
@@ -2872,20 +3750,11 @@ function UnitsTabPanel.Create(
 			equipToggleBtn.SetPreset("Red")
 		else
 			equipToggleBtn.SetText("Equip")
-			equipToggleBtn.SetPreset("Green")
+			equipToggleBtn.SetPreset("Gold")
 		end
 
-		local hasEvo = def ~= nil and def.EvolvesTo ~= nil
-		local canEvolve = hasEvo and unit.Potential == "S" and soulLv >= reqSoulLv
-		evolveBtn.SetEnabled(hasEvo)
-		evolveBtn.SetText(if canEvolve then "Evolve!" else "Evolve")
-		evolveBtn.SetPreset(if canEvolve then "HoloEvolve" else "Purple")
-		evolveSheen.Visible = canEvolve
-
-		if unit.IsLocked then
-			lockUnitBtn.SetPreset("Orange")
-		else
-			lockUnitBtn.SetAccent(Color3.fromHex("#2B1A0E"), Color3.fromHex("#B36023"), nil, 1.8, 0.15, Color3.new(1, 1, 1), 0.10)
+		if lockUnitBtn.Icon then
+			lockUnitBtn.Icon.ImageColor3 = if unit.IsLocked then Palette.Accents.Orange.Base else Palette.Accents.Gold.Base
 		end
 	end
 
@@ -2916,7 +3785,7 @@ function UnitsTabPanel.Create(
 				btn.Name = "HotbarSlot_" .. tostring(i)
 				btn.LayoutOrder = i
 				btn.Size = UDim2.fromOffset(slotSize, slotSize)
-				btn.BackgroundColor3 = Color3.fromHex("#0B0B10")
+				btn.BackgroundColor3 = AnimeTheme.Colors.ShellBg
 				btn.BackgroundTransparency = 0.14
 				btn.BorderSizePixel = 0
 				btn.ClipsDescendants = true
@@ -2926,14 +3795,43 @@ function UnitsTabPanel.Create(
 				btn.Parent = hotbarSlotsRow
 
 				local corner = Instance.new("UICorner")
-				corner.CornerRadius = UDim.new(0, 8)
+				corner.CornerRadius = UITheme.Radii.Chip
 				corner.Parent = btn
 
-				local rStroke = GlassPrimitives.AttachRarityStroke(btn, Color3.fromHex("#3F3F46"), 1.6, ((i - 1) * 70) % 360)
+				local rStroke = GlassPrimitives.AttachRarityStroke(btn, AnimeTheme.Colors.MutedBorder, 1.6, ((i - 1) * 70) % 360)
 				GlassPrimitives.AttachHoverScale(btn, rStroke.Stroke, 1.05)
 
-				local spot = GlassPrimitives.CreateRadialSpotlight(btn, Color3.fromHex("#3F3F46"), 49, 0.88, 0.50)
-				spot.Visible = false
+				local cardGrad = Instance.new("UIGradient")
+				cardGrad.Name = "SlotCardGradient"
+				cardGrad.Rotation = UITheme.Gradients.Card.Rotation
+				cardGrad.Color = UITheme.Gradients.Card.Color
+				cardGrad.Parent = btn
+
+				local slotScrim = Instance.new("Frame")
+				slotScrim.Name = "SlotNameScrim"
+				slotScrim.AnchorPoint = Vector2.new(0, 1)
+				slotScrim.Position = UDim2.fromScale(0, 1)
+				slotScrim.Size = UDim2.new(1, 0, 0.30, 0)
+				slotScrim.BackgroundColor3 = Palette.Surfaces.Scrim
+				slotScrim.BorderSizePixel = 0
+				slotScrim.Active = false
+				slotScrim.Visible = false
+				slotScrim.ZIndex = 51
+				slotScrim.Parent = btn
+				local slotScrimGrad = Instance.new("UIGradient")
+				slotScrimGrad.Rotation = UITheme.Gradients.ScrimBottom.Rotation
+				slotScrimGrad.Color = UITheme.Gradients.ScrimBottom.Color
+				slotScrimGrad.Transparency = UITheme.Gradients.ScrimBottom.Transparency
+				slotScrimGrad.Parent = slotScrim
+
+				local emptyStroke = Instance.new("UIStroke")
+				emptyStroke.Name = "EmptySlotStroke"
+				emptyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+				emptyStroke.Color = UITheme.StrokePresets.Hairline.Color
+				emptyStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+				emptyStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+				emptyStroke.Enabled = true
+				emptyStroke.Parent = btn
 
 				local pHolder = Instance.new("Frame")
 				pHolder.Position = UDim2.fromOffset(2, 2)
@@ -2947,8 +3845,8 @@ function UnitsTabPanel.Create(
 				slotNumLbl.Position = UDim2.fromOffset(5, 3)
 				slotNumLbl.Size = UDim2.fromOffset(18, 14)
 				slotNumLbl.BackgroundTransparency = 1
-				slotNumLbl.Font = Enum.Font.BuilderSansExtraBold
-				slotNumLbl.TextSize = 12
+				slotNumLbl.Font = UITheme.Fonts.Primary
+				slotNumLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 				slotNumLbl.TextXAlignment = Enum.TextXAlignment.Left
 				slotNumLbl.TextColor3 = AnimeTheme.Colors.TextSecondary
 				slotNumLbl.Text = tostring(i)
@@ -2958,15 +3856,26 @@ function UnitsTabPanel.Create(
 
 				local potLbl = Instance.new("TextLabel")
 				potLbl.AnchorPoint = Vector2.new(1, 0)
-				potLbl.Position = UDim2.new(1, -5, 0, 2)
-				potLbl.Size = UDim2.fromOffset(22, 16)
+				potLbl.Position = UDim2.new(1, -5, 0, 3)
+				potLbl.Size = UDim2.fromOffset(22, 22)
+				potLbl.BackgroundColor3 = Palette.Surfaces.InsetDeep
 				potLbl.BackgroundTransparency = 1
-				potLbl.Font = Enum.Font.BuilderSansExtraBold
-				potLbl.TextSize = 14
-				potLbl.TextColor3 = AnimeTheme.Colors.TextGold
+				potLbl.Font = UITheme.Fonts.Primary
+				potLbl.TextSize = UITheme.Typography.Scale.Caption.Size
+				potLbl.TextColor3 = Palette.Text.Primary
+				potLbl.TextYAlignment = Enum.TextYAlignment.Center
 				potLbl.Text = ""
 				potLbl.ZIndex = 51
 				potLbl.Parent = btn
+				local potC = Instance.new("UICorner")
+				potC.CornerRadius = UITheme.Radii.Chip
+				potC.Parent = potLbl
+				local potS = Instance.new("UIStroke")
+				potS.Name = "GradeChipStroke"
+				potS.Color = UITheme.StrokePresets.Hairline.Color
+				potS.Thickness = UITheme.StrokePresets.Hairline.Thickness
+				potS.Transparency = UITheme.StrokePresets.Hairline.Transparency
+				potS.Parent = potLbl
 				GlassPrimitives.ApplyTextStroke(potLbl, 1.5)
 
 				local lvLbl = Instance.new("TextLabel")
@@ -2974,10 +3883,10 @@ function UnitsTabPanel.Create(
 				lvLbl.Position = UDim2.new(0, 5, 1, -3)
 				lvLbl.Size = UDim2.new(1, -10, 0, 14)
 				lvLbl.BackgroundTransparency = 1
-				lvLbl.Font = Enum.Font.BuilderSansBold
-				lvLbl.TextSize = 12
+				lvLbl.Font = UITheme.Fonts.Secondary
+				lvLbl.TextSize = UITheme.Typography.Scale.Micro.Size
 				lvLbl.TextXAlignment = Enum.TextXAlignment.Right
-				lvLbl.TextColor3 = Color3.new(1, 1, 1)
+				lvLbl.TextColor3 = Palette.Text.Primary
 				lvLbl.Text = ""
 				lvLbl.ZIndex = 51
 				lvLbl.Parent = btn
@@ -2986,9 +3895,9 @@ function UnitsTabPanel.Create(
 				local emptyLbl = Instance.new("TextLabel")
 				emptyLbl.Size = UDim2.fromScale(1, 1)
 				emptyLbl.BackgroundTransparency = 1
-				emptyLbl.Font = Enum.Font.BuilderSansExtraBold
-				emptyLbl.TextSize = 24
-				emptyLbl.TextColor3 = Color3.fromHex("#52525B")
+				emptyLbl.Font = UITheme.Fonts.Primary
+				emptyLbl.TextSize = UITheme.Typography.Scale.Stat.Size
+				emptyLbl.TextColor3 = Palette.Text.Faint
 				emptyLbl.Text = "+"
 				emptyLbl.ZIndex = 50
 				emptyLbl.Parent = btn
@@ -2997,10 +3906,12 @@ function UnitsTabPanel.Create(
 					Index = i,
 					Button = btn,
 					RarityStroke = rStroke,
-					Spotlight = spot,
+					NameScrim = slotScrim,
+					EmptyStroke = emptyStroke,
 					PortraitHolder = pHolder,
 					SlotNumLabel = slotNumLbl,
 					PotLabel = potLbl,
+					PotStroke = potS,
 					LevelLabel = lvLbl,
 					EmptyLabel = emptyLbl,
 					CurrentGUID = nil,
@@ -3017,16 +3928,18 @@ function UnitsTabPanel.Create(
 						Owner = btn,
 						Title = "EMPTY SQUAD SLOT #" .. tostring(i),
 						Description = "Select a unit from the bag and click Equip to deploy it here.",
-						AccentColor = Color3.fromHex("#3F3F46"),
+						AccentColor = AnimeTheme.Colors.MutedBorder,
 					}
 				end)
 
 				btn.Activated:Connect(function()
 					playSFX("Button")
-					if ref.CurrentGUID then
+					if pickFor == "Dispatch" then
+						UIComponents.ShowToast("Choose a spare unit from the bag.")
+					elseif ref.CurrentGUID then
 						UIComponents.SetSelectedUnitGUID(ref.CurrentGUID)
 						refresh(UIComponents.GetProfile())
-					else
+					elseif not pickFor then
 						UIComponents.ShowToast("Select a unit on the left and click Equip!", "Info")
 					end
 				end)
@@ -3043,14 +3956,20 @@ function UnitsTabPanel.Create(
 				local isSel = (selectedGuid == unit.GUID)
 
 				slot.CurrentGUID = unit.GUID
-				slot.Button.BackgroundColor3 = rPal.CardBg
+				slot.Button.BackgroundColor3 = Palette.Surfaces.Card
 				slot.Button.BackgroundTransparency = 0.12
-				slot.Spotlight.Visible = true
-				GlassPrimitives.SetRadialSpotlightColor(slot.Spotlight, rPal.Main)
+				slot.NameScrim.Visible = true
+				slot.EmptyStroke.Enabled = false
 				slot.RarityStroke.Stroke.Enabled = true
 				slot.RarityStroke.SetRarity(rar, isSel, ((i - 1) * 70) % 360)
 				slot.PotLabel.Text = tostring(unit.Potential)
-				slot.PotLabel.TextColor3 = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
+				local gCol = getGradeVisual(unit.Potential)
+				slot.PotLabel.TextColor3 = gCol
+				slot.PotLabel.BackgroundColor3 = Palette.Surfaces.InsetDeep
+				slot.PotLabel.BackgroundTransparency = 0
+				slot.PotStroke.Color = gCol
+				slot.PotStroke.Thickness = 1.2
+				slot.PotStroke.Enabled = true
 				slot.LevelLabel.Text = "Lv." .. tostring(soulLv)
 				slot.EmptyLabel.Visible = false
 
@@ -3063,12 +3982,15 @@ function UnitsTabPanel.Create(
 			else
 				slot.CurrentGUID = nil
 				slot.CurrentUnitId = nil
-				slot.Button.BackgroundColor3 = Color3.fromHex("#08080D")
-				slot.Button.BackgroundTransparency = 0.22
-				slot.Spotlight.Visible = false
-				slot.RarityStroke.SetRarity(Color3.fromHex("#2D2D3A"), false)
+				slot.Button.BackgroundColor3 = Palette.Surfaces.Slot
+				slot.Button.BackgroundTransparency = 0.15
+				slot.NameScrim.Visible = false
+				slot.EmptyStroke.Enabled = true
+				slot.RarityStroke.SetRarity(AnimeTheme.Colors.Divider, false)
 				slot.RarityStroke.Stroke.Enabled = false
 				slot.PotLabel.Text = ""
+				slot.PotLabel.BackgroundTransparency = 1
+				slot.PotStroke.Enabled = false
 				slot.LevelLabel.Text = ""
 				slot.EmptyLabel.Visible = true
 				if slot.Attached then
@@ -3080,14 +4002,66 @@ function UnitsTabPanel.Create(
 	end
 
 	local function updateUnitCardSelectionVisuals(selectedGuid: string?)
+		-- Bible §4.7: selection tweens share the Motion.Select timing token.
+		local selectTweenInfo = TweenInfo.new(
+			UITheme.Effects.Motion.Select,
+			UITheme.Effects.Motion.EasingStyle,
+			UITheme.Effects.Motion.EasingDirection
+		)
 		for _, entry in ipairs(renderedUnitCards) do
 			local isSelected = (selectedGuid ~= nil and entry.GUID == selectedGuid)
 			local isHovered = (hoveredUnitGUID ~= nil and entry.GUID == hoveredUnitGUID)
 			entry.RarityStroke.SetRarity(entry.RarityName, isSelected, entry.PhaseDeg)
+			TweenService:Create(entry.SelectionGlow, selectTweenInfo, {
+				Transparency = if isSelected then 0.12 else 1,
+			}):Play()
+			entry.HoverHandle.SetBaseScale(if isSelected then UITheme.Effects.SelectedScale else 1)
 			local targetTrans = if (entry.IsEquipped or isSelected or isHovered) then 1 else 0.40
-			TweenService:Create(entry.DimOverlay, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TweenService:Create(entry.DimOverlay, selectTweenInfo, {
 				BackgroundTransparency = targetTrans,
 			}):Play()
+			-- B1: only the selected card gets the dual-comet rarity stroke, embers
+			-- and aura; switching selection runs the previous card's cleanups once.
+			local accent = Palette.AccentByRarity[entry.RarityName] or Palette.AccentByRarity.Common
+			if isSelected and not entry.SelectedStrokeCleanup then
+				entry.SelectedStrokeCleanup = LivingUIMotion.AttachDualCometStroke(entry.SelectionGlow, accent.Base, accent.Light, 55, true)
+				entry.SelectionGlow.Thickness = 2
+			elseif not isSelected and entry.SelectedStrokeCleanup then
+				entry.SelectedStrokeCleanup()
+				entry.SelectedStrokeCleanup = nil
+			end
+			if isSelected and not entry.SelectedEmbersCleanup and entry.EmberFxLayer then
+				entry.SelectedEmbersCleanup = LivingUIMotion.AttachRarityEmbers(entry.EmberFxLayer, { accent.Base, accent.Light, Palette.Text.Primary }, 5)
+			elseif not isSelected and entry.SelectedEmbersCleanup then
+				entry.SelectedEmbersCleanup()
+				entry.SelectedEmbersCleanup = nil
+			end
+			if isSelected and not entry.SelectedAuraCleanup then
+				-- Aura wash behind the portrait: ZIndex 49 < portrait 50, clipped to
+				-- the Chip radius; the layer itself dies with the cleanup.
+				local auraLayer = Instance.new("Frame")
+				auraLayer.Name = "CardSelectedAura"
+				auraLayer.Size = UDim2.fromScale(1, 1)
+				auraLayer.BackgroundTransparency = 1
+				auraLayer.BorderSizePixel = 0
+				auraLayer.Active = false
+				auraLayer.ClipsDescendants = true
+				auraLayer.ZIndex = 49
+				auraLayer.Parent = entry.CardButton
+				local auraCorner = Instance.new("UICorner")
+				auraCorner.CornerRadius = UITheme.Radii.Chip
+				auraCorner.Parent = auraLayer
+				local auraStop = LivingUIMotion.AttachSubtleAura(auraLayer, accent.Base, accent.Light, 12)
+				entry.SelectedAuraCleanup = function()
+					auraStop()
+					if auraLayer.Parent then
+						auraLayer:Destroy()
+					end
+				end
+			elseif not isSelected and entry.SelectedAuraCleanup then
+				entry.SelectedAuraCleanup()
+				entry.SelectedAuraCleanup = nil
+			end
 		end
 	end
 
@@ -3095,8 +4069,8 @@ function UnitsTabPanel.Create(
 		local slot = Instance.new("Frame")
 		slot.Name = "EmptyUnitSlot_" .. tostring(idx)
 		slot.LayoutOrder = idx
-		slot.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		slot.BackgroundTransparency = 0.68
+		slot.BackgroundColor3 = Palette.Surfaces.Panel
+		slot.BackgroundTransparency = 0.56
 		slot.BorderSizePixel = 0
 		slot.ClipsDescendants = true
 		slot.ZIndex = 47
@@ -3108,22 +4082,22 @@ function UnitsTabPanel.Create(
 		sAspect.Parent = slot
 
 		local sCorner = Instance.new("UICorner")
-		sCorner.CornerRadius = UDim.new(0, 8)
+		sCorner.CornerRadius = UITheme.Radii.Chip
 		sCorner.Parent = slot
 
 		local sStroke = Instance.new("UIStroke")
 		sStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		sStroke.Color = Color3.fromRGB(45, 48, 62)
-		sStroke.Thickness = 1
+		sStroke.Color = Palette.Surfaces.Edge
+		sStroke.Thickness = UITheme.Metrics.StrokeHairline
 		sStroke.Transparency = 0.62
 		sStroke.Parent = slot
 
 		local dot = Instance.new("TextLabel")
 		dot.Size = UDim2.fromScale(1, 1)
 		dot.BackgroundTransparency = 1
-		dot.Font = Enum.Font.BuilderSansMedium
-		dot.TextSize = 18
-		dot.TextColor3 = Color3.fromRGB(72, 78, 96)
+		dot.Font = UITheme.Fonts.Secondary
+		dot.TextSize = UITheme.Typography.Scale.Price.Size
+		dot.TextColor3 = Palette.Text.Faint
 		dot.TextTransparency = 0.45
 		dot.Text = "+"
 		dot.ZIndex = 48
@@ -3141,6 +4115,8 @@ function UnitsTabPanel.Create(
 		local def = GameConfig.Units[unit.UnitId]
 		local rarity = if def then def.Rarity else "Common"
 		local rPal = GlassPrimitives.GetRarityColors(rarity)
+		local rarityAccent = Palette.AccentByRarity[rarity] or Palette.AccentByRarity.Common
+		local rarityEdge = UITheme.StrokePresets.ByAccent[RARITY_ACCENT_NAME[rarity] or "Silver"].Edge
 
 		-- Phase-staggered rainbow for 3-column square grid
 		local row = math.floor((idx - 1) / 3)
@@ -3151,7 +4127,7 @@ function UnitsTabPanel.Create(
 		local cardBtn = Instance.new("TextButton")
 		cardBtn.Name = "UnitCard_" .. unit.UnitId
 		cardBtn.LayoutOrder = idx
-		cardBtn.BackgroundColor3 = rPal.CardBg
+		cardBtn.BackgroundColor3 = Palette.Surfaces.Card
 		cardBtn.BackgroundTransparency = 0.12
 		cardBtn.BorderSizePixel = 0
 		cardBtn.ClipsDescendants = true
@@ -3166,17 +4142,45 @@ function UnitsTabPanel.Create(
 		cAspect.Parent = cardBtn
 
 		local cCorner = Instance.new("UICorner")
-		cCorner.CornerRadius = UDim.new(0, 8)
+		cCorner.CornerRadius = UITheme.Radii.Chip
 		cCorner.Parent = cardBtn
 
 		local rStroke = GlassPrimitives.AttachRarityStroke(cardBtn, rarity, 1.8, borderPhase)
-		GlassPrimitives.AttachHoverScale(cardBtn, rStroke.Stroke, 1.05, rPal.Main:Lerp(Color3.new(1, 1, 1), 0.55))
+		local hoverHandle = GlassPrimitives.AttachHoverScale(cardBtn, rStroke.Stroke, UITheme.Effects.HoverScale, rPal.Main:Lerp(UITheme.Effects.Bevel.Color, 0.55))
+
+		-- Bible §4.3: only the selected card glows.
+		local selectionGlow = Instance.new("UIStroke")
+		selectionGlow.Name = "SelectionGlow"
+		selectionGlow.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		selectionGlow.LineJoinMode = Enum.LineJoinMode.Round
+		selectionGlow.Color = rarityAccent.Base
+		selectionGlow.Thickness = UITheme.Effects.Glow.Soft.Thickness
+		selectionGlow.Transparency = 1
+		selectionGlow.Parent = cardBtn
 		if isSelected then
 			rStroke.SetRarity(rarity, true, borderPhase)
 		end
 
-		-- Subtle rarity spotlight behind bust portrait
-		GlassPrimitives.CreateRadialSpotlight(cardBtn, rPal.Main, 49, 0.90, 0.44)
+		-- Star Rail bottom-edge rarity glow: a clean vertical fade hugging the
+		-- card's bottom edge (ZIndex 49, behind the portrait) instead of a radial
+		-- wash that desaturates the bust art.
+		local bottomRarityGlow = Instance.new("Frame")
+		bottomRarityGlow.Name = "BottomRarityGlow"
+		bottomRarityGlow.AnchorPoint = Vector2.new(0, 1)
+		bottomRarityGlow.Position = UDim2.fromScale(0, 1)
+		bottomRarityGlow.Size = UDim2.fromScale(1, 0.38)
+		bottomRarityGlow.BackgroundColor3 = rarityAccent.Base
+		bottomRarityGlow.BorderSizePixel = 0
+		bottomRarityGlow.Active = false
+		bottomRarityGlow.ZIndex = 49
+		bottomRarityGlow.Parent = cardBtn
+		local brgGrad = Instance.new("UIGradient")
+		brgGrad.Rotation = 90
+		brgGrad.Transparency = NumberSequence.new(1, 0.65)
+		brgGrad.Parent = bottomRarityGlow
+		local brgCorner = Instance.new("UICorner")
+		brgCorner.CornerRadius = UITheme.Radii.Chip
+		brgCorner.Parent = bottomRarityGlow
 
 		-- Full-square Bust Portrait (framed cleanly behind corner tags + bottom name strip)
 		local portraitHolder = Instance.new("Frame")
@@ -3188,128 +4192,164 @@ function UnitsTabPanel.Create(
 		portraitHolder.ZIndex = 50
 		portraitHolder.Parent = cardBtn
 
+		-- Đợt 2.7 FX: clipped embers layer. ZIndex 49 sits below portraitHolder
+		-- (50) and above BottomRarityGlow (49, added before it), so embers float
+		-- behind the avatar; CardSelectedAura (also 49, created later on
+		-- selection) renders above them. One frame per card, emptied by the
+		-- ember cleanup — never accumulates.
+		local cardEmberFx = Instance.new("Frame")
+		cardEmberFx.Name = "CardEmberFx"
+		cardEmberFx.Size = UDim2.fromScale(1, 1)
+		cardEmberFx.BackgroundTransparency = 1
+		cardEmberFx.BorderSizePixel = 0
+		cardEmberFx.Active = false
+		cardEmberFx.ClipsDescendants = true
+		cardEmberFx.ZIndex = 49
+		cardEmberFx.Parent = cardBtn
+		local cardEmberCorner = Instance.new("UICorner")
+		cardEmberCorner.CornerRadius = UITheme.Radii.Chip
+		cardEmberCorner.Parent = cardEmberFx
+
 		local dimOverlay = Instance.new("Frame")
 		dimOverlay.Name = "DimOverlay"
 		dimOverlay.Size = UDim2.fromScale(1, 1)
-		dimOverlay.BackgroundColor3 = Color3.new(0, 0, 0)
-		dimOverlay.BackgroundTransparency = if (isEquipped or isSelected) then 1 else 0.40
+		dimOverlay.BackgroundColor3 = UITheme.Palette.Surfaces.Scrim
+		dimOverlay.BackgroundTransparency = if (isEquipped or isSelected) then 1 else 0.22
 		dimOverlay.BorderSizePixel = 0
 		dimOverlay.Active = false
 		dimOverlay.ZIndex = 51
 		dimOverlay.Parent = cardBtn
 		local dimC = Instance.new("UICorner")
-		dimC.CornerRadius = UDim.new(0, 8)
+		dimC.CornerRadius = UITheme.Radii.Chip
 		dimC.Parent = dimOverlay
 
 		-- Top-Left: Compact Lv.<SoulTowerLevel> pill + Potential rank
 		local lvPill = Instance.new("Frame")
 		lvPill.Position = UDim2.fromOffset(4, 4)
-		lvPill.Size = UDim2.fromOffset(34, 14)
-		lvPill.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		lvPill.BackgroundTransparency = 0.42
+		lvPill.Size = UDim2.fromOffset(44, 19)
+		lvPill.BackgroundColor3 = Palette.Surfaces.InsetDeep
+		lvPill.BackgroundTransparency = 0.25
 		lvPill.BorderSizePixel = 0
 		lvPill.Active = false
 		lvPill.ZIndex = 51
 		lvPill.Parent = cardBtn
 		local lvC = Instance.new("UICorner")
-		lvC.CornerRadius = UDim.new(0, 4)
+		lvC.CornerRadius = UITheme.Radii.Chip
 		lvC.Parent = lvPill
+		local lvS = Instance.new("UIStroke")
+		lvS.Color = UITheme.StrokePresets.Hairline.Color
+		lvS.Thickness = UITheme.StrokePresets.Hairline.Thickness
+		lvS.Transparency = UITheme.StrokePresets.Hairline.Transparency
+		lvS.Parent = lvPill
 
 		local lvLbl = Instance.new("TextLabel")
-		lvLbl.Position = UDim2.fromOffset(3, 0)
-		lvLbl.Size = UDim2.new(1, -4, 1, 0)
+		lvLbl.Size = UDim2.fromScale(1, 1)
+		lvLbl.Position = UDim2.fromOffset(0, 0)
 		lvLbl.BackgroundTransparency = 1
-		lvLbl.Font = Enum.Font.BuilderSansBold
-		lvLbl.TextSize = 9
-		lvLbl.TextXAlignment = Enum.TextXAlignment.Left
-		lvLbl.TextColor3 = Color3.new(1, 1, 1)
+		lvLbl.Font = UITheme.Fonts.Secondary
+		lvLbl.TextSize = UITheme.Typography.Scale.Micro.Size
+		lvLbl.TextXAlignment = Enum.TextXAlignment.Center
+		lvLbl.TextColor3 = Palette.Text.Primary
 		lvLbl.Text = "Lv." .. tostring(soulLv)
 		lvLbl.Active = false
 		lvLbl.ZIndex = 52
 		lvLbl.Parent = lvPill
-		GlassPrimitives.ApplyDropShadow(lvLbl, 1, 0.45)
+		GlassPrimitives.ApplyTextConstraint(lvLbl, 12, 13)
 
 		local potBadge = Instance.new("TextLabel")
-		potBadge.Position = UDim2.fromOffset(5, 19)
-		potBadge.Size = UDim2.fromOffset(28, 14)
-		potBadge.BackgroundTransparency = 1
-		potBadge.Font = Enum.Font.BuilderSansExtraBold
-		potBadge.TextSize = 10
-		potBadge.TextXAlignment = Enum.TextXAlignment.Left
-		potBadge.TextColor3 = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
+		potBadge.Name = "GradeChip"
+		potBadge.AnchorPoint = Vector2.new(1, 0)
+		potBadge.Position = UDim2.new(1, -4, 0, 4)
+		potBadge.Size = UDim2.fromOffset(24, 24)
+		potBadge.BackgroundColor3 = Palette.Surfaces.InsetDeep
+		potBadge.BackgroundTransparency = 0
+		potBadge.Font = UITheme.Typography.Scale.Caption.Font
+		potBadge.TextSize = UITheme.Typography.Scale.Caption.Size
+		potBadge.TextXAlignment = Enum.TextXAlignment.Center
+		potBadge.TextYAlignment = Enum.TextYAlignment.Center
+		local gCol = getGradeVisual(unit.Potential)
+		potBadge.TextColor3 = gCol
 		potBadge.Text = tostring(unit.Potential)
 		potBadge.Active = false
 		potBadge.ZIndex = 52
 		potBadge.Parent = cardBtn
-		GlassPrimitives.ApplyDropShadow(potBadge, 1, 0.45)
+		local potC = Instance.new("UICorner")
+		potC.CornerRadius = UITheme.Radii.Chip
+		potC.Parent = potBadge
+		local potS = Instance.new("UIStroke")
+		potS.Color = gCol
+		potS.Thickness = 1.2
+		potS.Transparency = 0.10
+		potS.Parent = potBadge
 
 		-- Top-Right: Compact Gacha Rarity badge, stacked above Equipped & Lock badges
 		local rarPill = Instance.new("Frame")
 		rarPill.Name = "RarityPillTag"
 		rarPill.AnchorPoint = Vector2.new(1, 0)
-		rarPill.Position = UDim2.new(1, -4, 0, 4)
-		rarPill.Size = UDim2.fromOffset(20, 14)
-		rarPill.BackgroundColor3 = rPal.Main
-		rarPill.BackgroundTransparency = 0.65
+		rarPill.Position = UDim2.new(1, -4, 0, 30)
+		rarPill.Size = UDim2.fromOffset(24, 17)
+		rarPill.BackgroundColor3 = UITheme.TintedSurface(rarityAccent, 0.45)
+		rarPill.BackgroundTransparency = 0.25
 		rarPill.BorderSizePixel = 0
 		rarPill.Active = false
 		rarPill.ZIndex = 52
 		rarPill.Parent = cardBtn
 		local rarC = Instance.new("UICorner")
-		rarC.CornerRadius = UDim.new(0, 4)
+		rarC.CornerRadius = UITheme.Radii.Chip
 		rarC.Parent = rarPill
 		local rarS = Instance.new("UIStroke")
-		rarS.Color = rPal.Main
-		rarS.Thickness = 1.1
-		rarS.Transparency = 0.12
+		rarS.Color = rarityEdge.Color
+		rarS.Thickness = rarityEdge.Thickness
+		rarS.Transparency = rarityEdge.Transparency
 		rarS.Parent = rarPill
 		local rarTxt = Instance.new("TextLabel")
 		rarTxt.Size = UDim2.fromScale(1, 1)
 		rarTxt.BackgroundTransparency = 1
-		rarTxt.Font = Enum.Font.BuilderSansExtraBold
-		rarTxt.TextSize = 9
-		rarTxt.TextColor3 = rPal.Main:Lerp(Color3.new(1, 1, 1), 0.30)
+		rarTxt.Font = UITheme.Fonts.Primary
+		rarTxt.TextSize = UITheme.Typography.Scale.Micro.Size
+		rarTxt.TextColor3 = rarityAccent.Light
 		rarTxt.Text = RARITY_SHORT_CODE[rarity] or "C"
 		rarTxt.Active = false
 		rarTxt.ZIndex = 53
 		rarTxt.Parent = rarPill
-		GlassPrimitives.ApplyTextStroke(rarTxt, 1.2, Color3.fromRGB(5, 4, 10))
+		GlassPrimitives.ApplyTextStroke(rarTxt, UITheme.Metrics.StrokeBody, Palette.Surfaces.Outline)
 
-		-- Stacked green Equipped pill
+		-- Stacked teal Equipped pill on a deep inset well (bible §1.1: inset darker)
 		local eqBadge = Instance.new("Frame")
 		eqBadge.Name = "EquippedCheckPill"
 		eqBadge.AnchorPoint = Vector2.new(1, 0)
-		eqBadge.Position = UDim2.new(1, -4, 0, 20)
-		eqBadge.Size = UDim2.fromOffset(22, 13)
-		eqBadge.BackgroundColor3 = Color3.fromHex("#16A34A")
+		eqBadge.Position = UDim2.new(1, -4, 0, 50)
+		eqBadge.Size = UDim2.fromOffset(28, 16)
+		eqBadge.BackgroundColor3 = Palette.Surfaces.InsetDeep
 		eqBadge.BorderSizePixel = 0
 		eqBadge.Visible = isEquipped
 		eqBadge.Active = false
 		eqBadge.ZIndex = 52
 		eqBadge.Parent = cardBtn
 		local eqC = Instance.new("UICorner")
-		eqC.CornerRadius = UDim.new(0, 4)
+		eqC.CornerRadius = UITheme.Radii.Chip
 		eqC.Parent = eqBadge
 		local eqS = Instance.new("UIStroke")
-		eqS.Color = Color3.fromHex("#86EFAC")
-		eqS.Thickness = 1.0
+		eqS.Color = Palette.Accents.Teal.Light
+		eqS.Thickness = UITheme.Metrics.StrokeHairline
 		eqS.Parent = eqBadge
 		local eqTxt = Instance.new("TextLabel")
 		eqTxt.Size = UDim2.fromScale(1, 1)
 		eqTxt.BackgroundTransparency = 1
-		eqTxt.Font = Enum.Font.BuilderSansExtraBold
-		eqTxt.TextSize = 8
-		eqTxt.TextColor3 = Color3.new(1, 1, 1)
+		eqTxt.Font = UITheme.Fonts.Primary
+		eqTxt.TextSize = UITheme.Typography.Scale.Micro.Size
+		eqTxt.TextColor3 = Palette.Accents.Teal.Light
 		eqTxt.Text = "EQ"
 		eqTxt.Active = false
 		eqTxt.ZIndex = 53
 		eqTxt.Parent = eqBadge
 
+		-- TODO_ICON: IconLockStarRail
 		local lockImg = AnimeIcons.CreateImage(cardBtn, "Icon_LockClosed", {
 			Name = "LockIconAI",
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -4, 0, 35),
-			Size = UDim2.fromOffset(12, 12),
+			Position = UDim2.new(1, -4, 0, 69),
+			Size = UDim2.fromOffset(14, 14),
 			DropShadow = false,
 			ZIndex = 52,
 		})
@@ -3320,73 +4360,70 @@ function UnitsTabPanel.Create(
 		local nameScrim = Instance.new("Frame")
 		nameScrim.AnchorPoint = Vector2.new(0, 1)
 		nameScrim.Position = UDim2.fromScale(0, 1)
-		nameScrim.Size = UDim2.new(1, 0, 0.28, 2)
-		nameScrim.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		nameScrim.Size = UDim2.new(1, 0, 0.30, 0)
+		nameScrim.BackgroundColor3 = Palette.Surfaces.Scrim
 		nameScrim.BackgroundTransparency = 0
 		nameScrim.BorderSizePixel = 0
 		nameScrim.Active = false
-		nameScrim.ZIndex = 50
+		nameScrim.ZIndex = 52
 		nameScrim.Parent = cardBtn
 		local nsC = Instance.new("UICorner")
-		nsC.CornerRadius = UDim.new(0, 8)
+		nsC.CornerRadius = UITheme.Radii.Chip
 		nsC.Parent = nameScrim
 		local nsGrad = Instance.new("UIGradient")
-		nsGrad.Rotation = 90
-		nsGrad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0.0, 0.52),
-			NumberSequenceKeypoint.new(1.0, 0.08),
-		})
+		nsGrad.Rotation = UITheme.Gradients.ScrimBottom.Rotation
+		nsGrad.Color = UITheme.Gradients.ScrimBottom.Color
+		nsGrad.Transparency = UITheme.Gradients.ScrimBottom.Transparency
 		nsGrad.Parent = nameScrim
 
 		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.fromOffset(5, 2)
-		nameLbl.Size = UDim2.new(1, -10, 1, -3)
+		nameLbl.Position = UDim2.fromOffset(5, 0)
+		nameLbl.Size = UDim2.new(1, -10, 1, -4)
 		nameLbl.BackgroundTransparency = 1
-		nameLbl.Font = Enum.Font.BuilderSansExtraBold
-		nameLbl.TextSize = 13
+		nameLbl.Font = UITheme.Fonts.Primary
+		nameLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 		nameLbl.TextXAlignment = Enum.TextXAlignment.Center
-		nameLbl.TextColor3 = if rarity == "Secret" then Color3.fromHex("#FFE4E6") else Color3.new(1, 1, 1)
+		nameLbl.TextYAlignment = Enum.TextYAlignment.Bottom
+		nameLbl.TextColor3 = Palette.Text.Primary
 		nameLbl.Text = if def then def.Name else unit.UnitId
 		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		nameLbl.Active = false
-		nameLbl.ZIndex = 52
+		nameLbl.ZIndex = 53
 		nameLbl.Parent = nameScrim
-		GlassPrimitives.ApplyTextConstraint(nameLbl, 10, 13)
-		GlassPrimitives.ApplyTextStroke(nameLbl, 1.6, Color3.fromHex("#000000"))
-		GlassPrimitives.ApplyMythicTitleGradient(nameLbl, rarity == "Mythical" or rarity == "Craft", titlePhase)
+		GlassPrimitives.ApplyTextConstraint(nameLbl, 12, 15)
+		GlassPrimitives.ApplyTextStroke(nameLbl, 1.5, UITheme.StrokePresets.TextOutline.Color)
+		local nameEffectCleanup: (() -> ())? = nil
 
 		UIComponents.BindHoverTooltip(cardBtn, function()
 			return buildUnitHoverTooltipSpec(cardBtn, unit.GUID)
 		end)
 
-		-- Live Hover Preview: smoothly illuminates card + immediately previews 3D model & stats without clicking
+		-- Illuminate card on hover; only switch showcase/stats when clicked.
+		-- Hover/Leave timings come from UITheme.Effects.Motion (bible §4.7).
 		cardBtn.MouseEnter:Connect(function()
 			hoveredUnitGUID = unit.GUID
-			hoverPreviewToken += 1
-			TweenService:Create(dimOverlay, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TweenService:Create(dimOverlay, TweenInfo.new(
+				UITheme.Effects.Motion.Hover,
+				UITheme.Effects.Motion.EasingStyle,
+				UITheme.Effects.Motion.EasingDirection
+			), {
 				BackgroundTransparency = 1,
 			}):Play()
-			if isPanelVisible then
-				refreshStatsAndShowcase(UIComponents.GetProfile() or profile, unit.GUID)
-			end
 		end)
 
 		cardBtn.MouseLeave:Connect(function()
 			local isCurrentlySel = (UIComponents.GetSelectedUnitGUID() == unit.GUID)
 			if not isEquipped and not isCurrentlySel then
-				TweenService:Create(dimOverlay, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TweenService:Create(dimOverlay, TweenInfo.new(
+					UITheme.Effects.Motion.Leave,
+					UITheme.Effects.Motion.EasingStyle,
+					UITheme.Effects.Motion.EasingDirection
+				), {
 					BackgroundTransparency = 0.40,
 				}):Play()
 			end
 			if hoveredUnitGUID == unit.GUID then
 				hoveredUnitGUID = nil
-				hoverPreviewToken += 1
-				local myToken = hoverPreviewToken
-				task.delay(0.11, function()
-					if hoverPreviewToken == myToken and isPanelVisible and hoveredUnitGUID == nil then
-						refreshStatsAndShowcase(UIComponents.GetProfile() or profile, nil)
-					end
-				end)
 			end
 		end)
 
@@ -3395,6 +4432,13 @@ function UnitsTabPanel.Create(
 			UnitId = unit.UnitId,
 			CardButton = cardBtn,
 			RarityStroke = rStroke,
+			HoverHandle = hoverHandle,
+			SelectionGlow = selectionGlow,
+			NameLabel = nameLbl,
+			NameEffectCleanup = nameEffectCleanup,
+			SelectedEmbersCleanup = nil,
+			SelectedAuraCleanup = nil,
+			EmberFxLayer = cardEmberFx,
 			RarityName = rarity,
 			PhaseDeg = borderPhase,
 			PortraitHolder = portraitHolder,
@@ -3419,6 +4463,7 @@ function UnitsTabPanel.Create(
 
 	local function refreshUnitsGrid(profile: Types.PlayerProfileData?)
 		if not profile then
+			clearAllCardEffectCleanups()
 			table.clear(renderedUnitCards)
 			lastScrollY = -9999
 			lastUnitsGridKey = ""
@@ -3463,12 +4508,22 @@ function UnitsTabPanel.Create(
 				or (string.find(string.lower(name), lowerQuery, 1, true) ~= nil)
 				or (string.find(string.lower(unit.UnitId), lowerQuery, 1, true) ~= nil)
 
+			if pickFor == "Dispatch" and (squadSet[unit.GUID] or isUnitInMine(profile, unit.GUID)) then
+				continue
+			end
 			if passFilter and passSearch then
 				table.insert(list, unit)
 			end
 		end
 
 		table.sort(list, function(a, b)
+			if pickFor == "Evolution" then
+				local da, db = GameConfig.Units[a.UnitId], GameConfig.Units[b.UnitId]
+				local aCan, bCan = da ~= nil and da.EvolvesTo ~= nil, db ~= nil and db.EvolvesTo ~= nil
+				if aCan ~= bCan then
+					return aCan
+				end
+			end
 			local eqA = if squadSet[a.GUID] then 1 else 0
 			local eqB = if squadSet[b.GUID] then 1 else 0
 			if eqA ~= eqB then
@@ -3503,7 +4558,8 @@ function UnitsTabPanel.Create(
 		end)
 
 		local selectedGuid = UIComponents.GetSelectedUnitGUID()
-		if (not selectedGuid or not profile.Units[selectedGuid]) and #list > 0 then
+		local unavailable = pickFor == "Dispatch" and selectedGuid and (squadSet[selectedGuid] or isUnitInMine(profile, selectedGuid))
+		if (unavailable or not selectedGuid or not profile.Units[selectedGuid]) and #list > 0 then
 			selectedGuid = list[1].GUID
 			UIComponents.SetSelectedUnitGUID(selectedGuid)
 		end
@@ -3544,8 +4600,10 @@ function UnitsTabPanel.Create(
 					end
 					entry.CardButton.LayoutOrder = idx
 					entry.LVLabel.Text = "Lv." .. tostring(soulLv)
-					entry.PotBadge.Text = "P:" .. tostring(unit.Potential)
-					entry.PotBadge.TextColor3 = AnimeTheme.Colors.Potential[unit.Potential] or AnimeTheme.Colors.TextGold
+					entry.PotBadge.Text = tostring(unit.Potential)
+					local gCol, gFill = getGradeVisual(unit.Potential)
+					entry.PotBadge.TextColor3 = gCol
+					entry.PotBadge.BackgroundColor3 = gFill
 					entry.EQBadge.Visible = (squadSet[unit.GUID] == true)
 					entry.IsEquipped = (squadSet[unit.GUID] == true)
 					entry.LockIcon.Visible = (unit.IsLocked == true)
@@ -3553,6 +4611,8 @@ function UnitsTabPanel.Create(
 			end
 			if allFound then
 				unitsScroll.CanvasPosition = savedPos
+				-- Card names are static (Bible §4.8): no flowing gradient re-attach,
+				-- so a profile-sync refresh never restarts or washes the name text.
 				updateUnitCardSelectionVisuals(selectedGuid)
 				refreshStatsAndShowcase(profile)
 				lastScrollY = -9999
@@ -3565,6 +4625,7 @@ function UnitsTabPanel.Create(
 		end
 
 		lastUnitsGridKey = structKey
+		clearAllCardEffectCleanups()
 		table.clear(renderedUnitCards)
 		lastScrollY = -9999
 		clearChildren(unitsScroll)
@@ -3582,6 +4643,10 @@ function UnitsTabPanel.Create(
 				createEmptyPlaceholderSlot(slotIdx)
 			end
 		end
+
+		-- Full rebuild: re-apply selection so the selected card's rotating stroke
+		-- and glow return without waiting for the next click.
+		updateUnitCardSelectionVisuals(selectedGuid)
 
 		unitsScroll.CanvasPosition = savedPos
 		lastScrollY = -9999
@@ -3604,9 +4669,25 @@ function UnitsTabPanel.Create(
 			end
 			btn.SetText(string.format("%s (%d)", mode, count))
 			if mode == equipFilter then
-				btn.SetAccent(Color3.fromRGB(14, 48, 66), AnimeTheme.Colors.Equipment.Neon, nil, 1.2, 0.28)
+				btn.SetAccent(
+					Palette.Accents.Gold.Base,
+					Palette.Accents.Gold.Dark,
+					nil,
+					1,
+					0.15,
+					Palette.Text.OnAccent,
+					0.06
+				)
 			else
-				btn.SetAccent(Color3.fromRGB(0, 0, 0), Color3.fromRGB(14, 10, 24), nil, 0, 1)
+				btn.SetAccent(
+					Palette.Surfaces.Inset,
+					Palette.Surfaces.Edge,
+					nil,
+					1,
+					0.55,
+					Palette.Text.Secondary,
+					0.28
+				)
 			end
 		end
 
@@ -3681,8 +4762,8 @@ function UnitsTabPanel.Create(
 				local cardBtn = Instance.new("TextButton")
 				cardBtn.Name = "EquipCard_" .. eq.Slot
 				cardBtn.LayoutOrder = idx
-				cardBtn.BackgroundColor3 = tVis.Bg
-				cardBtn.BackgroundTransparency = 0.14
+				cardBtn.BackgroundColor3 = Palette.Surfaces.Card
+				cardBtn.BackgroundTransparency = 0.22
 				cardBtn.BorderSizePixel = 0
 				cardBtn.ClipsDescendants = true
 				cardBtn.Text = ""
@@ -3691,7 +4772,7 @@ function UnitsTabPanel.Create(
 				cardBtn.Parent = gearScroll
 
 				local cc = Instance.new("UICorner")
-				cc.CornerRadius = UDim.new(0, 8)
+				cc.CornerRadius = UITheme.Radii.Chip
 				cc.Parent = cardBtn
 
 				local rStroke = GlassPrimitives.AttachRarityStroke(cardBtn, tVis.Border, 1.8, gearPhase, isHighTier)
@@ -3719,8 +4800,8 @@ function UnitsTabPanel.Create(
 				enhLbl.Position = UDim2.new(1, -5, 0, 3)
 				enhLbl.Size = UDim2.fromOffset(34, 16)
 				enhLbl.BackgroundTransparency = 1
-				enhLbl.Font = Enum.Font.BuilderSansExtraBold
-				enhLbl.TextSize = 12
+				enhLbl.Font = UITheme.Fonts.Primary
+				enhLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 				enhLbl.TextXAlignment = Enum.TextXAlignment.Right
 				enhLbl.TextColor3 = AnimeTheme.Colors.TextGold
 				enhLbl.Text = "+" .. tostring(eq.EnhanceLevel)
@@ -3729,24 +4810,25 @@ function UnitsTabPanel.Create(
 				GlassPrimitives.ApplyTextStroke(enhLbl, 1.4)
 
 				local slotLbl = Instance.new("TextLabel")
-				slotLbl.Position = UDim2.new(0, 4, 1, -18)
-				slotLbl.Size = UDim2.new(1, -8, 0, 15)
+				slotLbl.Position = UDim2.new(0, 5, 1, -18)
+				slotLbl.Size = UDim2.new(1, -10, 0, 15)
 				slotLbl.BackgroundTransparency = 1
-				slotLbl.Font = Enum.Font.BuilderSansExtraBold
+				slotLbl.Font = UITheme.Fonts.Secondary
 				slotLbl.TextSize = 11
-				slotLbl.TextColor3 = tVis.Border
-				slotLbl.Text = eq.Slot
+				slotLbl.TextColor3 = Palette.Text.Primary
+				slotLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				slotLbl.TextStrokeTransparency = 1
+				slotLbl.Text = findEquipmentName(eq)
 				slotLbl.ZIndex = 51
 				slotLbl.Parent = cardBtn
-				GlassPrimitives.ApplyTextStroke(slotLbl, 1.3)
 
 				if eq.EquippedByUnitGUID then
 					local eqLbl = Instance.new("TextLabel")
 					eqLbl.Position = UDim2.fromOffset(5, 3)
 					eqLbl.Size = UDim2.fromOffset(26, 14)
 					eqLbl.BackgroundTransparency = 1
-					eqLbl.Font = Enum.Font.BuilderSansExtraBold
-					eqLbl.TextSize = 10
+					eqLbl.Font = UITheme.Fonts.Primary
+					eqLbl.TextSize = UITheme.Typography.Scale.Micro.Size
 					eqLbl.TextXAlignment = Enum.TextXAlignment.Left
 					eqLbl.TextColor3 = AnimeTheme.Colors.TextGreen
 					eqLbl.Text = "EQ"
@@ -3796,8 +4878,8 @@ function UnitsTabPanel.Create(
 			end
 		end
 		if isHighTierGear then
-			gearIconSlot.Stroke.Color = Color3.new(1, 1, 1)
-			gearIconSlot.Stroke.Thickness = 2.0
+			gearIconSlot.Stroke.Color = UITheme.Effects.Bevel.Color
+			gearIconSlot.Stroke.Thickness = UITheme.Metrics.StrokeStrong
 			gearIconSlot.Stroke.Transparency = 0
 			LivingUIMotion.AttachRotatingGradient(gearIconSlot.Stroke, LivingUIMotion.Palettes.IridescentSlot, 50, 0)
 		else
@@ -3815,17 +4897,24 @@ function UnitsTabPanel.Create(
 			local wDef = GameConfig.Units[wu.UnitId]
 			wearerName = "Worn by: " .. (if wDef then wDef.Name else wu.UnitId)
 		end
-		gearDetailOwner.Text = wearerName
+		local coinRet, oreId, oreAmt = getEquipSalvageReturn(selEq)
+		local oreName = string.gsub(oreId, "(%l)(%u)", "%1 %2")
+		gearDetailOwner.Text = string.format(
+			"%s  •  Salvage: +%s Coins, +%d %s",
+			wearerName,
+			AnimeTheme.FormatCompact(coinRet),
+			oreAmt,
+			oreName
+		)
 
 		gearEquipBtn.SetEnabled(true)
 		gearEquipBtn.SetText(if selEq.EquippedByUnitGUID then "Unequip" else "Equip to Unit")
 		gearEquipBtn.SetPreset(if selEq.EquippedByUnitGUID then "Red" else "Green")
 		gearLockBtn.SetEnabled(true)
 		gearLockBtn.SetText(if selEq.IsLocked then "Unlock" else "Lock")
-		gearLockBtn.SetPreset("Orange")
-		local coinRet, oreId, oreAmt = getEquipSalvageReturn(selEq)
+		gearLockBtn.SetPreset("DarkTab")
 		gearSalvageBtn.SetEnabled(not selEq.IsLocked and selEq.EquippedByUnitGUID == nil)
-		gearSalvageBtn.SetText(string.format("+%sC/%d%s", AnimeTheme.FormatCompact(coinRet), oreAmt, string.sub(oreId, 1, 2)))
+		gearSalvageBtn.SetText("Salvage")
 	end
 
 	refresh = function(profile: Types.PlayerProfileData?)
@@ -3847,6 +4936,10 @@ function UnitsTabPanel.Create(
 	end)
 
 	local function onClosedInternal()
+		-- Hiding the panel stops every living effect (panel + per-card) exactly once.
+		clearAllEffectCleanups()
+		clearAllCardEffectCleanups()
+		attachedEffectKey = nil
 		isPointerDragging = false
 		if setFilterSortOpen then
 			setFilterSortOpen(false)
@@ -3866,11 +4959,22 @@ function UnitsTabPanel.Create(
 		end
 		activePresetsPopup = nil
 
-		table.clear(renderedUnitCards)
+		if activePassivePopup and activePassivePopup.Parent then
+			activePassivePopup:Destroy()
+		end
+		activePassivePopup = nil
+
+		-- Keep the units grid parked instead of destroyed: refreshUnitsGrid compares a
+		-- structural key (maxCap|filter|sort|query|GUID:UnitId list) and re-attaches
+		-- portraits on show, so a reopen with unchanged data allocates nothing.
+		for _, entry in ipairs(renderedUnitCards) do
+			if entry.Attached then
+				entry.Attached = false
+				clearViewportChildren(entry.PortraitHolder)
+			end
+		end
 		lastScrollY = -9999
-		lastUnitsGridKey = ""
 		lastEquipGridKey = ""
-		clearChildren(unitsScroll)
 		clearChildren(gearScroll)
 		clearViewportChildren(towerFallbackHolder)
 
@@ -3890,11 +4994,27 @@ function UnitsTabPanel.Create(
 			isPanelVisible = visible
 			root.Visible = visible
 			if visible then
+				pickFor = if type(context) == "table" then context.PickFor else nil
+				local picking = pickFor ~= nil
+				comparison.Visible = picking
+				unitsFooter.Visible = not picking
+				actionGrid.Visible = not picking
+				equippedGearRow.Visible = not picking
+				codexJumpBtn.SetEnabled(not picking)
+				gridHost.Size = if picking then UDim2.fromScale(1, 1)
+					else UDim2.new(1, 0, 1, -unitsFooter.Size.Y.Offset - UITheme.Metrics.ListGap)
 				if context == "Equipment" or context == "Gear" then
 					subMode = "Gear"
 					equipFilter = "All"
-				elseif context == "Units" then
+				else
 					subMode = "Units"
+				end
+				if picking then
+					searchInput.Text = ""
+					searchQuery = ""
+					filterIdx = 1
+					syncFilterSortUI()
+					unitsScroll.CanvasPosition = Vector2.zero
 				end
 
 				local profile = UIComponents.GetProfile()
@@ -3922,4 +5042,3 @@ function UnitsTabPanel.Create(
 end
 
 return UnitsTabPanel
-

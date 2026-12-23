@@ -5,16 +5,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local PlaceConfig = require(ReplicatedStorage.Shared.PlaceConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
 local AnimeIcons = require(script.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.LivingUIMotion)
 local UIComponents = require(script.Parent.UIComponents)
+local TeleportUI = require(script.Parent.TeleportUI)
+local Palette = require(script.Parent.UITheme).Palette
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 
 type SummonAnnouncePayload = {
@@ -35,23 +37,13 @@ local ACHIEVEMENT_BRANCH_FIELDS: { { Branch: Types.AchievementBranch, Field: str
 
 local SPRINT_DEBOUNCE_SECONDS = 0.16
 
--- Anime Crusaders vivid HUD tile & collapse palettes
-local HUD_STORE_NEON = Color3.fromHex("#DF4D7E")
-local HUD_STORE_END = Color3.fromHex("#E29760")
-local HUD_STORE_TINT = Color3.fromHex("#641B42")
-local HUD_INVENTORY_NEON = Color3.fromHex("#F3C635")
-local HUD_INVENTORY_END = Color3.fromHex("#F9A221")
-local HUD_INVENTORY_TINT = Color3.fromHex("#3F3A26")
-local HUD_SETTINGS_NEON = Color3.fromHex("#56BBF3")
-local HUD_SETTINGS_END = Color3.fromHex("#5F9EC7")
-local HUD_SETTINGS_TINT = Color3.fromHex("#133747")
-local HUD_PROFILE_NEON = Color3.fromHex("#6682EF")
-local HUD_PROFILE_END = Color3.fromHex("#7358E5")
-local HUD_PROFILE_TINT = Color3.fromHex("#19203C")
-local HUD_SPRINT_NEON = Color3.fromHex("#58E6B4")
-local HUD_SPRINT_END = Color3.fromHex("#79C899")
-local HUD_SPRINT_TINT = Color3.fromHex("#437561")
-local HUD_SPRINT_ACTIVE_GOLD = Color3.fromHex("#F4FF3E")
+-- Vivid neon-obsidian HUD tile palettes matching reference video
+local HUD_STORE_NEON = AnimeTheme.Colors.TextGold
+local HUD_INVENTORY_NEON = AnimeTheme.Colors.TextCyan
+local HUD_SETTINGS_NEON = AnimeTheme.Colors.TextSoft
+local HUD_PROFILE_NEON = AnimeTheme.Colors.AccentViolet
+local HUD_SPRINT_NEON = AnimeTheme.Colors.TextGreen
+local HUD_SPRINT_ACTIVE_GOLD = AnimeTheme.Colors.AccentGold
 
 local HUDAndSidebarUI = {}
 
@@ -62,7 +54,6 @@ local started = false
 
 -- Persistent Top 2 Currency Pills (TowerCoin + Gems, ZIndex 100)
 local topCurrencyContainer: Frame? = nil
-local coinPillFrame: Frame? = nil
 local coinValueLabel: TextLabel? = nil
 local coinDisplayValue = 0
 local coinTargetValue = 0
@@ -71,7 +62,6 @@ local coinTweenStartClock = 0
 local coinTweenDuration = 0.35
 local coinInitialized = false
 
-local gemsPillFrame: Frame? = nil
 local gemsValueLabel: TextLabel? = nil
 local gemsDisplayValue = 0
 local gemsTargetValue = 0
@@ -102,6 +92,11 @@ local isRightHudCollapsed = false
 local bottomRightActions: Frame? = nil
 local sprintHandle: AnimeTheme.SquareHudHandle? = nil
 
+-- Bottom-Center Equipped Squad Hotbar Dock
+local bottomSquadDock: Frame? = nil
+local bottomSquadCardsRow: Frame? = nil
+local lastBottomSquadSig = ""
+
 -- Active Tower Top Bar
 local towerBar: Frame? = nil
 local towerBarStroke: UIStroke? = nil
@@ -112,6 +107,7 @@ local towerStartBtn: AnimeTheme.JuicyBtnHandle? = nil
 local towerViewBtn: AnimeTheme.JuicyBtnHandle? = nil
 local towerActionBusy = false
 local towerModeActive = false
+local towerCurrentPhase: string? = nil
 local towerTimeLeft = 0
 local towerLastSyncClock = 0
 
@@ -169,11 +165,11 @@ local function hasClaimableAchievement(profile: Types.PlayerProfileData): boolea
 end
 
 -- ============================================================================
--- 1. TOP COIN PILL (ZINDEX 100 - COINS ONLY + Frame_CoinPill 9-Slice + Coin AI)
+-- 1. TOP CURRENCY READOUT (ZINDEX 100 - unboxed icon + outlined number)
 -- ============================================================================
 local function formatCoinPillText(amount: number): string
 	local rounded = math.max(0, math.floor(amount + 0.5))
-	if rounded >= 100000000 then
+	if rounded >= 1000000 then
 		return AnimeTheme.FormatCompact(rounded)
 	end
 	return AnimeTheme.FormatNumber(rounded)
@@ -244,120 +240,96 @@ local function buildTopCurrencyPills(parent: Instance)
 	container.Name = "TopCurrencyContainer"
 	container.AnchorPoint = Vector2.new(0.5, 0)
 	container.Position = UDim2.new(0.5, 0, 0, 10)
-	container.Size = UDim2.fromOffset(368, 38)
+	container.Size = UDim2.fromOffset(244, 34)
 	container.BackgroundTransparency = 1
 	container.ZIndex = 100
 	container.Parent = parent
 	topCurrencyContainer = container
 
-	-- 1. TowerCoin Pill (Left: Warm Gold #FAC14D stroke + #1D1408 obsidian glass tint)
+	-- Unboxed currency readout (icon + outlined number, no pill chrome). Top TD titles
+	-- put plain icon+value on the HUD, and the 9-slice pill behind the number was the
+	-- loudest boxed element left at the top of the screen.
 	local coinPill = Instance.new("Frame")
 	coinPill.Name = "TopTowerCoinPill"
 	coinPill.Position = UDim2.fromOffset(0, 0)
-	coinPill.Size = UDim2.fromOffset(180, 38)
-	coinPill.BackgroundColor3 = Color3.fromHex("#1D1408")
-	coinPill.BackgroundTransparency = 0.08
+	coinPill.Size = UDim2.fromOffset(118, 34)
+	coinPill.BackgroundTransparency = .1
+	coinPill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
+	AnimeTheme.AddCorner(coinPill, AnimeTheme.Tokens.Radius.Chip)
+	AnimeTheme.AddGlassStroke(coinPill, AnimeTheme.Colors.TextGold, 1, .48)
 	coinPill.BorderSizePixel = 0
-	coinPill.ClipsDescendants = true
+	coinPill.ClipsDescendants = false
 	coinPill.ZIndex = 100
 	coinPill.Parent = container
-	AnimeTheme.AddCorner(coinPill, UDim.new(0, 10))
-	AnimeTheme.AddGradient(coinPill, Color3.fromRGB(255, 255, 255), Color3.fromRGB(135, 135, 135), 90)
-	AnimeTheme.AddNeonStroke(coinPill, Color3.fromHex("#FAC14D"), Color3.fromHex("#B45309"), 1.8)
-
-	local coinSheen = Instance.new("Frame")
-	coinSheen.Name = "TopSheen"
-	coinSheen.Size = UDim2.new(1, -16, 0, 1)
-	coinSheen.Position = UDim2.fromOffset(8, 1)
-	coinSheen.BackgroundColor3 = Color3.new(1, 1, 1)
-	coinSheen.BackgroundTransparency = 0.68
-	coinSheen.BorderSizePixel = 0
-	coinSheen.Active = false
-	coinSheen.ZIndex = 101
-	coinSheen.Parent = coinPill
 
 	AnimeIcons.CreateImage(coinPill, "Coin", {
 		Name = "CoinIconAI",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(22, 22),
+		Size = UDim2.fromOffset(18, 18),
 		DropShadow = true,
 		ZIndex = 102,
 	})
 
 	local coinValLbl = Instance.new("TextLabel")
 	coinValLbl.Name = "CoinValueLabel"
-	coinValLbl.Position = UDim2.fromOffset(36, 0)
-	coinValLbl.Size = UDim2.new(1, -46, 1, 0)
+	coinValLbl.Position = UDim2.fromOffset(35, 0)
+	coinValLbl.Size = UDim2.new(1, -42, 1, 0)
 	coinValLbl.BackgroundTransparency = 1
 	coinValLbl.Font = Enum.Font.BuilderSansExtraBold
 	coinValLbl.TextSize = 16
-	coinValLbl.TextXAlignment = Enum.TextXAlignment.Right
+	coinValLbl.TextXAlignment = Enum.TextXAlignment.Left
 	coinValLbl.TextColor3 = Color3.new(1, 1, 1)
 	coinValLbl.Text = "0"
 	coinValLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	coinValLbl.ZIndex = 103
 	coinValLbl.Parent = coinPill
-	AnimeTheme.AddGradient(coinValLbl, Color3.new(1, 1, 1), Color3.fromHex("#FAC14D"), 90)
+	coinValLbl.TextColor3 = AnimeTheme.Colors.TextGold
 	AnimeTheme.ApplyTextConstraint(coinValLbl, 10, 17)
-	AnimeTheme.ApplyTextStroke(coinValLbl, 2.0, Color3.new(0, 0, 0))
+	AnimeTheme.ApplyTextStroke(coinValLbl, 1, Color3.new(0, 0, 0))
 
-	-- 2. Gems Pill (Right: Electric Cyan #5CE1FF stroke + #08192C obsidian glass tint)
+	-- 2. Gems readout (same unboxed icon + number treatment)
 	local gemsPill = Instance.new("Frame")
 	gemsPill.Name = "TopGemsPill"
-	gemsPill.Position = UDim2.fromOffset(188, 0)
-	gemsPill.Size = UDim2.fromOffset(180, 38)
-	gemsPill.BackgroundColor3 = Color3.fromHex("#08192C")
-	gemsPill.BackgroundTransparency = 0.08
+	gemsPill.Position = UDim2.fromOffset(126, 0)
+	gemsPill.Size = UDim2.fromOffset(118, 34)
+	gemsPill.BackgroundTransparency = .1
+	gemsPill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
+	AnimeTheme.AddCorner(gemsPill, AnimeTheme.Tokens.Radius.Chip)
+	AnimeTheme.AddGlassStroke(gemsPill, AnimeTheme.Colors.TextCyan, 1, .48)
 	gemsPill.BorderSizePixel = 0
-	gemsPill.ClipsDescendants = true
+	gemsPill.ClipsDescendants = false
 	gemsPill.ZIndex = 100
 	gemsPill.Parent = container
-	AnimeTheme.AddCorner(gemsPill, UDim.new(0, 10))
-	AnimeTheme.AddGradient(gemsPill, Color3.fromRGB(255, 255, 255), Color3.fromRGB(135, 135, 135), 90)
-	AnimeTheme.AddNeonStroke(gemsPill, Color3.fromHex("#5CE1FF"), Color3.fromHex("#0E6BFF"), 1.8)
 
-	local gemsSheen = Instance.new("Frame")
-	gemsSheen.Name = "TopSheen"
-	gemsSheen.Size = UDim2.new(1, -16, 0, 1)
-	gemsSheen.Position = UDim2.fromOffset(8, 1)
-	gemsSheen.BackgroundColor3 = Color3.new(1, 1, 1)
-	gemsSheen.BackgroundTransparency = 0.68
-	gemsSheen.BorderSizePixel = 0
-	gemsSheen.Active = false
-	gemsSheen.ZIndex = 101
-	gemsSheen.Parent = gemsPill
-
-	AnimeIcons.CreateImage(gemsPill, "Store_MineOre", {
+	AnimeIcons.CreateImage(gemsPill, "Summon_GemCrystal", {
 		Name = "GemIconAI",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(22, 22),
-		Tint = Color3.fromHex("#5CE1FF"),
+		Size = UDim2.fromOffset(18, 18),
+		Tint = AnimeTheme.Colors.TextCyan,
 		DropShadow = true,
 		ZIndex = 102,
 	})
 
 	local gemsValLbl = Instance.new("TextLabel")
 	gemsValLbl.Name = "GemsValueLabel"
-	gemsValLbl.Position = UDim2.fromOffset(36, 0)
-	gemsValLbl.Size = UDim2.new(1, -46, 1, 0)
+	gemsValLbl.Position = UDim2.fromOffset(35, 0)
+	gemsValLbl.Size = UDim2.new(1, -42, 1, 0)
 	gemsValLbl.BackgroundTransparency = 1
 	gemsValLbl.Font = Enum.Font.BuilderSansExtraBold
 	gemsValLbl.TextSize = 16
-	gemsValLbl.TextXAlignment = Enum.TextXAlignment.Right
+	gemsValLbl.TextXAlignment = Enum.TextXAlignment.Left
 	gemsValLbl.TextColor3 = Color3.new(1, 1, 1)
 	gemsValLbl.Text = "0"
 	gemsValLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	gemsValLbl.ZIndex = 103
 	gemsValLbl.Parent = gemsPill
-	AnimeTheme.AddGradient(gemsValLbl, Color3.new(1, 1, 1), Color3.fromHex("#5CE1FF"), 90)
+	gemsValLbl.TextColor3 = AnimeTheme.Colors.TextCyan
 	AnimeTheme.ApplyTextConstraint(gemsValLbl, 10, 17)
-	AnimeTheme.ApplyTextStroke(gemsValLbl, 2.0, Color3.new(0, 0, 0))
+	AnimeTheme.ApplyTextStroke(gemsValLbl, 1, Color3.new(0, 0, 0))
 
-	coinPillFrame = coinPill
 	coinValueLabel = coinValLbl
-	gemsPillFrame = gemsPill
 	gemsValueLabel = gemsValLbl
 end
 
@@ -377,7 +349,7 @@ local function SetLeftHudCollapsed(collapsed: boolean)
 
 	local container = buttonsSlideContainer
 	if container then
-		local targetPos = if collapsed then UDim2.fromOffset(-220, 44) else UDim2.fromOffset(0, 44)
+		local targetPos = if collapsed then UDim2.fromOffset(-220, 54) else UDim2.fromOffset(0, 54)
 		local info = if collapsed
 			then TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 			else TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -407,7 +379,7 @@ local function createNotificationBadge(parent: Instance, name: string, zIndex: n
 	dot.Parent = parent
 	AnimeTheme.AddCorner(dot, UDim.new(0.5, 0))
 	AnimeTheme.AddGradient(dot, AnimeTheme.Colors.ActionRed.Light, AnimeTheme.Colors.ActionRed.Dark, 90)
-	AnimeTheme.AddGlassStroke(dot, Color3.fromHex("#FCA5A5"), 1.6, 0.1)
+	AnimeTheme.AddGlassStroke(dot, Palette.Accents.Red.Light, 1.6, 0.1)
 
 	local bang = Instance.new("TextLabel")
 	bang.Size = UDim2.fromScale(1, 1)
@@ -427,8 +399,8 @@ local function buildLeftHud(parent: Instance)
 	local anchor = Instance.new("Frame")
 	anchor.Name = "LeftHudAnchor"
 	anchor.AnchorPoint = Vector2.new(0, 0.5)
-	anchor.Position = UDim2.new(0, 14, 0.48, 0)
-	anchor.Size = UDim2.fromOffset(148, 174)
+	anchor.Position = UDim2.new(0, 18, 0.48, 0)
+	anchor.Size = UDim2.fromOffset(178, 270)
 	anchor.BackgroundTransparency = 1
 	anchor.ClipsDescendants = false
 	anchor.ZIndex = 15
@@ -439,23 +411,32 @@ local function buildLeftHud(parent: Instance)
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "CollapseToggleBtn"
 	toggleBtn.Position = UDim2.fromOffset(0, 0)
-	toggleBtn.Size = UDim2.fromOffset(34, 34)
-	toggleBtn.BackgroundColor3 = Color3.fromHex("#0B0B10")
-	toggleBtn.BackgroundTransparency = 0.06
+	toggleBtn.Size = UDim2.fromOffset(38, 38)
+	toggleBtn.BackgroundTransparency = 1
 	toggleBtn.BorderSizePixel = 0
 	toggleBtn.AutoButtonColor = false
 	toggleBtn.Text = ""
 	toggleBtn.ZIndex = 25
 	toggleBtn.Parent = anchor
-	AnimeTheme.AddCorner(toggleBtn, UDim.new(0, 8))
-	local colStroke = AnimeTheme.AddGlassStroke(toggleBtn, getLeftCollapseRestColor(), 1.5, 0.06)
+
+	AnimeIcons.CreateImage(toggleBtn, "Frame_CollapseBtn", {
+		Name = "CollapseFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		ScaleType = Enum.ScaleType.Stretch,
+		KeepAspectRatio = false,
+		Tint = getLeftCollapseRestColor():Lerp(Color3.new(1, 1, 1), 0.55),
+		DropShadow = false,
+		ShowPlaceholderTag = false,
+		ZIndex = 25,
+	})
+	local colStroke = AnimeTheme.AddGlassStroke(toggleBtn, getLeftCollapseRestColor(), 1.5, 1)
 	leftCollapseStroke = colStroke
 
 	collapseArrowImg = AnimeIcons.CreateImage(toggleBtn, "Icon_ArrowLeft", {
 		Name = "CollapseArrowAI",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(15, 15),
+		Size = UDim2.fromOffset(19, 19),
 		ZIndex = 26,
 	})
 
@@ -465,9 +446,7 @@ local function buildLeftHud(parent: Instance)
 	end)
 	toggleBtn.MouseLeave:Connect(function()
 		leftCollapseHovered = false
-		colStroke.Color = getLeftCollapseRestColor()
-		colStroke.Thickness = 1.5
-		colStroke.Transparency = 0.06
+		colStroke.Transparency = 1
 	end)
 
 	AnimeTheme.AttachInteractiveButton(toggleBtn, {
@@ -486,23 +465,43 @@ local function buildLeftHud(parent: Instance)
 	-- Static-coordinate slide container (NEVER attach UIListLayout or UIGridLayout here!)
 	local slide = Instance.new("Frame")
 	slide.Name = "ButtonsSlideContainer"
-	slide.Position = UDim2.fromOffset(0, 44)
-	slide.Size = UDim2.fromOffset(142, 128)
+	slide.Position = UDim2.fromOffset(0, 54)
+	slide.Size = UDim2.fromOffset(176, 272)
 	slide.BackgroundTransparency = 1
 	slide.ClipsDescendants = false
 	slide.ZIndex = 15
 	slide.Parent = anchor
+	AnimeTheme.AddRibbon(anchor, "MENU", UDim2.fromOffset(36, 4), 146, AnimeTheme.Colors.AccentGold, 24)
+	local stack = Instance.new("UIListLayout")
+	stack.Padding = UDim.new(0,8)
+	stack.SortOrder = Enum.SortOrder.LayoutOrder
+	stack.Parent = slide
 	buttonsSlideContainer = slide
 
-	-- Consolidated 3-button Left HUD: Store (0,0), Inventory (0,52), Settings (76,52)
+	AnimeTheme.CreateHudSquareButton({
+		Parent = slide,
+		Name = "HudBtn_PlayHub",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(174, 48),
+		LabelText = "Play",
+		Hotkey = "G",
+		ArtKey = "Achieve_Trial",
+		NeonColor = AnimeTheme.Colors.TextGold,
+		OnClick = function()
+			playSFX("Button")
+			UIComponents.ToggleModal("PlayMenu")
+		end,
+	})
+
 	AnimeTheme.CreateHudStoreBanner({
 		Parent = slide,
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.fromOffset(140, 44),
+		Size = UDim2.fromOffset(174, 48),
+		TextSize = 18,
 		Hotkey = "F",
 		NeonColor = HUD_STORE_NEON,
-		NeonEndColor = HUD_STORE_END,
-		TintBg = HUD_STORE_TINT,
+
+
 		EnableSheen = true,
 		OnClick = function()
 			playSFX("Button")
@@ -513,14 +512,14 @@ local function buildLeftHud(parent: Instance)
 	local inventoryHandle = AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
 		Name = "HudBtn_Inventory",
-		Position = UDim2.fromOffset(0, 54),
-		SizePx = 64,
+		Position = UDim2.fromOffset(0,0),
+		Size = UDim2.fromOffset(174,48),
 		LabelText = "Inventory",
 		Hotkey = "B",
 		ArtKey = AnimeIcons.NavigationKeys.Inventory,
 		NeonColor = HUD_INVENTORY_NEON,
-		NeonEndColor = HUD_INVENTORY_END,
-		TintBg = HUD_INVENTORY_TINT,
+
+
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Inventory", "Units")
@@ -530,15 +529,30 @@ local function buildLeftHud(parent: Instance)
 
 	AnimeTheme.CreateHudSquareButton({
 		Parent = slide,
+		Name = "HudBtn_Teleport",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(174, 48),
+		LabelText = "Teleport",
+		Hotkey = "T",
+		ArtKey = "Teleport",
+		NeonColor = AnimeTheme.Colors.AccentViolet,
+		OnClick = function()
+			playSFX("Button")
+			TeleportUI.Toggle(towerModeActive or mineViewingZone ~= nil)
+		end,
+	})
+
+	AnimeTheme.CreateHudSquareButton({
+		Parent = slide,
 		Name = "HudBtn_Settings",
-		Position = UDim2.fromOffset(76, 54),
-		SizePx = 64,
+		Position = UDim2.fromOffset(0,0),
+		Size = UDim2.fromOffset(174,48),
 		LabelText = "Settings",
 		Hotkey = nil,
 		ArtKey = "Settings",
 		NeonColor = HUD_SETTINGS_NEON,
-		NeonEndColor = HUD_SETTINGS_END,
-		TintBg = HUD_SETTINGS_TINT,
+
+
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Settings")
@@ -559,7 +573,7 @@ local function SetRightHudCollapsed(collapsed: boolean)
 
 	local container = rightSlideContainer
 	if container then
-		local targetPos = if collapsed then UDim2.new(1, 160, 0, 44) else UDim2.new(1, 0, 0, 44)
+		local targetPos = if collapsed then UDim2.new(1, 160, 0, 54) else UDim2.new(1, 0, 0, 54)
 		local info = if collapsed
 			then TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 			else TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -580,8 +594,8 @@ local function buildRightHud(parent: Instance)
 	local anchor = Instance.new("Frame")
 	anchor.Name = "RightHudAnchor"
 	anchor.AnchorPoint = Vector2.new(1, 0.5)
-	anchor.Position = UDim2.new(1, -14, 0.46, 0)
-	anchor.Size = UDim2.fromOffset(74, 124)
+	anchor.Position = UDim2.new(1, -18, 0.46, 0)
+	anchor.Size = UDim2.fromOffset(84, 144)
 	anchor.BackgroundTransparency = 1
 	anchor.ClipsDescendants = false
 	anchor.ZIndex = 15
@@ -591,24 +605,33 @@ local function buildRightHud(parent: Instance)
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "RightCollapseToggleBtn"
 	toggleBtn.AnchorPoint = Vector2.new(1, 0)
-	toggleBtn.Position = UDim2.new(1, 0, 0, 0)
-	toggleBtn.Size = UDim2.fromOffset(34, 34)
-	toggleBtn.BackgroundColor3 = Color3.fromHex("#0B0B10")
-	toggleBtn.BackgroundTransparency = 0.06
+	toggleBtn.Position = UDim2.fromScale(1, 0)
+	toggleBtn.Size = UDim2.fromOffset(38, 38)
+	toggleBtn.BackgroundTransparency = 1
 	toggleBtn.BorderSizePixel = 0
 	toggleBtn.AutoButtonColor = false
 	toggleBtn.Text = ""
 	toggleBtn.ZIndex = 25
 	toggleBtn.Parent = anchor
-	AnimeTheme.AddCorner(toggleBtn, UDim.new(0, 8))
-	local rColStroke = AnimeTheme.AddGlassStroke(toggleBtn, getRightCollapseRestColor(), 1.5, 0.06)
+
+	AnimeIcons.CreateImage(toggleBtn, "Frame_CollapseBtn", {
+		Name = "RightCollapseFrameAI",
+		Size = UDim2.fromScale(1, 1),
+		ScaleType = Enum.ScaleType.Stretch,
+		KeepAspectRatio = false,
+		Tint = getRightCollapseRestColor():Lerp(Color3.new(1, 1, 1), 0.55),
+		DropShadow = false,
+		ShowPlaceholderTag = false,
+		ZIndex = 25,
+	})
+	local rColStroke = AnimeTheme.AddGlassStroke(toggleBtn, getRightCollapseRestColor(), 1.5, 1)
 	rightCollapseStroke = rColStroke
 
 	rightCollapseArrowImg = AnimeIcons.CreateImage(toggleBtn, "Icon_ArrowRight", {
 		Name = "CollapseArrowAI",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(15, 15),
+		Size = UDim2.fromOffset(19, 19),
 		ZIndex = 26,
 	})
 
@@ -618,9 +641,7 @@ local function buildRightHud(parent: Instance)
 	end)
 	toggleBtn.MouseLeave:Connect(function()
 		rightCollapseHovered = false
-		rColStroke.Color = getRightCollapseRestColor()
-		rColStroke.Thickness = 1.5
-		rColStroke.Transparency = 0.06
+		rColStroke.Transparency = 1
 	end)
 
 	AnimeTheme.AttachInteractiveButton(toggleBtn, {
@@ -639,8 +660,8 @@ local function buildRightHud(parent: Instance)
 	local slide = Instance.new("Frame")
 	slide.Name = "RightButtonsSlideContainer"
 	slide.AnchorPoint = Vector2.new(1, 0)
-	slide.Position = UDim2.new(1, 0, 0, 44)
-	slide.Size = UDim2.fromOffset(64, 72)
+	slide.Position = UDim2.new(1, 0, 0, 54)
+	slide.Size = UDim2.fromOffset(80, 84)
 	slide.BackgroundTransparency = 1
 	slide.ClipsDescendants = false
 	slide.ZIndex = 15
@@ -651,13 +672,13 @@ local function buildRightHud(parent: Instance)
 		Parent = slide,
 		Name = "HudBtn_Profile",
 		Position = UDim2.fromOffset(0, 0),
-		SizePx = 64,
+		SizePx = 80,
 		LabelText = "Profile",
 		Hotkey = "P",
 		ArtKey = AnimeIcons.NavigationKeys.Profile,
 		NeonColor = HUD_PROFILE_NEON,
-		NeonEndColor = HUD_PROFILE_END,
-		TintBg = HUD_PROFILE_TINT,
+
+
 		OnClick = function()
 			playSFX("Button")
 			UIComponents.ToggleModal("Profile")
@@ -679,6 +700,9 @@ local function triggerToggleSprint()
 end
 
 local function updateSprintVisual()
+	if not localPlayer then
+		return
+	end
 	local isSprinting = localPlayer:GetAttribute("IsSprinting") == true
 	if not sprintHandle then
 		return
@@ -689,24 +713,6 @@ local function updateSprintVisual()
 		sprintHandle.Label.TextColor3 = HUD_SPRINT_ACTIVE_GOLD
 	else
 		sprintHandle.SetTint(HUD_SPRINT_NEON)
-		local body = sprintHandle.Button:FindFirstChild("SquareBody")
-		if body and body:IsA("Frame") then
-			body.BackgroundColor3 = HUD_SPRINT_TINT
-			local bodyGrad = body:FindFirstChildOfClass("UIGradient")
-			if bodyGrad then
-				bodyGrad.Color = ColorSequence.new(
-					HUD_SPRINT_TINT:Lerp(Color3.fromHex("#060608"), 0.35),
-					HUD_SPRINT_TINT:Lerp(HUD_SPRINT_NEON, 0.18)
-				)
-			end
-			local neonStroke = body:FindFirstChild("NeonStroke")
-			if neonStroke and neonStroke:IsA("UIStroke") then
-				local sGrad = neonStroke:FindFirstChildOfClass("UIGradient")
-				if sGrad then
-					sGrad.Color = ColorSequence.new(HUD_SPRINT_NEON, HUD_SPRINT_END)
-				end
-			end
-		end
 		sprintHandle.Label.Text = "Sprint"
 		sprintHandle.Label.TextColor3 = AnimeTheme.Colors.TextPrimary
 	end
@@ -716,8 +722,8 @@ local function buildBottomRightActions(parent: Instance)
 	local container = Instance.new("Frame")
 	container.Name = "BottomRightActions"
 	container.AnchorPoint = Vector2.new(1, 1)
-	container.Position = UDim2.new(1, -18, 1, -28)
-	container.Size = UDim2.fromOffset(62, 58)
+	container.Position = if UserInputService.TouchEnabled then UDim2.new(1, -20, 0.68, 0) else UDim2.new(1, -20, 1, -26)
+	container.Size = UDim2.fromOffset(70, 70)
 	container.BackgroundTransparency = 1
 	container.ClipsDescendants = false
 	container.ZIndex = 15
@@ -728,15 +734,406 @@ local function buildBottomRightActions(parent: Instance)
 		Parent = container,
 		Name = "SprintButton",
 		Position = UDim2.fromOffset(0, 0),
-		SizePx = 56,
+		SizePx = 68,
 		LabelText = "Sprint",
 		Hotkey = "Q",
 		ArtKey = "Sprint",
 		NeonColor = HUD_SPRINT_NEON,
-		NeonEndColor = HUD_SPRINT_END,
-		TintBg = HUD_SPRINT_TINT,
+
+
 		OnClick = triggerToggleSprint,
 	})
+end
+
+-- ============================================================================
+-- 3B. BOTTOM-CENTER EQUIPPED SQUAD HOTBAR DOCK (TOP ANIME HUD STYLE)
+-- ============================================================================
+local function updateBottomSquadVisibility()
+	if not bottomSquadDock then
+		return
+	end
+	local hasModal = UIComponents.GetActiveModal() ~= nil
+	-- Yield bottom-center to TowerPlacementTray during Tower Placement prep
+	local inPlacementTray = towerModeActive and (towerCurrentPhase == "Placement")
+	bottomSquadDock.Visible = (not hasModal) and (not inPlacementTray)
+end
+
+local function makeHotbarLabel(
+	parent: Instance,
+	text: string,
+	pos: UDim2,
+	size: UDim2,
+	font: Enum.Font,
+	maxSz: number,
+	minSz: number,
+	col: Color3,
+	align: Enum.TextXAlignment,
+	zIdx: number
+): TextLabel
+	local lbl = Instance.new("TextLabel")
+	lbl.Position = pos
+	lbl.Size = size
+	lbl.BackgroundTransparency = 1
+	lbl.Font = font
+	lbl.Text = text
+	lbl.TextSize = maxSz
+	lbl.TextColor3 = col
+	lbl.TextXAlignment = align
+	lbl.TextYAlignment = Enum.TextYAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.ZIndex = zIdx
+	lbl.Parent = parent
+	AnimeTheme.ApplyTextConstraint(lbl, minSz, maxSz)
+	AnimeTheme.ApplyTextStroke(lbl, 1.7, Color3.new(0, 0, 0))
+	return lbl
+end
+
+local function buildBottomSquadDock(parent: Instance)
+	local slotW = 72
+	local slotH = 76
+	local gap = 8
+	local totalSlots = (GameConfig.ServerLimits.DefaultSquadSlots or 4) + (GameConfig.ServerLimits.GamepassExtraSquadSlots or 1)
+	local totalW = totalSlots * slotW + (totalSlots - 1) * gap
+
+	local dock = Instance.new("Frame")
+	dock.Name = "BottomSquadDock"
+	dock.AnchorPoint = Vector2.new(0.5, 1)
+	dock.Position = UDim2.new(0.5, 0, 1, -14)
+	dock.Size = UDim2.fromOffset(totalW + 16, slotH + 16)
+	dock.BackgroundTransparency = .12
+	dock.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
+	dock.BorderSizePixel = 0
+	AnimeTheme.AddCorner(dock, AnimeTheme.Tokens.Radius.Card)
+	AnimeTheme.AddGlassStroke(dock, AnimeTheme.Colors.TextGold, 1, .39)
+	dock.ClipsDescendants = false
+	dock.ZIndex = 16
+	dock.Parent = parent
+	bottomSquadDock = dock
+
+	local cardsRow = Instance.new("Frame")
+	cardsRow.Name = "CardsRow"
+	cardsRow.Position = UDim2.fromOffset(8, 8)
+	cardsRow.Size = UDim2.fromOffset(totalW, slotH)
+	cardsRow.BackgroundTransparency = 1
+	cardsRow.ClipsDescendants = false
+	cardsRow.ZIndex = 16
+	cardsRow.Parent = dock
+	bottomSquadCardsRow = cardsRow
+
+	local rowLayout = Instance.new("UIListLayout")
+	rowLayout.FillDirection = Enum.FillDirection.Horizontal
+	rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	rowLayout.Padding = UDim.new(0, gap)
+	rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rowLayout.Parent = cardsRow
+end
+
+local function refreshBottomSquadDock(profile: Types.PlayerProfileData)
+	local container = bottomSquadCardsRow
+	if not container then
+		return
+	end
+
+	local ownedGP: { [string]: boolean } = profile.OwnedGamepasses or {}
+	local maxSlots = GameConfig.ServerLimits.DefaultSquadSlots or 4
+	if ownedGP.GP_ExtraSquadSlots == true then
+		maxSlots += (GameConfig.ServerLimits.GamepassExtraSquadSlots or 1)
+	end
+
+	local equippedUnits: { Types.UnitInstance } = {}
+	local sigParts: { string } = { tostring(maxSlots) }
+	for _, guid in ipairs(profile.ActiveSquad or {}) do
+		local u = if profile.Units then profile.Units[guid] else nil
+		if u then
+			table.insert(equippedUnits, u)
+			table.insert(sigParts, string.format("%s:%s:%s", u.UnitId, tostring(u.Potential), tostring(u.IsEvolved == true)))
+		end
+	end
+
+	local sig = table.concat(sigParts, "|")
+	if lastBottomSquadSig == sig then
+		return
+	end
+	lastBottomSquadSig = sig
+
+	for _, child in ipairs(container:GetChildren()) do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+
+	local totalDisplay = (GameConfig.ServerLimits.DefaultSquadSlots or 4) + (GameConfig.ServerLimits.GamepassExtraSquadSlots or 1)
+	for slotIdx = 1, totalDisplay do
+		local u = equippedUnits[slotIdx]
+		if u then
+			local def = GameConfig.Units[u.UnitId]
+			local rarity = if def then def.Rarity else "Common"
+			local rSpec = AnimeTheme.Colors.Rarity[rarity] or AnimeTheme.Colors.Rarity.Common
+			local potColor = AnimeTheme.Colors.Potential[u.Potential] or AnimeTheme.Colors.TextGold
+			local unitName = if def then def.Name else u.UnitId
+
+			local card = Instance.new("Frame")
+			card.Name = "HotbarSlot_" .. tostring(slotIdx)
+			card.LayoutOrder = slotIdx
+			card.Size = UDim2.fromOffset(72, 76)
+			card.BackgroundColor3 = AnimeTheme.Colors.InkDeep
+			card.BackgroundTransparency = 0.08
+			card.BorderSizePixel = 0
+			card.ClipsDescendants = true
+			card.ZIndex = 17
+			card.Parent = container
+			AnimeTheme.AddCorner(card, UDim.new(0, 10))
+
+			local wash = Instance.new("Frame")
+			wash.Size = UDim2.fromScale(1, 1)
+			wash.BackgroundColor3 = rSpec.Main
+			wash.BackgroundTransparency = 0.80
+			wash.BorderSizePixel = 0
+			wash.ZIndex = 17
+			wash.Parent = card
+
+			local cardStroke = Instance.new("UIStroke")
+			cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			cardStroke.LineJoinMode = Enum.LineJoinMode.Round
+			cardStroke.Thickness = 1.8
+			cardStroke.Color = if rarity == "Secret" then Palette.Accents.Red.Base else Color3.new(1, 1, 1)
+			cardStroke.Transparency = 0.05
+			cardStroke.Parent = card
+
+			if rarity == "Mythical" then
+				local rbGrad = Instance.new("UIGradient")
+				rbGrad.Rotation = 45
+				rbGrad.Parent = cardStroke
+				LivingUIMotion.AttachMythicRainbow(rbGrad, 54, (slotIdx - 1) * 55)
+			elseif rarity ~= "Secret" then
+				local stGrad = Instance.new("UIGradient")
+				stGrad.Rotation = 90
+				stGrad.Color = ColorSequence.new(
+					rSpec.Main:Lerp(Color3.new(1, 1, 1), 0.22),
+					rSpec.Main:Lerp(AnimeTheme.Colors.InkDeep, 0.50)
+				)
+				stGrad.Parent = cardStroke
+			end
+
+			local portWrap = Instance.new("Frame")
+			portWrap.Size = UDim2.fromScale(1, 1)
+			portWrap.BackgroundTransparency = 1
+			portWrap.ClipsDescendants = true
+			portWrap.ZIndex = 18
+			portWrap.Parent = card
+			pcall(PortraitAndIconRenderer.AttachUnitBustPortrait, portWrap, u.UnitId, u.IsEvolved == true)
+
+			local scrim = Instance.new("Frame")
+			scrim.AnchorPoint = Vector2.new(0, 1)
+			scrim.Position = UDim2.fromScale(0, 1)
+			scrim.Size = UDim2.new(1, 0, 0, 24)
+			scrim.BackgroundColor3 = Palette.Surfaces.Void
+			scrim.BackgroundTransparency = 0.22
+			scrim.BorderSizePixel = 0
+			scrim.ZIndex = 20
+			scrim.Parent = card
+
+			local rBar = Instance.new("Frame")
+			rBar.AnchorPoint = Vector2.new(0, 1)
+			rBar.Position = UDim2.fromScale(0, 1)
+			rBar.Size = UDim2.new(1, 0, 0, 2)
+			rBar.BackgroundColor3 = rSpec.Main
+			rBar.BorderSizePixel = 0
+			rBar.ZIndex = 22
+			rBar.Parent = card
+
+			local idxPill = Instance.new("Frame")
+			idxPill.Position = UDim2.fromOffset(4, 4)
+			idxPill.Size = UDim2.fromOffset(16, 15)
+			idxPill.BackgroundColor3 = AnimeTheme.Colors.Ink
+			idxPill.BackgroundTransparency = 0.16
+			idxPill.BorderSizePixel = 0
+			idxPill.ZIndex = 21
+			idxPill.Parent = card
+			AnimeTheme.AddCorner(idxPill, UDim.new(0, 4))
+			AnimeTheme.AddGlassStroke(idxPill, AnimeTheme.Colors.TextFaint, 1.0, 0.35)
+			makeHotbarLabel(
+				idxPill,
+				tostring(slotIdx),
+				UDim2.fromScale(0, 0),
+				UDim2.fromScale(1, 1),
+				Enum.Font.BuilderSansExtraBold,
+				10,
+				8,
+				AnimeTheme.Colors.TextPrimary,
+				Enum.TextXAlignment.Center,
+				22
+			)
+
+			local potPill = Instance.new("Frame")
+			potPill.AnchorPoint = Vector2.new(1, 0)
+			potPill.Position = UDim2.new(1, -4, 0, 4)
+			potPill.Size = UDim2.fromOffset(20, 15)
+			potPill.BackgroundColor3 = AnimeTheme.Colors.Ink
+			potPill.BackgroundTransparency = 0.16
+			potPill.BorderSizePixel = 0
+			potPill.ZIndex = 21
+			potPill.Parent = card
+			AnimeTheme.AddCorner(potPill, UDim.new(0, 4))
+			AnimeTheme.AddGlassStroke(potPill, potColor, 1.0, 0.30)
+			makeHotbarLabel(
+				potPill,
+				tostring(u.Potential),
+				UDim2.fromScale(0, 0),
+				UDim2.fromScale(1, 1),
+				Enum.Font.BuilderSansExtraBold,
+				10,
+				8,
+				potColor,
+				Enum.TextXAlignment.Center,
+				22
+			)
+
+			makeHotbarLabel(
+				card,
+				unitName,
+				UDim2.new(0, 4, 1, -21),
+				UDim2.new(1, -8, 0, 16),
+				Enum.Font.BuilderSansExtraBold,
+				10,
+				8,
+				AnimeTheme.Colors.TextPrimary,
+				Enum.TextXAlignment.Center,
+				22
+			)
+
+			local hitBtn = Instance.new("TextButton")
+			hitBtn.Name = "HotbarHit"
+			hitBtn.Size = UDim2.fromScale(1, 1)
+			hitBtn.BackgroundTransparency = 1
+			hitBtn.Text = ""
+			hitBtn.AutoButtonColor = false
+			hitBtn.ZIndex = 24
+			hitBtn.Parent = card
+			AnimeTheme.AttachCardHoverSnap(card, cardStroke)
+
+			hitBtn.Activated:Connect(function()
+				playSFX("Button")
+				UIComponents.OpenModal("Inventory", "Units")
+			end)
+		elseif slotIdx <= maxSlots then
+			local emptyCard = Instance.new("Frame")
+			emptyCard.Name = "HotbarEmpty_" .. tostring(slotIdx)
+			emptyCard.LayoutOrder = slotIdx
+			emptyCard.Size = UDim2.fromOffset(72, 76)
+			emptyCard.BackgroundColor3 = AnimeTheme.Colors.InkDeep
+			emptyCard.BackgroundTransparency = 0.26
+			emptyCard.BorderSizePixel = 0
+			emptyCard.ZIndex = 17
+			emptyCard.Parent = container
+			AnimeTheme.AddCorner(emptyCard, UDim.new(0, 10))
+
+			local esStroke = Instance.new("UIStroke")
+			esStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			esStroke.Color = AnimeTheme.Colors.SlateMuted
+			esStroke.Thickness = 1.2
+			esStroke.Transparency = 0.35
+			esStroke.Parent = emptyCard
+
+			makeHotbarLabel(
+				emptyCard,
+				tostring(slotIdx),
+				UDim2.fromOffset(5, 3),
+				UDim2.fromOffset(14, 14),
+				Enum.Font.BuilderSansBold,
+				10,
+				8,
+				AnimeTheme.Colors.TextDim,
+				Enum.TextXAlignment.Left,
+				20
+			)
+			makeHotbarLabel(
+				emptyCard,
+				"+",
+				UDim2.fromScale(0, 0.32),
+				UDim2.new(1, 0, 0, 22),
+				Enum.Font.BuilderSansBold,
+				20,
+				16,
+				AnimeTheme.Colors.TextDim,
+				Enum.TextXAlignment.Center,
+				20
+			)
+			-- No "EMPTY" caption: the centered "+" already reads as an open slot,
+			-- and the duplicate word was the loudest text in the dock.
+
+			local hitBtn = Instance.new("TextButton")
+			hitBtn.Name = "EmptyHit"
+			hitBtn.Size = UDim2.fromScale(1, 1)
+			hitBtn.BackgroundTransparency = 1
+			hitBtn.Text = ""
+			hitBtn.AutoButtonColor = false
+			hitBtn.ZIndex = 24
+			hitBtn.Parent = emptyCard
+			AnimeTheme.AttachCardHoverSnap(emptyCard, esStroke)
+
+			hitBtn.Activated:Connect(function()
+				playSFX("Button")
+				UIComponents.OpenModal("Inventory", "Units")
+			end)
+		else
+			local lockCard = Instance.new("Frame")
+			lockCard.Name = "HotbarLocked_" .. tostring(slotIdx)
+			lockCard.LayoutOrder = slotIdx
+			lockCard.Size = UDim2.fromOffset(72, 76)
+			lockCard.BackgroundColor3 = Palette.Surfaces.InsetDeep
+			lockCard.BackgroundTransparency = 0.34
+			lockCard.BorderSizePixel = 0
+			lockCard.ZIndex = 17
+			lockCard.Parent = container
+			AnimeTheme.AddCorner(lockCard, UDim.new(0, 10))
+
+			local lsStroke = Instance.new("UIStroke")
+			lsStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			lsStroke.Color = AnimeTheme.Colors.SlateMuted
+			lsStroke.Thickness = 1.2
+			lsStroke.Transparency = 0.45
+			lsStroke.Parent = lockCard
+
+			AnimeIcons.CreateImage(lockCard, "Profile_Lock", {
+				Name = "SlotLockIcon",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.40),
+				Size = UDim2.fromOffset(26, 26),
+				ImageTransparency = 0.12,
+				DropShadow = true,
+				ZIndex = 20,
+			})
+			makeHotbarLabel(
+				lockCard,
+				"VIP +1",
+				UDim2.new(0, 4, 1, -19),
+				UDim2.new(1, -8, 0, 14),
+				Enum.Font.BuilderSansExtraBold,
+				9,
+				8,
+				AnimeTheme.Colors.TextGold,
+				Enum.TextXAlignment.Center,
+				20
+			)
+
+			local hitBtn = Instance.new("TextButton")
+			hitBtn.Name = "LockedHit"
+			hitBtn.Size = UDim2.fromScale(1, 1)
+			hitBtn.BackgroundTransparency = 1
+			hitBtn.Text = ""
+			hitBtn.AutoButtonColor = false
+			hitBtn.ZIndex = 24
+			hitBtn.Parent = lockCard
+			AnimeTheme.AttachCardHoverSnap(lockCard, lsStroke)
+
+			hitBtn.Activated:Connect(function()
+				playSFX("Button")
+				UIComponents.OpenModal("Store")
+			end)
+		end
+	end
 end
 
 -- ============================================================================
@@ -985,23 +1382,6 @@ local function buildMineViewBar(parent: Instance)
 
 	AnimeTheme.CreateJuicyButton({
 		Parent = bar,
-		Name = "ManageMineBtn",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -112, 0.5, 0),
-		Size = UDim2.fromOffset(92, 32),
-		Text = "MANAGE",
-		TextSize = 12,
-		LightColor = AnimeTheme.Colors.ActionCyan.Light,
-		DarkColor = AnimeTheme.Colors.ActionCyan.Dark,
-		ZIndex = 22,
-		OnClick = function()
-			playSFX("Button")
-			UIComponents.OpenModal("WorldStation", { Station = "Mine" })
-		end,
-	})
-
-	AnimeTheme.CreateJuicyButton({
-		Parent = bar,
 		Name = "LeaveMineViewBtn",
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -10, 0.5, 0),
@@ -1036,13 +1416,17 @@ end
 local function applyTowerStateToHUD(state: any)
 	if type(state) ~= "table" or state.InTower ~= true then
 		towerModeActive = false
+		towerCurrentPhase = nil
 		if towerBar then
 			towerBar.Visible = false
 		end
+		updateBottomSquadVisibility()
 		return
 	end
 
 	towerModeActive = true
+	towerCurrentPhase = tostring(state.Phase or "Placement")
+	updateBottomSquadVisibility()
 	local invOpen = (UIComponents.GetActiveModal() == "Inventory")
 	if mineViewBar then
 		mineViewBar.Visible = false
@@ -1079,7 +1463,7 @@ local function applyTowerStateToHUD(state: any)
 		borderPalette = LivingUIMotion.Palettes.AnniversaryGold
 		borderSpeed = LivingUIMotion.PaletteSpeeds.AnniversaryGold
 	elseif roomType == "Event" then
-		roomColor = Color3.fromRGB(192, 132, 252)
+		roomColor = Palette.Accents.Purple.Light
 		borderPalette = LivingUIMotion.Palettes.VioletOrbit
 		borderSpeed = LivingUIMotion.PaletteSpeeds.VioletOrbit
 	end
@@ -1088,7 +1472,10 @@ local function applyTowerStateToHUD(state: any)
 		LivingUIMotion.SetRotatingGradientPalette(towerBarStroke, borderPalette, borderSpeed)
 	end
 	if towerFloorLabel then
-		towerFloorLabel.Text = string.format("TOWER FLOOR %d/%d  |  %s", floorNum, maxFloor, roomTag)
+		local chPrefix = if type(state.ChapterName) == "string" and state.ChapterName ~= ""
+			then ("CH." .. tostring(state.ChapterIndex or 1) .. "  |  ")
+			else ""
+		towerFloorLabel.Text = string.format("%sFLOOR %d/%d  |  %s", chPrefix, floorNum, maxFloor, roomTag)
 		towerFloorLabel.TextColor3 = roomColor
 	end
 	if towerDetailLabel then
@@ -1297,6 +1684,7 @@ local function applyProfile(profile: Types.PlayerProfileData)
 		achievementDot.Visible = claimable
 		AnimeTheme.AttachBreathingCTA(achievementDot, claimable)
 	end
+	refreshBottomSquadDock(profile)
 end
 
 -- ============================================================================
@@ -1311,41 +1699,78 @@ function HUDAndSidebarUI.Init(controllers: any)
 
 	UIComponents.GetRootGui()
 	local hudLayer = UIComponents.GetHUDLayer()
+	if UserInputService.TouchEnabled then
+		local function positionGuide(item: Instance)
+			if item.Name == "TutorialGuideRibbon" and item:IsA("Frame") then
+				item.AnchorPoint = Vector2.new(0.5, 1)
+				item.Position = UDim2.new(0.5, 0, 1, -115)
+				item.Size = UDim2.fromOffset(380, 34)
+			end
+		end
+		for _, child in hudLayer:GetChildren() do
+			positionGuide(child)
+		end
+		local layout = hudLayer.ChildAdded:Connect(positionGuide)
+		hudLayer.Destroying:Once(function() layout:Disconnect() end)
+	end
 	local currencyLayer = UIComponents.GetCurrencyLayer()
 
 	buildTopCurrencyPills(currencyLayer)
 	buildLeftHud(hudLayer)
 	buildRightHud(hudLayer)
 	buildBottomRightActions(hudLayer)
+	buildBottomSquadDock(hudLayer)
 	buildTowerBar(hudLayer)
 	buildMineViewBar(hudLayer)
 
-	UIComponents.OnModalStateChanged(function(activeModalId: string?)
+	local function syncFloor1LobbyChrome()
+		local inF1 = if localPlayer then localPlayer:GetAttribute("InFloor1Battle") == true else false
+		local activeModalId = UIComponents.GetActiveModal()
 		local hasModal = activeModalId ~= nil
 		local isFullScreenInventory = activeModalId == "Inventory" or activeModalId == "ForgeFullscreen"
-		hudLayer.Visible = not isFullScreenInventory
+		local isCombatServer = PlaceConfig.IsCombatServer()
+		local hideLobby = inF1 or hasModal
+		local hideSideChrome = hideLobby or isCombatServer
+		hudLayer.Visible = not hideLobby
 		if leftHudAnchor then
-			leftHudAnchor.Visible = not isFullScreenInventory
+			leftHudAnchor.Visible = not hideSideChrome
 		end
 		if rightHudAnchor then
-			rightHudAnchor.Visible = not isFullScreenInventory
+			rightHudAnchor.Visible = not hideSideChrome
 		end
 		if bottomRightActions then
-			bottomRightActions.Visible = not hasModal
+			bottomRightActions.Visible = (not inF1) and (not hasModal) and (not isCombatServer)
 		end
-		currencyLayer.Visible = not isFullScreenInventory
+		if bottomSquadDock then
+			if inF1 then
+				bottomSquadDock.Visible = false
+			else
+				updateBottomSquadVisibility()
+			end
+		else
+			updateBottomSquadVisibility()
+		end
+		currencyLayer.Visible = not (inF1 or isFullScreenInventory)
 		if topCurrencyContainer then
-			topCurrencyContainer.Visible = not isFullScreenInventory
+			topCurrencyContainer.Visible = currencyLayer.Visible
 			topCurrencyContainer.AnchorPoint = Vector2.new(0.5, 0)
 			topCurrencyContainer.Position = UDim2.new(0.5, 0, 0, 10)
 		end
 		if towerBar then
-			towerBar.Visible = (not isFullScreenInventory) and towerModeActive
+			towerBar.Visible = (not hideLobby) and towerModeActive
 		end
 		if mineViewBar then
-			mineViewBar.Visible = (not isFullScreenInventory) and (not towerModeActive) and (mineViewingZone ~= nil)
+			mineViewBar.Visible = (not hideLobby) and (not towerModeActive) and (mineViewingZone ~= nil)
 		end
+	end
+
+	UIComponents.OnModalStateChanged(function(_activeModalId: string?)
+		syncFloor1LobbyChrome()
 	end)
+	if localPlayer then
+		localPlayer:GetAttributeChangedSignal("InFloor1Battle"):Connect(syncFloor1LobbyChrome)
+	end
+	syncFloor1LobbyChrome()
 end
 
 function HUDAndSidebarUI.Start()
@@ -1373,7 +1798,9 @@ function HUDAndSidebarUI.Start()
 		applyProfile(existingProfile)
 	end
 
-	localPlayer:GetAttributeChangedSignal("IsSprinting"):Connect(updateSprintVisual)
+	if localPlayer then
+		localPlayer:GetAttributeChangedSignal("IsSprinting"):Connect(updateSprintVisual)
+	end
 	updateSprintVisual()
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -1402,6 +1829,12 @@ function HUDAndSidebarUI.Start()
 		elseif kc == Enum.KeyCode.J then
 			playSFX("Button")
 			UIComponents.ToggleModal("Inventory", "Achievements")
+		elseif kc == Enum.KeyCode.T then
+			playSFX("Button")
+			TeleportUI.Toggle(towerModeActive or mineViewingZone ~= nil)
+		elseif kc == Enum.KeyCode.G then
+			playSFX("Button")
+			UIComponents.ToggleModal("PlayMenu")
 		elseif kc == Enum.KeyCode.P then
 			playSFX("Button")
 			UIComponents.ToggleModal("Profile")
@@ -1435,7 +1868,7 @@ function HUDAndSidebarUI.Start()
 			end
 		end
 
-		if (not towerModeActive) and localPlayer:GetAttribute("AutoSprintEnabled") == true and localPlayer:GetAttribute("IsSprinting") ~= true then
+		if localPlayer and (not towerModeActive) and localPlayer:GetAttribute("AutoSprintEnabled") == true and localPlayer:GetAttribute("IsSprinting") ~= true then
 			if (now - lastAutoSprintTryClock) >= 1.2 then
 				lastAutoSprintTryClock = now
 				Remotes.GetEvent(Remotes.EventNames.ToggleSprint):FireServer()
@@ -1445,4 +1878,3 @@ function HUDAndSidebarUI.Start()
 end
 
 return HUDAndSidebarUI
-

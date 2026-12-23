@@ -8,7 +8,19 @@ local RunService = game:GetService("RunService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local ItemCatalog = require(ReplicatedStorage.Shared.ItemCatalog)
+local TowerChapters = require(ReplicatedStorage.Shared.TowerChapters)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local LiveOpsConfig = require(script.Parent.LiveOpsConfig)
+local GameplayAnalytics = require(script.Parent.Parent.Data.GameplayAnalytics)
+
+local TUTORIAL_STEP_NAMES: { [number]: string } = {
+	[1] = "Meet your squad",
+	[2] = "Prepare your team",
+	[3] = "Enter the Tower",
+	[4] = "Place and battle",
+	[5] = "Clear Floor 1",
+}
 
 export type ActionResponse = {
 	Success: boolean,
@@ -22,12 +34,8 @@ type WeightedRankEntry = {
 }
 
 type RewardBundle = {
-	Gold: number?,
+	TowerCoin: number?,
 	Gems: number?,
-	ExpEssence: number?,
-	RaidTickets: number?,
-	TrialShards: number?,
-	RaidShards: number?,
 	MaterialId: string?,
 	MaterialCount: number?,
 	UnlockAllDevTestKit: boolean?,
@@ -86,7 +94,6 @@ local function notifyAllPlayers(title: string, message: string, kind: string)
 	})
 end
 
---- Rolls a RankTier from a weighted table without mutating config.
 local function rollWeightedRank(entries: { WeightedRankEntry }): Types.RankTier
 	local totalWeight = 0
 	for _, entry in ipairs(entries) do
@@ -107,25 +114,12 @@ local function rollWeightedRank(entries: { WeightedRankEntry }): Types.RankTier
 	return entries[#entries].Rank
 end
 
---- Applies currencies and materials from a retention/reward bundle inside an active profile mutation.
 local function grantRewardBundle(data: Types.PlayerProfileData, reward: RewardBundle)
-	if reward.Gold and reward.Gold > 0 then
-		data.Currencies.Gold += reward.Gold
+	if reward.TowerCoin and reward.TowerCoin > 0 then
+		data.Currencies.TowerCoin = (data.Currencies.TowerCoin or 0) + reward.TowerCoin
 	end
 	if reward.Gems and reward.Gems > 0 then
-		data.Currencies.Gems += reward.Gems
-	end
-	if reward.ExpEssence and reward.ExpEssence > 0 then
-		data.Currencies.ExpEssence += reward.ExpEssence
-	end
-	if reward.RaidTickets and reward.RaidTickets > 0 then
-		data.Currencies.RaidTickets += reward.RaidTickets
-	end
-	if reward.TrialShards and reward.TrialShards > 0 then
-		data.Currencies.TrialShards += reward.TrialShards
-	end
-	if reward.RaidShards and reward.RaidShards > 0 then
-		data.Currencies.RaidShards += reward.RaidShards
+		data.Currencies.Gems = (data.Currencies.Gems or 0) + reward.Gems
 	end
 	if reward.MaterialId and reward.MaterialCount and reward.MaterialCount > 0 then
 		data.Materials[reward.MaterialId] = (data.Materials[reward.MaterialId] or 0) + reward.MaterialCount
@@ -152,8 +146,6 @@ local function createUnitInstance(unitId: string): Types.UnitInstance
 	return {
 		GUID = HttpService:GenerateGUID(false),
 		UnitId = unitId,
-		Level = 1,
-		EXP = 0,
 		Potential = rollWeightedRank(GameConfig.Gacha.PotentialWeights),
 		StatRanks = {
 			Damage = rollWeightedRank(GameConfig.Gacha.StatRankWeights),
@@ -211,7 +203,6 @@ local function applyActiveServerBuffIfAny(player: Player)
 	end
 end
 
---- Synchronizes all 4 Gamepasses for a joining player after their profile finishes loading.
 local function syncPlayerGamepasses(player: Player)
 	local userId = player.UserId
 	if syncedUserIds[userId] then
@@ -310,7 +301,6 @@ local function handleGamepassPurchaseFinished(player: Player, gamePassId: number
 	end
 end
 
---- Attempts an atomic B+ Potential roll on targetUnitGUID while enforcing the daily hard cap.
 local function tryApplyBPlusRoll(data: Types.PlayerProfileData, targetUnitGUID: string?): (boolean, Types.RankTier?)
 	local dailyCap = GameConfig.ServerLimits.DailyBPlusResetLimit
 	if data.DailyTracking.PotentialResetBPlusCountToday >= dailyCap then
@@ -330,7 +320,6 @@ local function tryApplyBPlusRoll(data: Types.PlayerProfileData, targetUnitGUID: 
 	return true, newPotential
 end
 
---- Processes MarketplaceService receipts idempotently with 200-entry receipt history and safe B+ fallback vouchers.
 local function processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 	local playerId = receiptInfo.PlayerId :: number
 	local productId = receiptInfo.ProductId :: number
@@ -403,15 +392,6 @@ local function processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 				notifyPlayer(player, "Buff Activated", "2x Damage Potion (30m) is now active!", "Success")
 			end
 			return true
-		elseif productId == DevProducts.DP_InstantRevive.ProductId then
-			recordProcessedReceipt(data.ProcessedReceipts, purchaseId)
-			applyPostMutationEffects = function()
-				if reg.SkillAndReviveService and reg.SkillAndReviveService.InstantReviveAllUnits then
-					reg.SkillAndReviveService.InstantReviveAllUnits(player)
-				end
-				notifyPlayer(player, "Squad Revived", "All knocked out units have been revived!", "Success")
-			end
-			return true
 		elseif productId == DevProducts.DP_ServerBuff15m.ProductId then
 			local dp = DevProducts.DP_ServerBuff15m
 			recordProcessedReceipt(data.ProcessedReceipts, purchaseId)
@@ -433,25 +413,16 @@ local function processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 			return true
 		elseif productId == DevProducts.DP_ResourceBundle.ProductId then
 			local dp = DevProducts.DP_ResourceBundle
-			data.Currencies.Gold += dp.Gold
+			data.Currencies.TowerCoin += dp.TowerCoin
 			data.Currencies.Gems += dp.Gems
-			data.Currencies.ExpEssence += dp.ExpEssence
 			recordProcessedReceipt(data.ProcessedReceipts, purchaseId)
 			applyPostMutationEffects = function()
 				notifyPlayer(
 					player,
 					"Starter Pack Claimed",
-					string.format("+%d Gold, +%d Gems, +%d EXP Essence!", dp.Gold, dp.Gems, dp.ExpEssence),
+					string.format("+%d TowerCoin, +%d Gems!", dp.TowerCoin, dp.Gems),
 					"Success"
 				)
-			end
-			return true
-		elseif productId == DevProducts.DP_ProtectionHammerPack.ProductId then
-			local dp = DevProducts.DP_ProtectionHammerPack
-			data.Materials[dp.MaterialId] = (data.Materials[dp.MaterialId] or 0) + dp.Amount
-			recordProcessedReceipt(data.ProcessedReceipts, purchaseId)
-			applyPostMutationEffects = function()
-				notifyPlayer(player, "Pack Claimed", string.format("Received %dx Protection Hammer!", dp.Amount), "Success")
 			end
 			return true
 		elseif productId == DevProducts.DP_ResetPotentialBPlus.ProductId then
@@ -498,12 +469,8 @@ local function processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 	if shouldRefreshSquad then
 		refreshSquadStats(player)
 	end
-
 	if applyPostMutationEffects then
-		local ok, err = pcall(applyPostMutationEffects)
-		if not ok then
-			warn(string.format("[MonetizationService] Post-receipt effect error: %s", tostring(err)))
-		end
+		applyPostMutationEffects()
 	end
 
 	return Enum.ProductPurchaseDecision.PurchaseGranted
@@ -616,7 +583,6 @@ local function grantDevTestUnits(data: Types.PlayerProfileData)
 	end
 	table.sort(unitIds)
 
-	local maxLevel = GameConfig.ServerLimits.MaxUnitLevel
 	local nowUnix = os.time()
 
 	for _, unitId in ipairs(unitIds) do
@@ -624,14 +590,12 @@ local function grantDevTestUnits(data: Types.PlayerProfileData)
 		if def and unitId == def.Id then
 			data.DiscoveredIndex[unitId] = true
 			if not ownedByUnitId[unitId] then
-				local isLowTierTestSample = (def.Rarity == "Common" or def.Rarity == "Uncommon") and not def.IsEvolvedForm
-				local targetRank: Types.RankTier = if isLowTierTestSample then "B" else "S"
+				local isLowTier = (def.Rarity == "Common" or def.Rarity == "Uncommon") and not def.IsEvolvedForm
+				local targetRank: Types.RankTier = if isLowTier then "B" else "S"
 				local guid = HttpService:GenerateGUID(false)
 				data.Units[guid] = {
 					GUID = guid,
 					UnitId = unitId,
-					Level = if isLowTierTestSample then 1 else maxLevel,
-					EXP = 0,
 					Potential = targetRank,
 					StatRanks = {
 						Damage = targetRank,
@@ -654,103 +618,136 @@ local function grantDevTestEquipments(data: Types.PlayerProfileData)
 	end
 
 	local currentCount = 0
-	for _ in pairs(data.Equipments) do
+	local ownedByKey: { [string]: number } = {}
+	local function makeGearKey(equipId: string, enhanceLevel: number, effectId: string?): string
+		return string.format("%s|%d|%s", equipId, enhanceLevel, effectId or "")
+	end
+	for _, eq in pairs(data.Equipments) do
 		currentCount += 1
+		local key = makeGearKey(eq.EquipId, eq.EnhanceLevel, eq.SpecialEffectId)
+		ownedByKey[key] = (ownedByKey[key] or 0) + 1
 	end
 	local maxCap = GameConfig.ServerLimits.DefaultEquipBagCapacity
+	local necklaceEffects = GameConfig.Forge.NecklaceEffects
 
-	type EquipTemplate = { EquipId: string, Name: string, BaseStat: number }
-	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-		[Types.EquipmentSlot]: { [string]: EquipTemplate },
-	}
-
-	local function addGearPiece(slot: Types.EquipmentSlot, enhanceLevel: number)
-		if currentCount >= maxCap then
-			return
-		end
-		local slotMap = templatesBySlot[slot]
-		local tpl = if slotMap then slotMap.Standard else nil
+	local function ensureGearCount(
+		slot: Types.EquipmentSlot,
+		tier: number,
+		enhanceLevel: number,
+		effectId: string?,
+		targetCount: number
+	)
+		local tierCfg = GameConfig.Forge.MaterialTiers[tier]
+		local tpl = if tierCfg then tierCfg.Templates[slot] else nil
 		if not tpl then
 			return
 		end
 
-		local guid = HttpService:GenerateGUID(false)
-		data.Equipments[guid] = {
-			GUID = guid,
-			EquipId = tpl.EquipId,
-			Slot = slot,
-			Rarity = "Standard",
-			EnhanceLevel = enhanceLevel,
-			BonusStatValue = tpl.BaseStat,
-			SpecialEffectId = nil,
-			IsLocked = false,
-			EquippedByUnitGUID = nil,
-		}
-		currentCount += 1
-	end
+		local resolvedEffect = effectId
+		if slot == "Necklace" and not resolvedEffect and #necklaceEffects > 0 then
+			resolvedEffect = necklaceEffects[1].Id
+		end
 
-	-- 1. Full +10 sets (Weapon & Armor) for up to 5 squad members
-	local activeSlots: { Types.EquipmentSlot } = { "Weapon", "Armor" }
-	for _, slot in ipairs(activeSlots) do
-		for _ = 1, 5 do
-			addGearPiece(slot, GameConfig.ServerLimits.MaxEnhanceLevel)
+		local clampedEnhance = math.clamp(enhanceLevel, 0, GameConfig.ServerLimits.MaxEnhanceLevel)
+		local key = makeGearKey(tpl.EquipId, clampedEnhance, resolvedEffect)
+		local existing = ownedByKey[key] or 0
+		if existing >= targetCount then
+			return
+		end
+
+		local forgeMult = 1 + GameConfig.Forge.ForgeLevelStatBonusPerLevel * (math.max(1, data.ForgeLevel or 1) - 1)
+		for _ = existing + 1, targetCount do
+			if currentCount >= maxCap then
+				return
+			end
+			local guid = HttpService:GenerateGUID(false)
+			data.Equipments[guid] = {
+				GUID = guid,
+				EquipId = tpl.EquipId,
+				Slot = slot,
+				Tier = tier,
+				EnhanceLevel = clampedEnhance,
+				BonusStatValue = math.floor(tpl.BaseStat * forgeMult + 0.5),
+				SpecialEffectId = resolvedEffect,
+				IsLocked = false,
+				EquippedByUnitGUID = nil,
+			}
+			currentCount += 1
+			ownedByKey[key] = (ownedByKey[key] or 0) + 1
 		end
 	end
 
-	-- 2. +0 samples for Forge enhancement testing
-	for _, slot in ipairs(activeSlots) do
-		for _ = 1, 3 do
-			addGearPiece(slot, 0)
+	-- Tier 3 +7 weapons, relics & necklaces for 5 squad members
+	ensureGearCount("Weapon", 3, GameConfig.ServerLimits.MaxEnhanceLevel, nil, 5)
+	ensureGearCount("Relic", 3, GameConfig.ServerLimits.MaxEnhanceLevel, nil, 5)
+	for i, effectEntry in ipairs(necklaceEffects) do
+		local want = if i == #necklaceEffects then 2 else 1
+		ensureGearCount("Necklace", 3, GameConfig.ServerLimits.MaxEnhanceLevel, effectEntry.Id, want)
+	end
+
+	-- +0 samples across Tiers 1..3 for Forge enhancement testing
+	for tier = 1, 3 do
+		for _, slot in ipairs(GameConfig.Forge.Slots) do
+			ensureGearCount(slot, tier, 0, nil, 1)
 		end
 	end
 end
 
+local FULL_KIT_ITEM_AMOUNTS: { [ItemCatalog.ItemCategory]: number } = {
+	Ore = 9999,
+	Alloy = 999,
+	Hammer = 200,
+	Core = 999,
+	Reagent = 999,
+	Trait = 999,
+	Consumable = 99,
+	Tactical = 99,
+	Crate = 99,
+}
+
 local function applyFullDevTestKit(data: Types.PlayerProfileData)
-	-- Materials (Ores, Evolution Cores, Forge Hammers, PotentialStone & Consumables)
 	if not data.Materials then
 		data.Materials = {}
 	end
-	local materialGrants: { [string]: number } = {
-		CopperOre = 9999,
-		IronOre = 9999,
-		MythrilOre = 9999,
-		CelestialOre = 9999,
-		SaiyanCore = 999,
-		HakiCrystal = 999,
-		CursedFinger = 999,
-		IronHammer = 200,
-		MasterHammer = 200,
-		ProtectionHammer = 200,
-		PotentialStone = 200,
-		DamagePotion = 50,
-		DropPotion = 50,
-		MineBoostPotion = 50,
-		BuffRerollScroll = 50,
+	-- Grant 100% of every item registered in ItemCatalog (Ores, Alloys, Hammers, Cores, Reagents, TraitShard, Consumables, Tactical, Crates)
+	for _, itemDef in ipairs(ItemCatalog.Items) do
+		local minAmount = FULL_KIT_ITEM_AMOUNTS[itemDef.Category] or 99
+		data.Materials[itemDef.Id] = math.max(data.Materials[itemDef.Id] or 0, minAmount)
+	end
+	-- Also grant standalone/legacy inventory keys (vouchers, tickets, legacy scrolls)
+	local extraGrants: { [string]: number } = {
 		BPlusResetVoucher = 200,
+		ProtectionScroll = 200,
+		CoinBooster_30m = 99,
+		TowerTicket = 99,
 	}
-	for matId, minAmount in pairs(materialGrants) do
+	for matId, minAmount in pairs(extraGrants) do
 		data.Materials[matId] = math.max(data.Materials[matId] or 0, minAmount)
 	end
-	data.Currencies.TowerCoin = math.max(data.Currencies.TowerCoin or 0, 999999999)
-	data.Currencies.Gold = data.Currencies.TowerCoin
 
-	-- Worlds, Mining Zones & Max Pickaxe
-	if not data.UnlockedWorlds then
-		data.UnlockedWorlds = {} :: { [Types.WorldId]: boolean }
+	if not data.BattleDropStock then
+		data.BattleDropStock = { FireBomb = 0, FrostBomb = 0, EnergyOrb = 0 }
 	end
-	for _, worldId in ipairs(GameConfig.WorldOrder) do
-		data.UnlockedWorlds[worldId] = true
+	data.BattleDropStock.FireBomb = math.max(data.BattleDropStock.FireBomb or 0, 99)
+	data.BattleDropStock.FrostBomb = math.max(data.BattleDropStock.FrostBomb or 0, 99)
+	data.BattleDropStock.EnergyOrb = math.max(data.BattleDropStock.EnergyOrb or 0, 99)
+
+	data.HighestTowerFloor = GameConfig.Tower.MaxFloor
+	for _, cp in ipairs(GameConfig.Tower.Checkpoints) do
+		data.UnlockedCheckpoints[cp] = true
 	end
-	if not data.UnlockedMineZones then
-		data.UnlockedMineZones = {}
+	for _, cp in ipairs(TowerChapters.CHECKPOINTS) do
+		data.UnlockedCheckpoints[cp] = true
 	end
-	for zoneIdx = 1, #GameConfig.Mining.Zones do
-		data.UnlockedMineZones[zoneIdx] = true
+	data.SoulTowerLevel = GameConfig.ServerLimits.MaxSoulTowerLevel
+	data.ForgeLevel = GameConfig.Forge.MaxForgeLevel
+	for z = 1, 3 do
+		if data.MineZones[z] then
+			data.MineZones[z].Unlocked = true
+		end
 	end
-	data.PickaxeLevel = math.max(data.PickaxeLevel or 1, #GameConfig.Mining.Pickaxes)
 	data.CompletedTutorial = true
 
-	-- All Gamepasses
 	if not data.OwnedGamepasses then
 		data.OwnedGamepasses = {}
 	end
@@ -758,35 +755,26 @@ local function applyFullDevTestKit(data: Types.PlayerProfileData)
 		data.OwnedGamepasses[gpKey] = true
 	end
 
-	-- Achievements, Bag/Squad Bonuses & Commander Skills
 	if not data.Achievements.ClaimedTiers then
 		data.Achievements.ClaimedTiers = {} :: { [Types.AchievementBranch]: number }
 	end
 	data.Achievements.PlaytimeSeconds = math.max(data.Achievements.PlaytimeSeconds or 0, 20000)
 	data.Achievements.MonstersKilled = math.max(data.Achievements.MonstersKilled or 0, 2000)
-	data.Achievements.HighestTrialWave = math.max(data.Achievements.HighestTrialWave or 0, 35)
-	data.Achievements.TotalEggsOpened = math.max(data.Achievements.TotalEggsOpened or 0, 2000)
-	data.Achievements.TotalRaidsCleared = math.max(data.Achievements.TotalRaidsCleared or 0, 60)
+	data.Achievements.HighestTowerFloor = GameConfig.Tower.MaxFloor
+	data.Achievements.TotalSummons = math.max(data.Achievements.TotalSummons or 0, 800)
+	data.Achievements.TotalBossesCleared = math.max(data.Achievements.TotalBossesCleared or 0, 40)
 
-	local branches: { Types.AchievementBranch } = { "Playtime", "Kills", "Trial", "Eggs", "Raids" }
+	local branches: { Types.AchievementBranch } = { "Playtime", "Kills", "TowerFloor", "Summons", "TowerBosses" }
 	for _, branch in ipairs(branches) do
 		data.Achievements.ClaimedTiers[branch] = 3
 	end
 
-	if not data.CommanderSkillLevels then
-		data.CommanderSkillLevels = {} :: { [Types.CommanderSkillId]: number }
+	if not data.ClaimedSeriesIndexRewards then
+		data.ClaimedSeriesIndexRewards = {} :: { [Types.AnimeSeries]: boolean }
 	end
-	data.CommanderSkillLevels.HealShield = math.max(data.CommanderSkillLevels.HealShield or 1, 6)
-	data.CommanderSkillLevels.RageBuff = math.max(data.CommanderSkillLevels.RageBuff or 0, 5)
-	data.CommanderSkillLevels.ShockwaveStun = math.max(data.CommanderSkillLevels.ShockwaveStun or 0, 4)
-
-	-- World Index Completion Bonuses + All 45 Units & Gear
-	if not data.ClaimedWorldIndexRewards then
-		data.ClaimedWorldIndexRewards = {} :: { [Types.WorldId]: boolean }
-	end
-	data.ClaimedWorldIndexRewards.DragonBall = true
-	data.ClaimedWorldIndexRewards.OnePiece = true
-	data.ClaimedWorldIndexRewards.JujutsuKaisen = true
+	data.ClaimedSeriesIndexRewards.DragonBall = true
+	data.ClaimedSeriesIndexRewards.OnePiece = true
+	data.ClaimedSeriesIndexRewards.JujutsuKaisen = true
 
 	grantDevTestUnits(data)
 	grantDevTestEquipments(data)
@@ -816,17 +804,26 @@ local function handleRedeemCode(player: Player, payload: { [string]: any }): Act
 	end
 
 	local isFullKit = codeReward.UnlockAllDevTestKit == true
+	local kitVersionKey = normalizedCode .. "_FullItemsV2"
 	local failMessage = "Code already redeemed."
 	local ok = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		if data.RedeemedCodes[normalizedCode] then
-			failMessage = "Code already redeemed."
-			return false
+		local alreadyRedeemed = data.RedeemedCodes[normalizedCode] == true
+		if alreadyRedeemed then
+			if not isFullKit or data.RedeemedCodes[kitVersionKey] == true then
+				failMessage = "Code already redeemed."
+				return false
+			end
 		end
 
 		data.RedeemedCodes[normalizedCode] = true
-		grantRewardBundle(data, codeReward)
 		if isFullKit then
+			data.RedeemedCodes[kitVersionKey] = true
+			if not alreadyRedeemed then
+				grantRewardBundle(data, codeReward)
+			end
 			applyFullDevTestKit(data)
+		else
+			grantRewardBundle(data, codeReward)
 		end
 		return true
 	end, if isFullKit then "Full" else "Retention")
@@ -839,7 +836,10 @@ local function handleRedeemCode(player: Player, payload: { [string]: any }): Act
 		refreshSquadStats(player)
 		return {
 			Success = true,
-			Message = string.format("Redeemed %s! Unlocked all Units, Gear, Materials, Worlds & Achievements.", normalizedCode),
+			Message = string.format(
+				"Redeemed %s! Unlocked Full Kit (100%% Items, All Units, +7 Tier3 Gear/Relics, Mine 1-3, Tower 60).",
+				normalizedCode
+			),
 			Data = { Code = normalizedCode },
 		}
 	end
@@ -912,6 +912,9 @@ local function handleCompleteTutorial(player: Player): ActionResponse
 	if profile.CompletedTutorial then
 		return { Success = true, Message = "Tutorial already completed." }
 	end
+	if (profile.HighestTowerFloor or 0) < 1 then
+		return { Success = false, Message = "Clear Floor 1 of the Tower to complete the tutorial." }
+	end
 
 	local ok = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
 		if data.CompletedTutorial then
@@ -925,10 +928,28 @@ local function handleCompleteTutorial(player: Player): ActionResponse
 		return { Success = false, Message = "Could not complete tutorial." }
 	end
 
+	GameplayAnalytics.OnboardingStep(player, 5, TUTORIAL_STEP_NAMES[5])
 	return { Success = true, Message = "Tutorial completed!" }
 end
 
---- Validates all 6 PlayerSettings fields strictly before applying partial or full updates.
+local function handleObserveTutorialStep(player: Player, payload: { [string]: any }): ActionResponse
+	local step = payload.Step
+	if type(step) ~= "number" or step < 1 or step > 4 or step % 1 ~= 0 then
+		return { Success = false, Message = "Invalid tutorial step (1-4)." }
+	end
+	local name = TUTORIAL_STEP_NAMES[step]
+	if not name then
+		return { Success = false, Message = "Unknown tutorial step." }
+	end
+	GameplayAnalytics.OnboardingStep(player, step, name)
+	return { Success = true, Message = "Tutorial step observed.", Data = { Step = step, Name = name } }
+end
+
+local function handleDismissTutorialGuide(_player: Player): ActionResponse
+	-- Dismissal only hides the local guide; it never sets CompletedTutorial or emits step 5 conversion.
+	return { Success = true, Message = "Tutorial guide dismissed." }
+end
+
 local function handleUpdateSettings(player: Player, payload: { [string]: any }): ActionResponse
 	local reg = registry
 	if not reg or not reg.ProfileManager then
@@ -946,6 +967,7 @@ local function handleUpdateSettings(player: Player, payload: { [string]: any }):
 	local hideOtherVFX: boolean? = nil
 	local hideAuras: boolean? = nil
 	local showDamageNumbers: boolean? = nil
+	local vfxQuality: Types.VFXQuality? = nil
 	local hasAnyField = false
 
 	if rawSettings.BGMVolume ~= nil then
@@ -996,6 +1018,16 @@ local function handleUpdateSettings(player: Player, payload: { [string]: any }):
 		hasAnyField = true
 	end
 
+	if rawSettings.VFXQuality ~= nil then
+		local rawQ = rawSettings.VFXQuality
+		if rawQ == "Low" or rawQ == "Medium" or rawQ == "High" then
+			vfxQuality = rawQ
+			hasAnyField = true
+		else
+			return { Success = false, Message = "Invalid VFXQuality value." }
+		end
+	end
+
 	if not hasAnyField then
 		return { Success = false, Message = "No valid settings provided." }
 	end
@@ -1018,6 +1050,9 @@ local function handleUpdateSettings(player: Player, payload: { [string]: any }):
 		end
 		if showDamageNumbers ~= nil then
 			data.Settings.ShowDamageNumbers = showDamageNumbers
+		end
+		if vfxQuality ~= nil then
+			data.Settings.VFXQuality = vfxQuality
 		end
 		return true
 	end, "Settings")
@@ -1058,6 +1093,9 @@ local function handlePromptRobuxItem(player: Player, payload: { [string]: any })
 	if gp then
 		if profile.OwnedGamepasses[gp.Key] == true then
 			return { Success = false, Message = "You already own this Gamepass." }
+		end
+		if not RunService:IsStudio() and not LiveOpsConfig.IsSafeForLivePurchase(gp.Key) then
+			return { Success = false, Message = "This store item is not yet configured for live purchase." }
 		end
 		local ok = pcall(MarketplaceService.PromptGamePassPurchase, MarketplaceService, player, gp.GamepassId)
 		if not ok then
@@ -1110,6 +1148,9 @@ local function handlePromptRobuxItem(player: Player, payload: { [string]: any })
 		end
 	end
 
+	if not RunService:IsStudio() and not LiveOpsConfig.IsSafeForLivePurchase(dpEntry.Key) then
+		return { Success = false, Message = "This store item is not yet configured for live purchase." }
+	end
 	local ok = pcall(MarketplaceService.PromptProductPurchase, MarketplaceService, player, dpEntry.ProductId)
 	if not ok then
 		return { Success = false, Message = "Could not open product purchase prompt." }
@@ -1223,6 +1264,10 @@ local function handleRetentionAction(player: Player, ...: any): ActionResponse
 		return handleClaimGroupReward(player)
 	elseif action == "CompleteTutorial" then
 		return handleCompleteTutorial(player)
+	elseif action == "ObserveTutorialStep" then
+		return handleObserveTutorialStep(player, payload)
+	elseif action == "DismissTutorialGuide" then
+		return handleDismissTutorialGuide(player)
 	elseif action == "UpdateSettings" then
 		return handleUpdateSettings(player, payload)
 	elseif action == "PromptRobuxItem" then

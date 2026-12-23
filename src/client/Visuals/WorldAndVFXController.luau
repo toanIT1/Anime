@@ -14,20 +14,18 @@ local Workspace = game:GetService("Workspace")
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local SkillRegistry = require(ReplicatedStorage.Shared.SkillRegistry)
 local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
 
 local ClientRoot = script.Parent.Parent
-local R15RigController = require(ClientRoot.Combat.R15RigController)
-local VFXEngine = require(ClientRoot.Combat.VFXEngine)
-local CombatAnimator = require(ClientRoot.Combat.CombatAnimator)
 local UnitSkillVFXEngine = require(ClientRoot.Visuals.UnitSkillVFXEngine)
+local CastLayers = require(ClientRoot.Visuals.CastLayers)
 local UnitCombatMotion = require(ClientRoot.Visuals.UnitCombatMotion)
 local VFXToolkit = require(ClientRoot.Visuals.VFXToolkit)
+local CombatStatusVFX = require(ClientRoot.Visuals.CombatStatusVFX)
+local CameraJuice = require(ClientRoot.Combat.CameraJuice)
 local AnimeTheme = require(ClientRoot.UI.AnimeTheme)
 local UITheme = require(ClientRoot.UI.UITheme)
 local UIComponents = require(ClientRoot.UI.UIComponents)
-local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
 
 local WorldAndVFXController = {}
 
@@ -175,15 +173,6 @@ type MineWorkerVisual = {
 	NextSwingClock: number,
 }
 
-type StationRingEntry = {
-	Instance: Instance,
-	StationType: string,
-	WorldId: any,
-	Position: Vector3,
-	Radius: number,
-	IsPlayerInside: boolean,
-}
-
 local _registeredControllers: any = nil
 local isStarted = false
 
@@ -200,7 +189,6 @@ local currentSettings: Types.PlayerSettings = {
 local unitVisuals: { [string]: UnitVisualEntry } = {}
 local enemyVisuals: { [string]: EnemyVisualEntry } = {}
 local mineWorkerVisuals: { MineWorkerVisual } = {}
-local stationRings: { [Instance]: StationRingEntry } = {}
 local connectedStationInteractables: { [Instance]: boolean } = {}
 
 local vfxFolder: Folder? = nil
@@ -211,8 +199,10 @@ local bgmSound: Sound? = nil
 local currentZoneId: string = ""
 local serverClockOffset: number = 0
 
-local tutorialStep: number = 0 -- 0 = inactive/done, 1..3 = active steps
+local tutorialStep: number = 0 -- 0 = inactive/done, 1..5 = active steps
 local tutorialCompletedSent: boolean = false
+local tutorialDismissedLocally: boolean = false
+local lastObservedTutorialStep: number = 0
 local tutorialBeam: Beam? = nil
 local tutorialAttach0: Attachment? = nil
 local tutorialAttach1: Attachment? = nil
@@ -345,9 +335,11 @@ local function measureRigVerticalOffsets(model: Model, targetScale: number): (nu
 	end
 
 	for _, desc in ipairs(model:GetDescendants()) do
-		if desc:IsA("JointInstance") and desc.Part0 and desc.Part1 and desc.Part0:IsDescendantOf(model) and desc.Part1:IsDescendantOf(model) then
-			local p0 = desc.Part0 :: BasePart
-			local p1 = desc.Part1 :: BasePart
+		if desc:IsA("JointInstance") then
+			local p0, p1 = desc.Part0, desc.Part1
+			if not p0 or not p1 or not p0:IsDescendantOf(model) or not p1:IsDescendantOf(model) then
+				continue
+			end
 			local tf = if desc:IsA("Motor6D") then desc.Transform else CFrame.identity
 			addJointEdge(p0, p1, desc.C0 * tf * desc.C1:Inverse())
 		elseif desc:IsA("AnimationConstraint") and desc.Attachment0 and desc.Attachment1 then
@@ -426,9 +418,7 @@ local function setModelVisibility(model: Model, visible: boolean)
 			else
 				desc.LocalTransparencyModifier = if visible then 0 else 1
 			end
-		elseif desc:IsA("BillboardGui") then
-			desc.Enabled = visible
-		elseif desc:IsA("ParticleEmitter") or desc:IsA("Beam") then
+		elseif desc:IsA("BillboardGui") or desc:IsA("ParticleEmitter") or desc:IsA("Beam") then
 			desc.Enabled = visible
 		end
 	end
@@ -886,8 +876,10 @@ local function createOverheadHUD(
 	gui.StudsOffset = Vector3.new(0, headTopOffsetY + verticalClearance, 0)
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = if bossFlag then 85 else 52
-	gui.Adornee = anchor
+	gui.MaxDistance = if bossFlag then 70 else 45
+	if anchor then
+		gui.Adornee = anchor
+	end
 	gui.Parent = model
 
 	local rootFrame = Instance.new("Frame")
@@ -998,8 +990,8 @@ local function spawnDamageNumber(
 		elseif isCrit or isSkill then UDim2.fromScale(2.0, 0.65)
 		else UDim2.fromScale(1.45, 0.48)
 	gui.LightInfluence = 0
-	gui.AlwaysOnTop = true
-	gui.MaxDistance = 65
+	gui.AlwaysOnTop = false
+	gui.MaxDistance = 45
 	gui.Parent = anchor
 
 	local label = Instance.new("TextLabel")
@@ -1046,10 +1038,6 @@ local function spawnDamageNumber(
 			anchor:Destroy()
 		end
 	end)
-end
-
-local function playSkillExplosionVFX(_position: Vector3, _targetType: Types.SkillTargetType, _radius: number, _color: Color3, _isLocalOwner: boolean)
-	return
 end
 
 local function playMineHitVFX(position: Vector3, color: Color3)
@@ -1308,11 +1296,10 @@ local function ensureClientAccessoryWelds(model: Model)
 
 				local hasWeld = false
 				for _, child in ipairs(handle:GetChildren()) do
-					if (child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint")) and child.Part0 and child.Part1 then
-						if child.Part1:IsDescendantOf(model) and not child.Part1:IsDescendantOf(desc) then
-							hasWeld = true
-							break
-						elseif child.Part0:IsDescendantOf(model) and not child.Part0:IsDescendantOf(desc) then
+					if child:IsA("Weld") or child:IsA("Motor6D") or child:IsA("WeldConstraint") then
+						local p0, p1 = child.Part0, child.Part1
+						if p0 and p1 and ((p1:IsDescendantOf(model) and not p1:IsDescendantOf(desc))
+							or (p0:IsDescendantOf(model) and not p0:IsDescendantOf(desc))) then
 							hasWeld = true
 							break
 						end
@@ -1583,6 +1570,21 @@ local function triggerUnitAttackVisual(entry: UnitVisualEntry, targetPos: any, f
 	entry.AttackVFXFired = false
 	if typeof(targetPos) == "Vector3" then
 		entry.AttackTargetPos = targetPos
+		if VFXToolkit.IsRangedProjectileUnit(entry.UnitId) and vfxFolder then
+			if entry.IsLocal or not currentSettings.HideOtherVFX then
+				local def = GameConfig.Units[entry.UnitId]
+				local rigScale = computeUnitWorldScale(def)
+				VFXToolkit.SpawnProjectile({
+					Parent = vfxFolder :: Folder,
+					UnitId = entry.UnitId,
+					Origin = entry.CurrentPos + Vector3.new(0, 2.4 * rigScale, 0),
+					Target = (targetPos :: Vector3) + Vector3.new(0, 2.0, 0),
+					Color = if def then def.PrimaryColor else nil,
+					AccentColor = if def then def.AccentColor else nil,
+					RigScale = rigScale,
+				})
+			end
+		end
 	end
 end
 
@@ -1657,7 +1659,7 @@ local function buildUnitVisualInstance(
 		auraFolder, auraAnim = createThienMenhChiTuAura(clonedModel, headTopOffsetY, soleOffsetY, targetScale)
 	end
 
-	if not isLocal and currentSettings.HideOtherUnits then
+	if (not isLocal and currentSettings.HideOtherUnits) or LocalPlayer:GetAttribute("InFloor1Battle") == true then
 		setModelVisibility(clonedModel, false)
 	end
 
@@ -1679,7 +1681,7 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 	end
 	ensureVisualContainers()
 
-	local unitId = tostring(rawState.UnitId or "DB_Krillin")
+	local unitId = tostring(rawState.UnitId or "Luffy")
 	local unitDef = GameConfig.Units[unitId]
 	local displayName = if unitDef then unitDef.Name else unitId
 	local potential = resolveUnitPotential(guid, rawState)
@@ -1738,6 +1740,7 @@ local function getOrCreateUnitVisual(guid: string, rawState: any, ownerUserId: n
 		AuraFolder = auraFolder,
 		AuraAnim = auraAnim,
 	}
+	CastLayers.Reside(model, unitId, model:GetPivot().Position)
 	unitVisuals[guid] = entry
 	return entry
 end
@@ -1779,6 +1782,7 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 						entry.FacingYaw
 					)
 				entry.Model = model
+				CastLayers.Reside(model, entry.UnitId, model:GetPivot().Position)
 				entry.RootPart = rootPart
 				entry.SoleOffsetY = soleOffsetY
 				entry.HeadTopOffsetY = headTopOffsetY
@@ -1818,7 +1822,7 @@ local function findEnemyDisplayInfo(enemyId: string, worldId: string, isBoss: bo
 		local prefix = if isBoss then "[BOSS] " else ""
 		return prefix .. unitDef.Name, unitDef.PrimaryColor
 	end
-	local wInfo = (GameConfig.SeriesInfo :: any)[worldId]
+	local wInfo = GameConfig.SeriesInfo[worldId :: Types.AnimeSeries]
 	if isBoss then
 		return "[BOSS] " .. enemyId, if wInfo then wInfo.Color else Color3.fromRGB(255, 95, 115)
 	end
@@ -1945,18 +1949,13 @@ local function buildTrainingDummyModel(name: string): Model
 		p.Material = material
 		p.TopSurface = Enum.SurfaceType.Smooth
 		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Anchored = false
+		p.Anchored = true
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = canQuery == true
 		p.Massless = true
 		p.CFrame = root.CFrame * offsetCF
 		p.Parent = model
-
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = root
-		w.Part1 = p
-		w.Parent = p
 		return p
 	end
 
@@ -2031,7 +2030,7 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 		hitbox.Name = "ClickHitbox"
 		hitbox.Size = Vector3.new(4.2, 5.8, 4.2)
 		hitbox.Transparency = 1
-		hitbox.Anchored = false
+		hitbox.Anchored = true
 		hitbox.CanCollide = false
 		hitbox.CanTouch = false
 		hitbox.CanQuery = true
@@ -2039,17 +2038,13 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 		if rootPart then
 			hitbox.CFrame = rootPart.CFrame
 			hitbox.Parent = realModel
-			local w = Instance.new("WeldConstraint")
-			w.Part0 = rootPart
-			w.Part1 = hitbox
-			w.Parent = hitbox
 		end
 	else
 		rootPart, soleOffsetY, headTopOffsetY, joints = prepareEnemyModelForWorld(realModel, startPos, targetScale, isBoss)
 	end
 	local initialFloorY = resolveFloorY(startPos)
 	local initCF = CFrame.new(startPos.X, initialFloorY + soleOffsetY, startPos.Z)
-	if rootPart then
+	if rootPart and not isDummy then
 		rootPart.CFrame = initCF
 	else
 		realModel:PivotTo(initCF)
@@ -2137,10 +2132,27 @@ local function queryNearbyEnemies(originPos: Vector3, maxRange: number): (boolea
 	return (nearestPos ~= nil), nearestPos, collected
 end
 
-local function triggerUnitSkillShowcase(entry: UnitVisualEntry, explicitTargetPos: any): boolean
-	if not UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) then
-		return false
+-- Sample only on the five visual hooks. The server resolves damage independently.
+local function weakestVisibleEnemy(center: Vector3, radius: number): Vector3?
+	local point: Vector3? = nil
+	local fraction = math.huge
+	local closest = math.huge
+	for _, enemy in enemyVisuals do
+		local hp = enemy.LastHP / math.max(enemy.MaxHP, 1)
+		local d = enemy.CurrentPos - center
+		local range = d.X * d.X + d.Z * d.Z
+		if hp > 0 and range <= radius * radius and (hp < fraction or (hp == fraction and range < closest)) then
+			point, fraction, closest = enemy.CurrentPos, hp, range
+		end
 	end
+	return point
+end
+
+local function triggerUnitSkillShowcase(
+	entry: UnitVisualEntry,
+	explicitTargetPos: Vector3?,
+	castMeta: { CastId: string?, BattleId: number?, StartsAt: number?, ArenaId: string?, TargetGUIDs: { string }? }?
+): boolean
 	if entry.IsKnockedOut then
 		return false
 	end
@@ -2158,6 +2170,16 @@ local function triggerUnitSkillShowcase(entry: UnitVisualEntry, explicitTargetPo
 	local targetFolder = vfxFolder :: Folder
 
 	local _, nearestEnemyPos, allEnemyPositions = queryNearbyEnemies(entry.CurrentPos, 95)
+	local allyPositions: { Vector3 }? = nil
+	if entry.UnitId == "Chopper" or entry.UnitId == "Sakura" or entry.UnitId == "Bulma" or entry.UnitId == "MajinBuu" then
+		local positions = {}
+		for _, ally in unitVisuals do
+			if ally.OwnerUserId == entry.OwnerUserId and not ally.IsKnockedOut then
+				table.insert(positions, ally.CurrentPos)
+			end
+		end
+		allyPositions = positions
+	end
 	local resolvedTarget: Vector3
 	if typeof(explicitTargetPos) == "Vector3" then
 		resolvedTarget = explicitTargetPos :: Vector3
@@ -2170,11 +2192,18 @@ local function triggerUnitSkillShowcase(entry: UnitVisualEntry, explicitTargetPo
 
 	entry.SkillStartClock = nowClock
 	entry.SkillTargetPos = resolvedTarget
+	if not UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) then
+		triggerUnitAttackVisual(entry, resolvedTarget)
+		return true
+	end
 	entry.AttackStartClock = -10
 	stopAllAnimatorTracksOnModel(entry.Model)
 
 	local def = GameConfig.Units[entry.UnitId]
 	local rigScale = computeUnitWorldScale(def)
+	local castScope = VFXToolkit.CreateVisualScope(
+		if castMeta and castMeta.CastId then string.format("%d:%s", castMeta.BattleId or 0, castMeta.CastId) else (entry.UnitId .. ":" .. tostring(nowClock))
+	)
 	UnitSkillVFXEngine.PlayGojoSkillVFX({
 		UnitId = entry.UnitId,
 		UnitModel = entry.Model,
@@ -2184,11 +2213,22 @@ local function triggerUnitSkillShowcase(entry: UnitVisualEntry, explicitTargetPo
 		FacingYaw = entry.FacingYaw,
 		TargetPos = resolvedTarget,
 		EnemyPositions = allEnemyPositions,
+		AllyPositions = allyPositions,
+		WeakestEnemyAt = if entry.UnitId == "Muzan" then weakestVisibleEnemy else nil,
 		RigScale = rigScale,
 		SoleOffsetY = entry.SoleOffsetY,
 		HeadTopOffsetY = entry.HeadTopOffsetY,
 		IsLocal = entry.IsLocal,
-		OnPlaySFX = if entry.IsLocal then WorldAndVFXController.PlayLocalSFX else nil,
+		CastId = if castMeta then castMeta.CastId else nil,
+		BattleId = if castMeta then castMeta.BattleId else nil,
+		StartsAt = if castMeta then castMeta.StartsAt else nil,
+		ArenaId = if castMeta then castMeta.ArenaId else nil,
+		TargetGUIDs = if castMeta then castMeta.TargetGUIDs else nil,
+		VFXScope = castScope,
+		Quality = VFXToolkit.GetVFXQuality(),
+		OnPlaySFX = if entry.IsLocal then function(name: string)
+			WorldAndVFXController.PlayLocalSFX(name)
+		end else nil,
 	})
 	return true
 end
@@ -2196,7 +2236,7 @@ end
 function WorldAndVFXController.TriggerGojoSkillShowcase(targetUnitIdOrGuid: string?): number
 	local triggered = 0
 	for _, entry in pairs(unitVisuals) do
-		if entry.IsLocal and not entry.IsKnockedOut and UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) then
+		if entry.IsLocal and not entry.IsKnockedOut then
 			if targetUnitIdOrGuid == nil or entry.UnitId == targetUnitIdOrGuid or entry.GUID == targetUnitIdOrGuid then
 				entry.SkillStartClock = -10
 				if triggerUnitSkillShowcase(entry, nil) then
@@ -2206,34 +2246,6 @@ function WorldAndVFXController.TriggerGojoSkillShowcase(targetUnitIdOrGuid: stri
 		end
 	end
 	return triggered
-end
-
-local function playRegisteredUnitSkill(entry: UnitVisualEntry, overrideUnitId: string?, targetPos: Vector3?)
-	local unitId = overrideUnitId or entry.UnitId
-	if UnitSkillVFXEngine.IsSupportedUnit(unitId) then
-		triggerUnitSkillShowcase(entry, targetPos)
-		return
-	end
-	if not SkillRegistry.Get(unitId) then
-		return
-	end
-	local lookForward = if entry.RootPart then entry.RootPart.CFrame.LookVector else Vector3.new(math.sin(-entry.FacingYaw), 0, math.cos(-entry.FacingYaw))
-	local resolvedTarget = targetPos or resolveNearestEnemyTargetPos(entry.CurrentPos, lookForward)
-	entry.AttackTargetPos = resolvedTarget
-	entry.AttackStartClock = os.clock()
-
-	local toTarget = resolvedTarget - entry.CurrentPos
-	if Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude > 0.05 then
-		entry.FacingYaw = math.atan2(-toTarget.X, -toTarget.Z)
-		local floorY = resolveCachedFloorY(entry, entry.CurrentPos, os.clock())
-		local rotCF = CFrame.new(entry.CurrentPos.X, floorY + entry.SoleOffsetY, entry.CurrentPos.Z) * CFrame.Angles(0, entry.FacingYaw, 0)
-		local unitRoot = entry.RootPart or entry.Model.PrimaryPart
-		if unitRoot then
-			unitRoot.CFrame = rotCF
-		end
-	end
-
-	CombatAnimator.PlayUnitSkill(entry.Model, unitId, resolvedTarget, nil)
 end
 
 local previewGokuEntry: UnitVisualEntry? = nil
@@ -2250,10 +2262,10 @@ local function triggerGokuPreviewSkill()
 	local charRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local lookFwd = if charRoot then charRoot.CFrame.LookVector else Vector3.new(0, 0, -1)
 
-	-- Prefer an active local DB_Goku unit in squad
+	-- Prefer an active local Goku unit in squad
 	local gokuEntry: UnitVisualEntry? = nil
 	for _, entry in pairs(unitVisuals) do
-		if entry.IsLocal and not entry.IsKnockedOut and entry.UnitId == "DB_Goku" then
+		if entry.IsLocal and not entry.IsKnockedOut and entry.UnitId == "Goku" then
 			gokuEntry = entry
 			break
 		end
@@ -2264,11 +2276,11 @@ local function triggerGokuPreviewSkill()
 		local targetPos = resolveNearestEnemyTargetPos(realEntry.CurrentPos, lookFwd)
 		realEntry.SkillStartClock = -10
 		triggerUnitSkillShowcase(realEntry, targetPos)
-		UIComponents.ShowToast("Preview: Son Goku — Kamehameha [G]", "Info")
+		UIComponents.ShowToast("Preview: " .. GameConfig.Units.Goku.SkillName .. " [G]", "Info")
 		return
 	end
 
-	-- No active DB_Goku in squad: spawn/reuse a temporary DB_Goku preview rig 6 studs beside the player
+	-- No active Goku in squad: spawn/reuse a temporary Goku preview rig 6 studs beside the player
 	if not charRoot then
 		return
 	end
@@ -2283,14 +2295,14 @@ local function triggerGokuPreviewSkill()
 	local previewYaw = math.atan2(-flatLook.X, -flatLook.Z)
 
 	if not previewGokuEntry or not previewGokuEntry.Model.Parent then
-		local guid = "Preview_DB_Goku"
+		local guid = "Preview_Goku"
 		local startPos = Vector3.new(spawnXZ.X, floorY, spawnXZ.Z)
 		local cloned, preRoot, soleY, headY, isR15, isFromAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim =
-			buildUnitVisualInstance(guid, "DB_Goku", "Son Goku", "A", true, startPos, previewYaw)
+			buildUnitVisualInstance(guid, "Goku", "Goku", "A", true, startPos, previewYaw)
 		cloned.Name = guid
 		previewGokuEntry = {
 			GUID = guid,
-			UnitId = "DB_Goku",
+			UnitId = "Goku",
 			OwnerUserId = LocalPlayer.UserId,
 			IsLocal = true,
 			Potential = "A",
@@ -2361,7 +2373,49 @@ local function triggerGokuPreviewSkill()
 	pEntry.SmoothedSpeed = 0
 
 	triggerUnitSkillShowcase(pEntry, targetPos)
-	UIComponents.ShowToast("Preview: Son Goku — Kamehameha [G]", "Info")
+	UIComponents.ShowToast("Preview: " .. GameConfig.Units.Goku.SkillName .. " [G]", "Info")
+end
+
+local castHistory: { [string]: { Id: string, Battle: number, Start: number } } = {}
+
+local function effectPosition(key: unknown): Vector3?
+	if type(key) ~= "string" then return nil end
+	local prefix, id = string.sub(key, 1, 2), string.sub(key, 3)
+	local actor = if prefix == "U:" then unitVisuals[id] elseif prefix == "E:" then enemyVisuals[id] else nil
+	if not actor then return nil end
+	local pos = actor.CurrentPos
+	return Vector3.new(pos.X, actor.CachedFloorY, pos.Z)
+end
+
+local function onCombatEffect(payload: any)
+	if type(payload) ~= "table" then return end
+	if vfxFolder then
+		local effect = payload
+		if payload.OwnerKey or payload.Target then
+			effect = table.clone(payload)
+			effect.EntityGUID = payload.OwnerKey or payload.Target
+			effect.Position = effectPosition(effect.EntityGUID) or payload.Position
+			effect.TargetPosition = effectPosition(payload.TargetKey)
+			effect.StatusKey = payload.Id or payload.StatusKey
+			if type(payload.Source) == "string" and string.sub(payload.Source, 1, 2) == "U:" then
+				local caster = unitVisuals[string.sub(payload.Source, 3)]
+				if caster then effect.SourceUnit = caster.UnitId end
+			end
+			if type(payload.EndsAt) == "number" then
+				effect.Duration = math.max(0, payload.EndsAt - workspace:GetServerTimeNow())
+			end
+		end
+		CombatStatusVFX.Handle(effect, vfxFolder)
+	end
+	if payload.Kind ~= "CastCancelled" then return end
+	local guid = payload.CasterGUID
+	if type(guid) ~= "string" or type(payload.CastId) ~= "string" then return end
+	UnitSkillVFXEngine.CancelCast(if type(payload.BattleId) == "number" then payload.BattleId else nil, payload.CastId)
+	local last = castHistory[guid]
+	if last and last.Id == payload.CastId and last.Battle == payload.BattleId then
+		local entry = unitVisuals[guid]
+		if entry then entry.SkillStartClock = -10 end
+	end
 end
 
 local function onPlayUnitSkillEvent(payload: any)
@@ -2372,16 +2426,31 @@ local function onPlayUnitSkillEvent(payload: any)
 	if not entry or entry.IsKnockedOut then
 		return
 	end
-	local unitId = if type(payload.UnitId) == "string" then payload.UnitId else entry.UnitId
-	local targetPos = if typeof(payload.TargetPos) == "Vector3" then payload.TargetPos else nil
-	if UnitSkillVFXEngine.IsSupportedUnit(unitId) then
-		triggerUnitSkillShowcase(entry, targetPos)
+	if payload.UnitId ~= nil and payload.UnitId ~= entry.UnitId then
 		return
 	end
-	if not SkillRegistry.Get(unitId) then
-		return
+	local elapsed = 0
+	if type(payload.CastId) == "string" and type(payload.BattleId) == "number" and type(payload.StartsAt) == "number" then
+		if payload.ArenaId ~= "Lobby" and payload.ArenaId ~= LocalPlayer:GetAttribute("ArenaId") then return end
+		local last = castHistory[payload.CasterGUID]
+		if last and (last.Battle > payload.BattleId or (last.Battle == payload.BattleId
+			and (last.Id == payload.CastId or last.Start >= payload.StartsAt))) then return end
+		elapsed = math.max(0, workspace:GetServerTimeNow() - payload.StartsAt)
+		if type(payload.Duration) == "number" and elapsed >= payload.Duration then return end
+		castHistory[payload.CasterGUID] = { Id = payload.CastId, Battle = payload.BattleId, Start = payload.StartsAt }
+		entry.SkillStartClock = -10
 	end
-	playRegisteredUnitSkill(entry, unitId, targetPos)
+	local pos = payload.TargetPos or payload.Position
+	local castMeta: { CastId: string?, BattleId: number?, StartsAt: number?, ArenaId: string?, TargetGUIDs: { string }? }? = if type(payload.CastId) == "string" then {
+		CastId = payload.CastId :: string,
+		BattleId = if type(payload.BattleId) == "number" then payload.BattleId :: number else nil,
+		StartsAt = if type(payload.StartsAt) == "number" then payload.StartsAt :: number else nil,
+		ArenaId = if type(payload.ArenaId) == "string" then payload.ArenaId :: string else nil,
+		TargetGUIDs = if type(payload.TargetGUIDs) == "table" then payload.TargetGUIDs :: { string } else nil,
+	} else nil
+	if triggerUnitSkillShowcase(entry, if typeof(pos) == "Vector3" then pos else nil, castMeta) then
+		entry.SkillStartClock -= elapsed
+	end
 end
 
 local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
@@ -2393,7 +2462,6 @@ local function updateUnitState(guid: string, rawState: any, ownerUserId: number)
 	local maxHP = math.max(1, tonumber(rawState.MaxHP) or 100)
 	local curHP = math.clamp(tonumber(rawState.CurrentHP) or 0, 0, maxHP)
 	local shieldHP = math.max(0, tonumber(rawState.ShieldHP) or 0)
-	local clickCharge = math.max(0, tonumber(rawState.ClickCharge) or 0)
 
 	entry.IsKnockedOut = rawState.IsKnockedOut == true or curHP <= 0
 	entry.ReviveAtClock = tonumber(rawState.ReviveAtClock) or 0
@@ -2427,6 +2495,9 @@ local function onCombatStateSync(payload: any)
 
 	if type(payload.ServerClock) == "number" then
 		serverClockOffset = payload.ServerClock - os.clock()
+		for guid in castHistory do
+			if not unitVisuals[guid] then castHistory[guid] = nil end
+		end
 	elseif type(payload.Clock) == "number" then
 		serverClockOffset = payload.Clock - os.clock()
 	end
@@ -2455,7 +2526,7 @@ local function onCombatStateSync(payload: any)
 
 	local squadSource = payload.SquadStates or payload.Units or payload.Squad or payload.MySquad
 	if type(squadSource) == "table" then
-		for key, item in pairs(squadSource) do
+		for key, item in pairs(squadSource :: { [string]: { [string]: unknown } }) do
 			if type(item) == "table" and (item.GUID or type(key) == "string") then
 				local guid = tostring(item.GUID or key)
 				local ownerId = tonumber(item.OwnerUserId) or LocalPlayer.UserId
@@ -2469,7 +2540,7 @@ local function onCombatStateSync(payload: any)
 		for userKey, playerUnits in pairs(payload.PlayerSquads) do
 			local ownerId = tonumber(userKey) or LocalPlayer.UserId
 			if type(playerUnits) == "table" then
-				for uKey, item in pairs(playerUnits) do
+				for uKey, item in pairs(playerUnits :: { [string]: { [string]: unknown } }) do
 					if type(item) == "table" then
 						local guid = tostring(item.GUID or uKey)
 						seenUnits[guid] = true
@@ -2482,7 +2553,7 @@ local function onCombatStateSync(payload: any)
 
 	local enemySource = payload.Enemies or payload.WorldEnemies or payload.ActiveEnemies
 	if type(enemySource) == "table" then
-		for key, rawEnemy in pairs(enemySource) do
+		for key, rawEnemy in pairs(enemySource :: { [string]: { [string]: unknown } }) do
 			if type(rawEnemy) == "table" then
 				local uid = tostring(rawEnemy.EnemyUID or key)
 				seenEnemies[uid] = true
@@ -2510,62 +2581,29 @@ local function onCombatStateSync(payload: any)
 
 	local events = payload.DamageNumbers or payload.DamageEvents or payload.Events or payload.CombatEvents
 	if type(events) == "table" then
-		for _, ev in ipairs(events) do
-			if type(ev) == "table" then
+		-- PlayUnitSkill owns casts. Damage sync may contain several hits for one cast.
+		for _, raw in ipairs(events) do
+			if type(raw) == "table" then
+				local ev = raw :: { [string]: unknown }
 				local pos = ev.Position or ev.TargetPos
 				local isBF = ev.IsBlackFlash == true
-				local handledByGojoEngine = false
 				if type(ev.TargetEnemyUID) == "string" then
 					local hitEnemy = enemyVisuals[ev.TargetEnemyUID]
 					if hitEnemy then
 						hitEnemy.HitFlinchClock = os.clock()
 					end
 				end
-				if type(ev.AttackerUnitGUID) == "string" then
+				if not ev.IsSkill and type(ev.AttackerUnitGUID) == "string" then
 					local attacker = unitVisuals[ev.AttackerUnitGUID]
 					if attacker and not attacker.IsKnockedOut then
-						if ev.IsSkill and UnitSkillVFXEngine.IsSupportedUnit(attacker.UnitId) then
-							handledByGojoEngine = triggerUnitSkillShowcase(attacker, pos)
-						elseif not ev.IsSkill then
-							local forcedStep = if type(ev.ComboStep) == "number" then ev.ComboStep else nil
-							triggerUnitAttackVisual(attacker, pos, forcedStep, isBF)
-						end
+						local step = if type(ev.ComboStep) == "number" then ev.ComboStep else nil
+						triggerUnitAttackVisual(attacker, pos, step, isBF)
 					end
 				end
-				if typeof(pos) == "Vector3" then
-					local isLocalOwner = (ev.AttackerUserId == nil or ev.AttackerUserId == LocalPlayer.UserId)
-					local amount = tonumber(ev.Damage or ev.Amount) or 0
-					if amount > 0 then
-						spawnDamageNumber(pos, amount, ev.IsCrit == true, ev.IsSkill == true, ev.Color, isBF)
-					end
-					if ev.IsSkill and not handledByGojoEngine then
-						local targetType: Types.SkillTargetType = if (ev.SkillTarget == "AoE" or ev.TargetType == "AoE") then "AoE" else "Single"
-						playSkillExplosionVFX(pos, targetType, tonumber(ev.AoERadius) or 20, ev.Color or Color3.fromRGB(165, 118, 255), isLocalOwner)
-					end
-				end
-			end
-		end
-	end
-
-	if type(payload.SkillEvents) == "table" then
-		for _, ev in ipairs(payload.SkillEvents) do
-			if type(ev) == "table" then
-				local pos = ev.TargetPos or ev.Position
-				local handledByGojoEngine = false
-				if type(ev.CasterGUID) == "string" then
-					local caster = unitVisuals[ev.CasterGUID]
-					if caster and not caster.IsKnockedOut then
-						if UnitSkillVFXEngine.IsSupportedUnit(caster.UnitId) then
-							handledByGojoEngine = triggerUnitSkillShowcase(caster, pos)
-						else
-							triggerUnitAttackVisual(caster, pos)
-						end
-					end
-				end
-				if typeof(pos) == "Vector3" and not handledByGojoEngine then
-					local isLocalOwner = (ev.AttackerUserId == nil or ev.AttackerUserId == LocalPlayer.UserId)
-					local targetType: Types.SkillTargetType = if (ev.TargetType == "AoE" or ev.SkillTarget == "AoE") then "AoE" else "Single"
-					playSkillExplosionVFX(pos, targetType, tonumber(ev.AoERadius) or 22, ev.Color or Color3.fromRGB(165, 118, 255), isLocalOwner)
+				local amount = tonumber(ev.Damage or ev.Amount) or 0
+				if typeof(pos) == "Vector3" and amount > 0 then
+					local color = if typeof(ev.Color) == "Color3" then ev.Color else nil
+					spawnDamageNumber(pos, amount, ev.IsCrit == true, ev.IsSkill == true, color, isBF)
 				end
 			end
 		end
@@ -2711,51 +2749,26 @@ end
 -- ============================================================================
 -- WORLD STATION INTERACTION (GLOWING GROUND RINGS + PROMPT/CLICK)
 -- ============================================================================
-local lastTowerPortalFireAt = 0
-
-local function isSeason1TowerPortal(inst: Instance?): boolean
-	local cur = inst
-	while cur and cur ~= Workspace do
-		if cur:GetAttribute("Floor1Portal") == true or cur.Name == "TowerPortal" then
-			return true
-		end
-		cur = cur.Parent
-	end
-	return false
-end
-
 local function openStationByType(stationType: string, worldAttr: any, _stationPos: Vector3?)
 	WorldAndVFXController.PlayLocalSFX("Button")
-	if stationType == "Tower" or stationType == "Trial" then
-		local now = os.clock()
-		if now - lastTowerPortalFireAt < 1.5 then
-			return
-		end
-		lastTowerPortalFireAt = now
-		local protoRemotes = ReplicatedStorage:FindFirstChild("PrototypeCh1Remotes")
-		local openSel = if protoRemotes then protoRemotes:FindFirstChild("OpenFloorSelector") else nil
-		if openSel and openSel:IsA("RemoteEvent") then
-			UIComponents.CloseModal()
-			openSel:FireServer()
-			return
-		end
-		UIComponents.OpenModal("WorldStation", { Station = "Tower" })
+	if stationType == "Tower" or stationType == "Trial" or stationType == "PlayHub" then
+		UIComponents.OpenModal("PlayHub", { Tab = "Tower" })
 	elseif stationType == "Raid" then
-		UIComponents.OpenModal("WorldStation", { Station = "Tower" })
+		UIComponents.OpenModal("PlayHub", { Tab = "Raids" })
+	elseif stationType == "Traits" or stationType == "TraitAltar" then
+		UIComponents.OpenModal("TraitAltar")
 	elseif stationType == "Banner" or stationType == "Egg" then
 		UIComponents.OpenModal("WorldStation", { Station = "Banner" })
 	elseif stationType == "SoulTower" then
-		UIComponents.OpenModal("WorldStation", { Station = "SoulTower" })
+		UIComponents.OpenModal("SoulTower")
 	elseif stationType == "Evolution" then
-		UIComponents.OpenModal("WorldStation", { Station = "Evolution" })
-	elseif stationType == "PotentialTransfer" then
-		UIComponents.OpenModal("WorldStation", { Station = "PotentialTransfer" })
+		UIComponents.OpenModal("Evolution")
+	elseif stationType == "StatReroll" then
+		UIComponents.OpenModal("StatReroll")
 	elseif stationType == "Craft" or stationType == "SecretExchange" then
-		UIComponents.OpenModal("WorldStation", { Station = "Craft", Series = worldAttr })
+		UIComponents.OpenModal("CraftAltar", { Category = if stationType == "SecretExchange" then "SecretExchange" else nil, Series = worldAttr })
 	elseif stationType == "Forge" then
 		UIComponents.OpenModal("ForgeFullscreen", { Station = "Forge" })
-	elseif stationType == "Mine" then
-		UIComponents.OpenModal("WorldStation", { Station = "Mine" })
 	elseif stationType == "ReturnLobby" then
 		task.spawn(function()
 			local fn = Remotes.GetFunction(Remotes.FunctionNames.MineAction)
@@ -2776,9 +2789,6 @@ local function openStationByType(stationType: string, worldAttr: any, _stationPo
 end
 
 local function bindStationInteractable(target: Instance, stationType: string, worldAttr: any, stationPos: Vector3?)
-	if isSeason1TowerPortal(target) then
-		return
-	end
 	if target:IsA("ProximityPrompt") then
 		if connectedStationInteractables[target] then
 			return
@@ -2802,50 +2812,67 @@ local function bindStationInteractable(target: Instance, stationType: string, wo
 	end
 end
 
-local function registerStationInstance(inst: Instance)
-	if isSeason1TowerPortal(inst) then
-		return
+local function resolveStationPosition(inst: Instance): Vector3?
+	if inst:IsA("BasePart") then
+		return inst.Position
+	elseif inst:IsA("Model") then
+		return inst:GetPivot().Position
 	end
+	return nil
+end
+
+local function ensureStationClickDetector(part: BasePart): ClickDetector
+	local existing = part:FindFirstChildOfClass("ClickDetector")
+	if existing then
+		return existing
+	end
+	local cd = Instance.new("ClickDetector")
+	cd.Name = "StationClickDetector"
+	cd.MaxActivationDistance = 28
+	cd.Parent = part
+	return cd
+end
+
+local function registerStationInstance(inst: Instance)
 	local stationAttr = inst:GetAttribute("StationType")
 	if type(stationAttr) ~= "string" then
 		return
 	end
 	local worldAttr = inst:GetAttribute("Series") or inst:GetAttribute("WorldId")
 
-	local stationPos = Vector3.zero
-	if not stationRings[inst] then
-		local radius = 6.5
-		local customRadius = inst:GetAttribute("TriggerRadius")
-		if inst:IsA("BasePart") then
-			stationPos = inst.Position
-			if type(customRadius) == "number" then
-				radius = customRadius
-			else
-				radius = math.clamp(math.max(inst.Size.X, inst.Size.Z) * 0.5 + 1.5, 5.5, 14)
-			end
-		elseif inst:IsA("Model") then
-			stationPos = inst:GetPivot().Position
-			local _, size = inst:GetBoundingBox()
-			if type(customRadius) == "number" then
-				radius = customRadius
-			else
-				radius = math.clamp(math.max(size.X, size.Z) * 0.5 + 1.5, 5.5, 14)
-			end
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		local parentPos = if inst.Parent then resolveStationPosition(inst.Parent) else nil
+		if inst:IsA("ProximityPrompt") then
+			inst.ClickablePrompt = true
 		end
+		bindStationInteractable(inst, stationAttr, worldAttr, parentPos)
+		return
+	end
 
-		stationRings[inst] = {
-			Instance = inst,
-			StationType = stationAttr,
-			WorldId = worldAttr,
-			Position = stationPos,
-			Radius = radius,
-			IsPlayerInside = false,
-		}
-	else
-		stationPos = stationRings[inst].Position
+	local stationPos = resolveStationPosition(inst)
+	if not stationPos then
+		return
+	end
+
+	if inst:IsA("BasePart") then
+		inst.CanQuery = true
+		ensureStationClickDetector(inst)
+		if (stationAttr == "Tower" or stationAttr == "Trial") and not connectedStationInteractables[inst] then
+			connectedStationInteractables[inst] = true
+			inst.CanTouch = true
+			inst.Touched:Connect(function(hit: BasePart)
+				local char = LocalPlayer.Character
+				if char and hit and hit:IsDescendantOf(char) and LocalPlayer:GetAttribute("InFloor1Battle") ~= true then
+					openStationByType(stationAttr, worldAttr, stationPos)
+				end
+			end)
+		end
 	end
 
 	for _, child in ipairs(inst:GetDescendants()) do
+		if child:IsA("ProximityPrompt") then
+			child.ClickablePrompt = true
+		end
 		bindStationInteractable(child, stationAttr, worldAttr, stationPos)
 	end
 	if inst.Parent and inst.Parent:IsA("Model") then
@@ -2859,31 +2886,6 @@ local function scanStations()
 	for _, desc in ipairs(Workspace:GetDescendants()) do
 		if desc:GetAttribute("StationType") ~= nil then
 			registerStationInstance(desc)
-		end
-	end
-end
-
-local function checkStationRings(playerPos: Vector3)
-	for inst, entry in pairs(stationRings) do
-		if not inst.Parent then
-			stationRings[inst] = nil
-			continue
-		end
-
-		local dx = playerPos.X - entry.Position.X
-		local dz = playerPos.Z - entry.Position.Z
-		local horizDist = math.sqrt(dx * dx + dz * dz)
-		local vertDist = math.abs(playerPos.Y - entry.Position.Y)
-
-		if not entry.IsPlayerInside then
-			if horizDist <= entry.Radius and vertDist <= 10 then
-				entry.IsPlayerInside = true
-				openStationByType(entry.StationType, entry.WorldId, entry.Position)
-			end
-		else
-			if horizDist > (entry.Radius + 2.0) or vertDist > 12 then
-				entry.IsPlayerInside = false
-			end
 		end
 	end
 end
@@ -2951,6 +2953,8 @@ local function cleanupTutorial()
 	end
 end
 
+local updateTutorialBeam: (Vector3?) -> ()
+
 local function ensureTutorialUI()
 	if not tutorialBannerFrame then
 		local hudLayer = UIComponents.GetHUDLayer()
@@ -2972,18 +2976,47 @@ local function ensureTutorialUI()
 
 		local label = Instance.new("TextLabel")
 		label.Name = "TutorialText"
-		label.Size = UDim2.new(1, -24, 1, -4)
+		label.Size = UDim2.new(1, -82, 1, -4)
 		label.Position = UDim2.fromOffset(12, 2)
 		label.BackgroundTransparency = 1
 		label.Font = UITheme.Fonts.Primary
-		label.TextSize = 14
+		label.TextSize = 13
+		label.TextXAlignment = Enum.TextXAlignment.Left
 		label.TextTruncate = Enum.TextTruncate.AtEnd
-		label.TextColor3 = Color3.fromRGB(255, 248, 214)
+		label.TextColor3 = UITheme.Palette.Text.Primary
 		label.Text = ""
 		label.ZIndex = 19
 		label.Parent = banner
-		AnimeTheme.ApplyTextConstraint(label, 11, 14)
-		UIComponents.ApplyTextStroke(label, 1.6)
+		AnimeTheme.ApplyTextConstraint(label, 10, 13)
+		UIComponents.ApplyTextStroke(label, 1.4)
+
+		local hideBtn = Instance.new("TextButton")
+		hideBtn.Name = "TutorialHideBtn"
+		hideBtn.AnchorPoint = Vector2.new(1, 0.5)
+		hideBtn.Position = UDim2.new(1, -8, 0.5, 0)
+		hideBtn.Size = UDim2.fromOffset(58, 24)
+		hideBtn.BackgroundColor3 = UITheme.Palette.Surfaces.InsetDeep
+		hideBtn.BorderSizePixel = 0
+		hideBtn.Font = UITheme.Fonts.Primary
+		hideBtn.TextSize = 11
+		hideBtn.TextColor3 = UITheme.Palette.Text.Secondary
+		hideBtn.Text = "Hide"
+		hideBtn.ZIndex = 20
+		hideBtn.Parent = banner
+		AnimeTheme.AddCorner(hideBtn, UITheme.Radii.Sharp)
+		hideBtn.Activated:Connect(function()
+			tutorialDismissedLocally = true
+			if tutorialBannerFrame then
+				tutorialBannerFrame.Visible = false
+			end
+			updateTutorialBeam(nil)
+			task.spawn(function()
+				local fn = Remotes.GetFunction(Remotes.FunctionNames.RetentionAction)
+				pcall(function()
+					fn:InvokeServer({ Action = "DismissTutorialGuide" })
+				end)
+			end)
+		end)
 
 		tutorialBannerFrame = banner
 		tutorialBannerLabel = label
@@ -3013,7 +3046,7 @@ local function ensureTutorialUI()
 	end
 end
 
-local function updateTutorialBeam(targetPos: Vector3?)
+updateTutorialBeam = function(targetPos: Vector3?)
 	local char = LocalPlayer.Character
 	local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	if not root or not targetPos then
@@ -3073,10 +3106,18 @@ local function evaluateTutorialProgress()
 		end
 		return
 	end
+	if tutorialDismissedLocally then
+		if tutorialBannerFrame then
+			tutorialBannerFrame.Visible = false
+		end
+		updateTutorialBeam(nil)
+		return
+	end
 
 	if LocalPlayer:GetAttribute("CombatMode") == "Tower"
 		or LocalPlayer:GetAttribute("ViewingMineZone") ~= nil
-		or LocalPlayer:GetAttribute("InSeason1Floor1") == true then
+		or LocalPlayer:GetAttribute("InSeason1Floor1") == true
+		or LocalPlayer:GetAttribute("InFloor1Battle") == true then
 		if tutorialBannerFrame then
 			tutorialBannerFrame.Visible = false
 		end
@@ -3098,53 +3139,58 @@ local function evaluateTutorialProgress()
 	local monstersKilled = if currentProfile.Achievements then (tonumber(currentProfile.Achievements.MonstersKilled) or 0) else 0
 	local hasEnteredTower = highestFloor > 1 or monstersKilled > 0
 
+	local action = Remotes.GetFunction(Remotes.FunctionNames.RetentionAction)
+	local function observe(step: number)
+		if step == lastObservedTutorialStep then
+			return
+		end
+		lastObservedTutorialStep = step
+		task.spawn(function()
+			pcall(function()
+				action:InvokeServer({ Action = "ObserveTutorialStep", Step = step })
+			end)
+		end)
+	end
 	if not hasAnyUnit then
 		tutorialStep = 1
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "1/3: Summon a Hero at the Banner Altar"
+			tutorialBannerLabel.Text = "1/5: Meet your squad — Summon at the Banner Altar"
 		end
-		local lobby = Workspace:FindFirstChild("Lobby")
-		local summon = if lobby then lobby:FindFirstChild("SummonAltarPortal", true) else nil
-		local targetPos = Vector3.new(-82, 3, 68)
-		if summon and summon:IsA("Model") and summon.PrimaryPart then
-			targetPos = summon.PrimaryPart.Position + Vector3.new(0, 2, 0)
-		elseif summon and summon:IsA("BasePart") then
-			targetPos = summon.Position + Vector3.new(0, 2, 0)
-		end
-		updateTutorialBeam(targetPos)
+		updateTutorialBeam(GameConfig.Lobby.BannerAltarPosition)
+		observe(1)
 	elseif not hasEquippedSquad then
 		tutorialStep = 2
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "2/3: Open Inventory [B] & Equip Heroes"
+			tutorialBannerLabel.Text = "2/5: Prepare your team — Equip your squad in Inventory [B]"
 		end
 		updateTutorialBeam(nil)
+		observe(2)
 	elseif not hasEnteredTower then
 		tutorialStep = 3
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "3/3: Enter Central Tower (Floor 1)"
+			tutorialBannerLabel.Text = "3/5: Enter the Tower — Walk through the Infinite Tower Portal"
 		end
-		local targetPos: Vector3? = nil
-		local spawnPlaza = Workspace:FindFirstChild("SpawnPlaza")
-		local towerPortal: Instance? = if spawnPlaza
-			then (spawnPlaza:FindFirstChild("TowerPortal", true) or spawnPlaza:FindFirstChild("TrialPortal", true))
-			else nil
-		if not towerPortal then
-			local lobby = Workspace:FindFirstChild("Lobby")
-			towerPortal = if lobby
-				then (lobby:FindFirstChild("TowerPortal", true) or lobby:FindFirstChild("TrialPortal", true))
-				else nil
+		updateTutorialBeam(GameConfig.Lobby.TowerPortalPosition)
+		observe(3)
+	elseif LocalPlayer:GetAttribute("InFloor1Battle") ~= true and (currentProfile.HighestTowerFloor or 0) < 1 then
+		tutorialStep = 4
+		ensureTutorialUI()
+		if tutorialBannerLabel then
+			tutorialBannerLabel.Text = "4/5: Place and battle — Deploy your squad and press Start Battle"
 		end
-		if towerPortal and towerPortal:IsA("Model") and towerPortal.PrimaryPart then
-			targetPos = towerPortal.PrimaryPart.Position + Vector3.new(0, 2, 0)
-		elseif towerPortal and towerPortal:IsA("BasePart") then
-			targetPos = towerPortal.Position + Vector3.new(0, 2, 0)
-		else
-			targetPos = Vector3.new(445.8, 145, 0)
+		updateTutorialBeam(nil)
+		observe(4)
+	elseif (currentProfile.HighestTowerFloor or 0) < 1 then
+		tutorialStep = 5
+		ensureTutorialUI()
+		if tutorialBannerLabel then
+			tutorialBannerLabel.Text = "5/5: Clear Floor 1 — Defeat Floor 1 enemies to complete the guide"
 		end
-		updateTutorialBeam(targetPos)
+		updateTutorialBeam(nil)
+		observe(5)
 	else
 		if not tutorialCompletedSent then
 			tutorialCompletedSent = true
@@ -3169,9 +3215,12 @@ end
 
 function WorldAndVFXController.ApplySettings(settings: Types.PlayerSettings)
 	currentSettings = settings
-	if type((settings :: any).VFXQuality) == "string" then
-		VFXEngine.SetVFXQuality((settings :: any).VFXQuality)
+	local quality = settings.VFXQuality
+	if type(quality) == "string" then
+		VFXToolkit.SetVFXQuality(quality)
+		CameraJuice.SetVFXQuality(quality)
 	end
+	CombatStatusVFX.SetVisibilityPrefs(settings.HideOtherVFX == true, settings.HideAuras == true)
 
 	if bgmSound then
 		bgmSound.Volume = math.clamp(settings.BGMVolume, 0, 1) * 0.4
@@ -3361,31 +3410,8 @@ local function smootherStepSkill(u: number): number
 	return c * c * c * (c * (c * 6 - 15) + 10)
 end
 
-local function lerpPoseTables(
-	a: { [string]: CFrame },
-	b: { [string]: CFrame },
-	alpha: number
-): R15PoseTransforms
-	local u = math.clamp(alpha, 0, 1)
-	if u <= 0.001 then
-		return a :: any
-	elseif u >= 0.999 then
-		return b :: any
-	end
-	local out: { [string]: CFrame } = {}
-	for _, jName in ipairs(UnitCombatMotion.JOINT_NAMES) do
-		local cfA = a[jName] or CFrame.identity
-		local cfB = b[jName] or CFrame.identity
-		out[jName] = cfA:Lerp(cfB, u)
-	end
-	return out :: any
-end
-
 -- RenderStepped Motor6D.C0 procedural 15-joint combat & locomotion animator (bypasses stock Animator reset)
 local function stepUnitMotionC0(entry: UnitVisualEntry, dtRender: number, animElapsed: number, nowClock: number)
-	if CombatAnimator.IsUnitCasting(entry.Model) then
-		return
-	end
 	if not entry.Joints then
 		return
 	end
@@ -3455,12 +3481,13 @@ local function stepUnitMotionC0(entry: UnitVisualEntry, dtRender: number, animEl
 	local skillElapsed = nowClock - entry.SkillStartClock
 	local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
 	local skillWeight = 0
-	if UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId) and skillElapsed >= 0 and skillElapsed <= skillDur then
-		local enterW = smootherStepSkill(skillElapsed / 0.22)
-		local exitW = 1 - smootherStepSkill((skillElapsed - (skillDur - 0.32)) / 0.32)
+	local isCasting = skillElapsed >= 0 and skillElapsed <= skillDur and UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId)
+	if isCasting then
+		local enterW = smootherStepSkill(skillElapsed / 0.09)
+		local exitW = 1 - smootherStepSkill((skillElapsed - (skillDur - 0.12)) / 0.12)
 		skillWeight = math.clamp(enterW * exitW, 0, 1)
-		local skillPose, liftY, recoilZ = UnitSkillVFXEngine.ComputeGojoSkillPose(entry.UnitId, skillElapsed, unitScale)
-		targetPose = lerpPoseTables(eval.Pose :: any, skillPose :: any, skillWeight)
+		local skillPose, liftY, recoilZ = UnitSkillVFXEngine.ComputeUnitSkillPose(entry.UnitId, skillElapsed, unitScale)
+		targetPose = if skillWeight >= 1 then skillPose else VFXToolkit.LerpPose(eval.Pose, skillPose, skillWeight)
 		local scaledLift = liftY / math.max(0.1, unitScale)
 		local scaledRecoil = -recoilZ / math.max(0.1, unitScale)
 		targetHoverY = eval.HoverY + (scaledLift - eval.HoverY) * skillWeight
@@ -3468,11 +3495,11 @@ local function stepUnitMotionC0(entry: UnitVisualEntry, dtRender: number, animEl
 		isSpin = false
 	end
 
-	local hoverBlend = math.clamp(dtRender * (if skillWeight > 0.01 then 20 elseif isAttacking then 24 else 10), 0, 1)
+	local hoverBlend = if isCasting then 1 else math.clamp(dtRender * (if isAttacking then 24 else 10), 0, 1)
 	entry.CurrentMotionHoverY += (targetHoverY - entry.CurrentMotionHoverY) * hoverBlend
-	entry.CurrentMotionLungeZ += (targetLungeZ - entry.CurrentMotionLungeZ) * math.clamp(dtRender * 24, 0, 1)
+	entry.CurrentMotionLungeZ += (targetLungeZ - entry.CurrentMotionLungeZ) * (if isCasting then 1 else math.clamp(dtRender * 24, 0, 1))
 
-	local poseAlpha = math.clamp(dtRender * (if skillWeight > 0.01 then 24 elseif isAttacking then 32 else 12), 0, 1)
+	local poseAlpha = if isCasting then 1 else math.clamp(dtRender * (if isAttacking then 32 else 12), 0, 1)
 	applySmoothedR15C0(entry, targetPose, poseAlpha, unitScale, isSpin)
 end
 
@@ -3580,9 +3607,10 @@ local function ensureClientHighThresholdBloom()
 		bloom = created
 	end
 	bloom.Enabled = true
-	bloom.Threshold = 1.65
-	bloom.Intensity = 0.52
-	bloom.Size = 22
+	-- Keep these identical to setupDarkFantasyLighting(): the client runs last and reuses the server bloom
+	bloom.Threshold = 1.35
+	bloom.Intensity = 0.28
+	bloom.Size = 18
 end
 
 function WorldAndVFXController.Start()
@@ -3594,8 +3622,7 @@ function WorldAndVFXController.Start()
 	ensureClientHighThresholdBloom()
 
 	task.spawn(function()
-		VFXAssets.WarmupMeshesAsync()
-		local preloadTargets: { any } = {}
+		local preloadTargets: { Instance } = {}
 		local tempDecals: { Decal } = {}
 		for _, assetId in ipairs(VFXAssets.PreloadList) do
 			local d = Instance.new("Decal")
@@ -3603,18 +3630,29 @@ function WorldAndVFXController.Start()
 			table.insert(tempDecals, d)
 			table.insert(preloadTargets, d)
 		end
-		for meshName, _ in pairs(VFXAssets.Meshes :: { [string]: string }) do
-			local meshTmpl = VFXAssets.GetMeshTemplate(meshName)
-			if meshTmpl then
-				table.insert(preloadTargets, meshTmpl)
-			end
-		end
 		pcall(function()
 			ContentProvider:PreloadAsync(preloadTargets)
 		end)
 		for _, d in ipairs(tempDecals) do
 			d:Destroy()
 		end
+	end)
+
+	task.spawn(function()
+		VFXAssets.WarmupMeshesAsync()
+		local preloadTargets: { Instance } = {}
+		for meshName, _ in pairs(VFXAssets.Meshes :: { [string]: string }) do
+			local meshTmpl = VFXAssets.GetMeshTemplate(meshName)
+			if meshTmpl then
+				table.insert(preloadTargets, meshTmpl)
+			end
+		end
+		for _, skillMeshTmpl in ipairs(VFXAssets.ListAllSkillMeshTemplates()) do
+			table.insert(preloadTargets, skillMeshTmpl)
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(preloadTargets)
+		end)
 	end)
 
 	ensureVisualContainers()
@@ -3683,13 +3721,10 @@ function WorldAndVFXController.Start()
 			if parent then
 				local sType = parent:GetAttribute("StationType")
 				if type(sType) == "string" then
-					local entry = stationRings[parent]
-					local sPos = if entry
-						then entry.Position
-						elseif parent:IsA("BasePart") then parent.Position
-						elseif parent:IsA("Model") then parent:GetPivot().Position
-						else nil
-					bindStationInteractable(desc, sType, parent:GetAttribute("Series") or parent:GetAttribute("WorldId"), sPos)
+					if desc:IsA("ProximityPrompt") then
+						desc.ClickablePrompt = true
+					end
+					bindStationInteractable(desc, sType, parent:GetAttribute("Series") or parent:GetAttribute("WorldId"), resolveStationPosition(parent))
 				end
 			end
 		end
@@ -3698,6 +3733,7 @@ function WorldAndVFXController.Start()
 	Remotes.GetEvent(Remotes.EventNames.CombatStateSync).OnClientEvent:Connect(onCombatStateSync)
 	Remotes.GetEvent(Remotes.EventNames.MineStateSync).OnClientEvent:Connect(onMineStateSync)
 	Remotes.GetEvent(Remotes.EventNames.PlayUnitSkill).OnClientEvent:Connect(onPlayUnitSkillEvent)
+	Remotes.GetEvent(Remotes.EventNames.CombatEffectSync).OnClientEvent:Connect(onCombatEffect)
 
 	-- Sync profile via central UIComponents bus
 	UIComponents.EnsureProfileSyncStarted()
@@ -3709,6 +3745,26 @@ function WorldAndVFXController.Start()
 	LocalPlayer:GetAttributeChangedSignal("CombatMode"):Connect(evaluateTutorialProgress)
 	LocalPlayer:GetAttributeChangedSignal("ViewingMineZone"):Connect(evaluateTutorialProgress)
 	LocalPlayer:GetAttributeChangedSignal("InSeason1Floor1"):Connect(evaluateTutorialProgress)
+	LocalPlayer:GetAttributeChangedSignal("InFloor1Battle"):Connect(function()
+		local inF1 = LocalPlayer:GetAttribute("InFloor1Battle") == true
+		for _, entry in pairs(unitVisuals) do
+			local show = (not inF1) and (entry.IsLocal or not currentSettings.HideOtherUnits)
+			setModelVisibility(entry.Model, show)
+			if entry.AuraFolder then
+				setAuraVisibility(entry.AuraFolder, show and not currentSettings.HideAuras)
+			end
+		end
+		-- Note: HUDAndSidebarUI hides Lobby sidebars & currency pills on InFloor1Battle while keeping SimulatorUIRoot.ModalLayer usable for Floor 1's [⚙ CÀI ĐẶT] button!
+		if inF1 then
+			pcall(function()
+				local active = UIComponents.GetActiveModal()
+				if active then
+					UIComponents.CloseModal(active)
+				end
+			end)
+		end
+		evaluateTutorialProgress()
+	end)
 
 	-- [G] Goku preview hotkey
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -3722,7 +3778,6 @@ function WorldAndVFXController.Start()
 
 	local elapsed = 0
 	local auraElapsed = 0
-	local ringCheckAccum = 0
 
 	local towerHaloRings: { [Model]: { BasePivot: CFrame, Speed: number } } = {}
 	local function registerHaloRing(inst: Instance)
@@ -3738,9 +3793,2151 @@ function WorldAndVFXController.Start()
 	end
 	CollectionService:GetInstanceAddedSignal("TowerHaloRing"):Connect(registerHaloRing)
 
+	type RimAttEntry = {
+		Att: Attachment,
+		AngleOffset: number,
+	}
+	type MartianPortalMotion = {
+		SwirlPart: BasePart?,
+		BaseSwirlCF: CFrame,
+		SealPart: BasePart?,
+		BaseSealCF: CFrame,
+		FloatPart: BasePart?,
+		BaseFloatCF: CFrame,
+		CoreLight: PointLight?,
+		RimCenter: Vector3,
+		RimAtts: { RimAttEntry },
+	}
+	local martianPortals: { [Model]: MartianPortalMotion } = {}
+	local function registerMartianPortal(inst: Instance)
+		if not inst:IsA("Model") or martianPortals[inst] or inst:GetAttribute("PortalMotionBound") == true then
+			return
+		end
+		inst:SetAttribute("PortalMotionBound", true)
+		local swirl = inst:FindFirstChild("Martian_Mine_PortalMesh9", true)
+		local seal = inst:FindFirstChild("Martian_Portal_Seal2D", true)
+		local floatP = inst:FindFirstChild("Martian_Mine_PortalMesh10", true)
+		local abyss = inst:FindFirstChild("Martian_Mine_PortalMesh8", true)
+		local swirlPart = if swirl and swirl:IsA("BasePart") then swirl else nil
+		local sealPart = if seal and seal:IsA("BasePart") then seal else nil
+		local floatPart = if floatP and floatP:IsA("BasePart") then floatP else nil
+		local abyssPart = if abyss and abyss:IsA("BasePart") then abyss else nil
+		local coreLight = if abyssPart then abyssPart:FindFirstChildOfClass("PointLight") else nil
+		local centerFront = if abyssPart then abyssPart:FindFirstChild("PortalFX_CenterFront") else nil
+		local rimCenter = if centerFront and centerFront:IsA("Attachment")
+			then Vector3.new(centerFront.Position.X, centerFront.Position.Y, 0)
+			elseif swirlPart and abyssPart then Vector3.new(abyssPart.CFrame:PointToObjectSpace(swirlPart.Position).X, abyssPart.CFrame:PointToObjectSpace(swirlPart.Position).Y, 0)
+			else Vector3.zero
+		local rimAtts: { RimAttEntry } = {}
+		if abyssPart then
+			for i = 1, 6 do
+				local att = abyssPart:FindFirstChild("PortalFX_Rim_" .. tostring(i))
+				if att and att:IsA("Attachment") then
+					table.insert(rimAtts, {
+						Att = att,
+						AngleOffset = (i - 1) * (math.pi * 2 / 6),
+					})
+				end
+			end
+		end
+		martianPortals[inst] = {
+			SwirlPart = swirlPart,
+			BaseSwirlCF = if swirlPart then swirlPart.CFrame else CFrame.identity,
+			SealPart = sealPart,
+			BaseSealCF = if sealPart then sealPart.CFrame else CFrame.identity,
+			FloatPart = floatPart,
+			BaseFloatCF = if floatPart then floatPart.CFrame else CFrame.identity,
+			CoreLight = coreLight,
+			RimCenter = rimCenter,
+			RimAtts = rimAtts,
+		}
+	end
+	for _, tagged in ipairs(CollectionService:GetTagged("MartianMinePortal")) do
+		registerMartianPortal(tagged)
+	end
+	local fallbackPortal = Workspace:FindFirstChild("Martian_Mine_Portal", true)
+	if fallbackPortal then
+		registerMartianPortal(fallbackPortal)
+	end
+	CollectionService:GetInstanceAddedSignal("MartianMinePortal"):Connect(registerMartianPortal)
+
+	type ObeliskOrbitMotion = {
+		Model: Model,
+		BaseCenterCF: CFrame,
+		PivotOffset: CFrame,
+		Speed: number,
+		Phase: number,
+	}
+	type CometOrbitMotion = {
+		Anchor: BasePart,
+		CenterCF: CFrame?,
+		Speed: number,
+		Radius: number,
+		TiltCF: CFrame,
+		Phase: number,
+	}
+	-- Solo Leveling Shadow Monarch & Mana Gate slow breathing palette (~11s smooth cycle)
+	type BreathColorTarget = {
+		Inst: Instance,
+		Kind: string,
+		Phase: number,
+	}
+	local MONARCH_STOP_A = Color3.fromRGB(92, 46, 208)   -- Shadow Monarch Violet
+	local MONARCH_STOP_B = Color3.fromRGB(48, 86, 204)   -- Abyssal Gate Indigo
+	local MONARCH_STOP_C = Color3.fromRGB(44, 146, 224)  -- System Mana Azure
+	local MONARCH_STOP_D = Color3.fromRGB(98, 174, 232)  -- Pale Mana Silver-Cyan
+	local GLASS_STOP_A   = Color3.fromRGB(38, 62, 148)   -- Deep Sapphire Floor Inlay
+	local GLASS_STOP_B   = Color3.fromRGB(76, 48, 164)   -- Deep Amethyst Floor Inlay
+
+	local function sampleMonarchBreath(phase: number): Color3
+		local u = (phase % (math.pi * 2)) / (math.pi * 2)
+		local seg = u * 4
+		local idx = math.floor(seg)
+		local alpha = 0.5 - 0.5 * math.cos((seg - idx) * math.pi)
+		if idx == 0 then
+			return MONARCH_STOP_A:Lerp(MONARCH_STOP_B, alpha)
+		elseif idx == 1 then
+			return MONARCH_STOP_B:Lerp(MONARCH_STOP_C, alpha)
+		elseif idx == 2 then
+			return MONARCH_STOP_C:Lerp(MONARCH_STOP_D, alpha)
+		else
+			return MONARCH_STOP_D:Lerp(MONARCH_STOP_A, alpha)
+		end
+	end
+
+	local function sampleGlassBreath(phase: number): Color3
+		return GLASS_STOP_A:Lerp(GLASS_STOP_B, 0.5 + 0.5 * math.sin(phase))
+	end
+
+	local function collectBreathTargets(root: Instance, outList: { BreathColorTarget }, basePhase: number)
+		local idx = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("BasePart") then
+				if d.Material == Enum.Material.Neon or d.Material == Enum.Material.ForceField then
+					idx += 1
+					table.insert(outList, { Inst = d, Kind = "Part", Phase = basePhase + idx * 0.35 })
+				elseif d.Material == Enum.Material.Glass and d.Name == "Summon_PlazaBase_V3Mesh5" then
+					table.insert(outList, { Inst = d, Kind = "Glass", Phase = basePhase })
+				end
+			elseif d:IsA("PointLight") or d:IsA("SpotLight") then
+				table.insert(outList, { Inst = d, Kind = "Light", Phase = basePhase + 0.55 })
+			elseif d:IsA("ImageLabel") and d.Name == "CircleImage" then
+				idx += 1
+				table.insert(outList, { Inst = d, Kind = "Image", Phase = basePhase + idx * 1.4 })
+			elseif d:IsA("Beam") or d:IsA("ParticleEmitter") or d:IsA("Trail") then
+				if not string.find(d.Name, "CloudSea", 1, true) then
+					table.insert(outList, { Inst = d, Kind = "Seq", Phase = basePhase + 0.9 })
+				end
+			end
+		end
+	end
+
+	local function stepBreathTargets(list: { BreathColorTarget }, phaseT: number, updateSeqs: boolean)
+		for _, bt in ipairs(list) do
+			local targetInst = bt.Inst
+			if targetInst.Parent then
+				if bt.Kind == "Part" then
+					(targetInst :: BasePart).Color = sampleMonarchBreath(phaseT + bt.Phase)
+				elseif bt.Kind == "Glass" then
+					(targetInst :: BasePart).Color = sampleGlassBreath(phaseT + bt.Phase)
+				elseif bt.Kind == "Light" then
+					(targetInst :: Light).Color = sampleMonarchBreath(phaseT + bt.Phase)
+				elseif bt.Kind == "Image" then
+					(targetInst :: ImageLabel).ImageColor3 = sampleMonarchBreath(phaseT + bt.Phase)
+				elseif updateSeqs and bt.Kind == "Seq" then
+					local c0 = sampleMonarchBreath(phaseT + bt.Phase)
+					local c1 = sampleMonarchBreath(phaseT + bt.Phase + 1.55)
+					if targetInst:IsA("ParticleEmitter") or targetInst:IsA("Beam") or targetInst:IsA("Trail") then
+						targetInst.Color = ColorSequence.new(c0, c1)
+					end
+				end
+			end
+		end
+	end
+
+	type AltarVfxMotion = {
+		MainPlate: BasePart?,
+		BaseMainCF: CFrame,
+		InnerPlate: BasePart?,
+		BaseInnerCF: CFrame,
+		CoreLight: PointLight?,
+		CoreCrystal: Model?,
+		BaseCoreCenterCF: CFrame,
+		CorePivotOffset: CFrame,
+		CoreCrystalOuter: Model?,
+		BaseCoreOuterCenterCF: CFrame,
+		CoreOuterPivotOffset: CFrame,
+		AstroOuter: Model?,
+		BaseAstroOuterCenterCF: CFrame,
+		AstroOuterPivotOffset: CFrame,
+		AstroOuterSpinAxis: Vector3?,
+		AstroInner: Model?,
+		BaseAstroInnerCenterCF: CFrame,
+		AstroInnerPivotOffset: CFrame,
+		PitCrystals: Model?,
+		BasePitCrystalsCenterCF: CFrame,
+		PitCrystalsPivotOffset: CFrame,
+		ObeliskOrbits: { ObeliskOrbitMotion },
+		CometOrbits: { CometOrbitMotion },
+		BrazierLights: { PointLight },
+		HaloLight: PointLight?,
+		BreathTargets: { BreathColorTarget },
+	}
+	local summoningAltars: { [Model]: AltarVfxMotion } = {}
+
+	type OrbitSpec = { read speed: number, read rad: number, read tilt: CFrame, read phase: number, read col0: Color3, read col1: Color3, read halfWidth: number?, read lifetime: number? }
+	local function createOrbitComet(
+		parentPart: Instance,
+		name: string,
+		centerCF: CFrame,
+		trailTex: string,
+		spec: OrbitSpec
+	): CometOrbitMotion
+		local existing = parentPart:FindFirstChild(name)
+		if existing then
+			existing:Destroy()
+		end
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = Vector3.new(0.2, 0.2, 0.2)
+		p.Transparency = 1
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.CFrame = centerCF * spec.tilt * CFrame.new(spec.rad, 0, 0)
+
+		local hw = spec.halfWidth or 0.45
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, hw, 0)
+		a0.Parent = p
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, -hw, 0)
+		a1.Parent = p
+
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Texture = trailTex
+		tr.TextureMode = Enum.TextureMode.Stretch
+		tr.Lifetime = spec.lifetime or 0.65
+		tr.MinLength = 0.08
+		tr.FaceCamera = true
+		tr.LightEmission = 0.9
+		tr.LightInfluence = 0
+		tr.Brightness = 2.4
+		tr.Color = ColorSequence.new(spec.col0, spec.col1)
+		tr.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		tr.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(0.65, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		tr.Parent = p
+		p.Parent = parentPart
+
+		return {
+			Anchor = p,
+			CenterCF = centerCF,
+			Speed = spec.speed,
+			Radius = spec.rad,
+			TiltCF = spec.tilt,
+			Phase = spec.phase,
+		}
+	end
+
+	local function createAltarEmitter(parentInst: Instance, props: { [string]: any })
+		if parentInst:FindFirstChild(props.Name :: string) then
+			return
+		end
+		local pe = Instance.new("ParticleEmitter")
+		for k, v in pairs(props) do
+			(pe :: any)[k] = v
+		end
+		pe.LockedToPart = props.LockedToPart == true
+		pe.Parent = parentInst
+	end
+
+	local function attachSanctuaryAnimeVFX(
+		inst: Model,
+		mainPart: BasePart?,
+		_innerPart: BasePart?,
+		baseCoreCF: CFrame,
+		obeliskOrbits: { ObeliskOrbitMotion }
+	): { CometOrbitMotion }
+		local comets: { CometOrbitMotion } = {}
+		local fbFire = VFXAssets.Flipbooks.FB_Fire_1_2
+		local starTex = VFXAssets.Textures.Star_1
+		local sparkTex = VFXAssets.Textures.Line_2
+		local circleTex = VFXAssets.Textures.Circle_24
+		local trailTex = VFXAssets.Textures.Trail_18
+
+		-- 1. Sunken Pit: expanding horizontal rune rings + fine rising mana motes
+		if mainPart then
+			createAltarEmitter(mainPart, {
+				Name = "SanctuaryPitRings",
+				Texture = circleTex,
+				Orientation = Enum.ParticleOrientation.VelocityPerpendicular,
+				Rate = 0.9,
+				Lifetime = NumberRange.new(1.8, 2.2),
+				Speed = NumberRange.new(1.6, 2.4),
+				SpreadAngle = Vector2.new(0, 0),
+				EmissionDirection = Enum.NormalId.Top,
+				RotSpeed = NumberRange.new(-35, 35),
+				LightEmission = 0.85,
+				LightInfluence = 0,
+				Brightness = 2.2,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 4.5),
+					NumberSequenceKeypoint.new(0.5, 10.5),
+					NumberSequenceKeypoint.new(1, 15.0),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_C),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.2, 0.45),
+					NumberSequenceKeypoint.new(0.75, 0.72),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			createAltarEmitter(mainPart, {
+				Name = "SanctuaryPitMotes",
+				Texture = starTex,
+				Rate = 10,
+				Lifetime = NumberRange.new(1.6, 2.6),
+				Speed = NumberRange.new(3.2, 6.2),
+				SpreadAngle = Vector2.new(14, 14),
+				EmissionDirection = Enum.NormalId.Top,
+				Drag = 1.0,
+				LightEmission = 0.9,
+				LightInfluence = 0,
+				Brightness = 2.4,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.16),
+					NumberSequenceKeypoint.new(0.35, 0.36),
+					NumberSequenceKeypoint.new(1, 0.04),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.15),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			createAltarEmitter(mainPart, {
+				Name = "SanctuaryPitRunes",
+				Texture = VFXAssets.Textures.Symbol_3,
+				Rate = 4,
+				Lifetime = NumberRange.new(2.0, 2.8),
+				Speed = NumberRange.new(2.0, 4.2),
+				SpreadAngle = Vector2.new(14, 14),
+				EmissionDirection = Enum.NormalId.Top,
+				RotSpeed = NumberRange.new(-35, 35),
+				Rotation = NumberRange.new(0, 360),
+				LightEmission = 0.8,
+				LightInfluence = 0,
+				Brightness = 2.0,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.35),
+					NumberSequenceKeypoint.new(0.5, 1.05),
+					NumberSequenceKeypoint.new(1, 0.15),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_C),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.3),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+		end
+
+		-- 2. Braziers: crisp zero-whiteout violet soul flames + golden core tongues & embers
+		for i = 1, 4 do
+			local brazier = inst:FindFirstChild("BrazierFX_" .. i)
+			if brazier and brazier:IsA("BasePart") then
+				if fbFire then
+					createAltarEmitter(brazier, {
+						Name = "AnimeBrazierFlameViolet",
+						Texture = fbFire.Id,
+						FlipbookLayout = fbFire.Layout,
+						FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+						FlipbookFramerate = NumberRange.new(24),
+						Orientation = Enum.ParticleOrientation.FacingCameraWorldUp,
+						Rate = 8,
+						Lifetime = NumberRange.new(0.50, 0.78),
+						Speed = NumberRange.new(3.6, 5.8),
+						SpreadAngle = Vector2.new(8, 8),
+						EmissionDirection = Enum.NormalId.Top,
+						Drag = 1.4,
+						LightEmission = 0.35,
+						LightInfluence = 0,
+						Brightness = 1.45,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.90),
+							NumberSequenceKeypoint.new(0.35, 1.45),
+							NumberSequenceKeypoint.new(1, 0.22),
+						}),
+						Color = ColorSequence.new(Color3.fromRGB(128, 8, 255), Color3.fromRGB(62, 0, 175)),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.75),
+							NumberSequenceKeypoint.new(0.2, 0.12),
+							NumberSequenceKeypoint.new(0.75, 0.35),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+					createAltarEmitter(brazier, {
+						Name = "AnimeBrazierFlameGoldCore",
+						Texture = fbFire.Id,
+						FlipbookLayout = fbFire.Layout,
+						FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+						FlipbookFramerate = NumberRange.new(28),
+						Orientation = Enum.ParticleOrientation.FacingCameraWorldUp,
+						ZOffset = 0.25,
+						Rate = 5,
+						Lifetime = NumberRange.new(0.38, 0.58),
+						Speed = NumberRange.new(2.8, 4.4),
+						SpreadAngle = Vector2.new(6, 6),
+						EmissionDirection = Enum.NormalId.Top,
+						Drag = 1.6,
+						LightEmission = 0.75,
+						LightInfluence = 0,
+						Brightness = 1.75,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.42),
+							NumberSequenceKeypoint.new(0.4, 0.72),
+							NumberSequenceKeypoint.new(1, 0.10),
+						}),
+						Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_B),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.7),
+							NumberSequenceKeypoint.new(0.25, 0.15),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+				end
+				createAltarEmitter(brazier, {
+					Name = "AnimeBrazierEmbers",
+					Texture = starTex,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Rate = 7,
+					Lifetime = NumberRange.new(0.75, 1.35),
+					Speed = NumberRange.new(5.5, 10.5),
+					SpreadAngle = Vector2.new(20, 20),
+					EmissionDirection = Enum.NormalId.Top,
+					Drag = 2.6,
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.8,
+					Squash = NumberSequence.new(-1.2),
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.18),
+						NumberSequenceKeypoint.new(0.4, 0.28),
+						NumberSequenceKeypoint.new(1, 0.04),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+				})
+			end
+		end
+
+		-- 3. Core Crystal Halo: Inward Sphere Suction + 4-pt star glints + 2 smooth 3D orbital light comets
+		local haloAnchor = inst:FindFirstChild("CelestialHaloFX")
+		if haloAnchor and haloAnchor:IsA("BasePart") then
+			createAltarEmitter(haloAnchor, {
+				Name = "CrystalManaSuction",
+				Texture = sparkTex,
+				Shape = Enum.ParticleEmitterShape.Sphere,
+				ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+				ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+				Orientation = Enum.ParticleOrientation.VelocityParallel,
+				Squash = NumberSequence.new(-1.5),
+				Rate = 18,
+				Lifetime = NumberRange.new(1.3, 1.7),
+				Speed = NumberRange.new(6.0, 8.8),
+				LightEmission = 0.85,
+				LightInfluence = 0,
+				Brightness = 2.4,
+				LockedToPart = true,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.12),
+					NumberSequenceKeypoint.new(0.4, 0.28),
+					NumberSequenceKeypoint.new(1, 0.04),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_C),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.15),
+					NumberSequenceKeypoint.new(0.8, 0.35),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			createAltarEmitter(haloAnchor, {
+				Name = "CoreCrystalStarFlares",
+				Texture = starTex,
+				Rate = 4,
+				Lifetime = NumberRange.new(0.45, 0.85),
+				Speed = NumberRange.new(0.4, 1.8),
+				SpreadAngle = Vector2.new(180, 180),
+				RotSpeed = NumberRange.new(0),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Brightness = 2.6,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.2),
+					NumberSequenceKeypoint.new(0.35, 1.8),
+					NumberSequenceKeypoint.new(1, 0.02),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.1),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+
+			-- 2 orbiting anime light trail comets circling cleanly around the suspended Celestial Crystal inside the astrolabe ring
+			local cometSpecs: { OrbitSpec } = {
+				{ speed = 2.6,  rad = 6.4, tilt = CFrame.Angles(math.rad(68), math.rad(16), 0),   phase = 0.0,     col0 = MONARCH_STOP_D, col1 = MONARCH_STOP_A },
+				{ speed = -2.2, rad = 6.8, tilt = CFrame.Angles(math.rad(-68), math.rad(-16), 0), phase = math.pi, col0 = MONARCH_STOP_A, col1 = MONARCH_STOP_C },
+			}
+			for ci, cs in ipairs(cometSpecs) do
+				table.insert(comets, createOrbitComet(haloAnchor, "HaloComet_" .. ci, baseCoreCF, trailTex, cs))
+			end
+		end
+
+		-- 4. Showcase pedestals subtle rising mana motes
+		for i = 1, 3 do
+			local ped = inst:FindFirstChild("PedestalFX_" .. i)
+			if ped and ped:IsA("BasePart") then
+				createAltarEmitter(ped, {
+					Name = "PedestalAuraMotes",
+					Texture = VFXAssets.Textures.Star_3,
+					Rate = 5,
+					Lifetime = NumberRange.new(1.0, 1.5),
+					Speed = NumberRange.new(1.8, 3.6),
+					SpreadAngle = Vector2.new(20, 20),
+					EmissionDirection = Enum.NormalId.Top,
+					LightEmission = 0.9,
+					LightInfluence = 0,
+					Brightness = 2.2,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.2),
+						NumberSequenceKeypoint.new(0.4, 0.52),
+						NumberSequenceKeypoint.new(1, 0.06),
+					}),
+					Color = ColorSequence.new(
+						if i == 1 then MONARCH_STOP_C else MONARCH_STOP_A,
+						MONARCH_STOP_D
+					),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.2),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+		end
+
+		-- 5. Subtle crystalline shimmer on upper obelisk orbits + Chronos arcane lightning chains across floating boulders
+		for _, orb in ipairs(obeliskOrbits) do
+			local targetMesh = orb.Model:FindFirstChild(orb.Model.Name .. "Mesh4")
+				or orb.Model:FindFirstChildWhichIsA("BasePart")
+			if targetMesh then
+				createAltarEmitter(targetMesh, {
+					Name = "OrbitCrystalSparkles",
+					Texture = starTex,
+					Rate = 3,
+					Lifetime = NumberRange.new(0.55, 0.95),
+					Speed = NumberRange.new(0.4, 1.4),
+					SpreadAngle = Vector2.new(180, 180),
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.4,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.14),
+						NumberSequenceKeypoint.new(0.35, 0.42),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_C),
+				})
+			end
+		end
+
+		if #obeliskOrbits >= 6 and inst:FindFirstChild("Summon_ChronosMonoliths") then
+			local function attachArcBeam(pA: Instance?, pB: Instance?, name: string, curve: number, c0: Color3, c1: Color3)
+				if not (pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart")) or inst:FindFirstChild(name) then
+					return
+				end
+				local a0 = Instance.new("Attachment")
+				a0.Name = name .. "_A0"
+				a0.Parent = pA
+				local a1 = Instance.new("Attachment")
+				a1.Name = name .. "_A1"
+				a1.Parent = pB
+				local bm = Instance.new("Beam")
+				bm.Name = name
+				bm.Attachment0 = a0
+				bm.Attachment1 = a1
+				bm.Texture = trailTex
+				bm.TextureMode = Enum.TextureMode.Wrap
+				bm.TextureLength = 4.5
+				bm.TextureSpeed = 3.2
+				bm.CurveSize0 = curve
+				bm.CurveSize1 = -curve
+				bm.Width0 = 0.46
+				bm.Width1 = 0.38
+				bm.LightEmission = 0.9
+				bm.LightInfluence = 0
+				bm.Brightness = 2.0
+				bm.FaceCamera = true
+				bm.Color = ColorSequence.new(c0, c1)
+				bm.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.70),
+					NumberSequenceKeypoint.new(0.5, 0.25),
+					NumberSequenceKeypoint.new(1, 0.70),
+				})
+				bm.Parent = inst
+			end
+
+			local b1 = inst:FindFirstChild("BrazierFX_1")
+			local b2 = inst:FindFirstChild("BrazierFX_2")
+			local hookL = inst:FindFirstChild("MonolithArcHook_L", true)
+			local hookR = inst:FindFirstChild("MonolithArcHook_R", true)
+			local oParts: { BasePart? } = {}
+			for i = 1, 6 do
+				local m = obeliskOrbits[i] and obeliskOrbits[i].Model
+				oParts[i] = if m then (m:FindFirstChild(m.Name .. "Mesh2") or m:FindFirstChildWhichIsA("BasePart")) :: BasePart? else nil
+			end
+			local colV = MONARCH_STOP_A
+			local colG = MONARCH_STOP_C
+			attachArcBeam(b1, oParts[1], "ChronosArc_L0", 1.5, colV, colG)
+			attachArcBeam(oParts[1], oParts[2], "ChronosArc_L1", -1.2, colV, colV)
+			attachArcBeam(oParts[2], oParts[3], "ChronosArc_L2", 1.2, colV, colG)
+			attachArcBeam(oParts[3], hookL, "ChronosArc_L3", -1.4, colG, colV)
+			attachArcBeam(b2, oParts[4], "ChronosArc_R0", -1.5, colV, colG)
+			attachArcBeam(oParts[4], oParts[5], "ChronosArc_R1", 1.2, colV, colV)
+			attachArcBeam(oParts[5], oParts[6], "ChronosArc_R2", -1.2, colV, colG)
+			attachArcBeam(oParts[6], hookR, "ChronosArc_R3", 1.4, colG, colV)
+		end
+
+		return comets
+	end
+
+	-- Center rotation around each kinetic sub-model's own geometry center (imported GLBs share ground WorldPivot)
+	local function resolveCenteredPivot(model: Model?): (CFrame, CFrame)
+		if not model then
+			return CFrame.identity, CFrame.identity
+		end
+		local origPivot = model:GetPivot()
+		local bbCF = model:GetBoundingBox()
+		local centerCF = CFrame.new(bbCF.Position) * (origPivot - origPivot.Position)
+		return centerCF, centerCF:Inverse() * origPivot
+	end
+
+	local function registerSummoningAltar(inst: Instance)
+		if not inst:IsA("Model") or summoningAltars[inst] or inst:GetAttribute("AltarVfxBound") == true then
+			return
+		end
+		inst:SetAttribute("AltarVfxBound", true)
+		local main = inst:FindFirstChild("SummonMagicCircleVFX", true)
+		local inner = inst:FindFirstChild("SummonMagicCircleInnerVFX", true)
+		local mainPart = if main and main:IsA("BasePart") then main else nil
+		local innerPart = if inner and inner:IsA("BasePart") then inner else nil
+		local coreLight = if innerPart then innerPart:FindFirstChildOfClass("PointLight") else nil
+
+		local coreCrystal = inst:FindFirstChild("Sanc_CoreCrystal", true)
+		local coreCrystalOuter = inst:FindFirstChild("Sanc_CoreCrystal_Outer", true)
+		local astroOuter = inst:FindFirstChild("Sanc_AstroOuter", true)
+		local astroInner = inst:FindFirstChild("Sanc_AstroInner", true)
+		local pitCrystals = inst:FindFirstChild("Sanc_PitCrystals", true)
+		local coreModel = if coreCrystal and coreCrystal:IsA("Model") then coreCrystal else nil
+		local coreOuterModel = if coreCrystalOuter and coreCrystalOuter:IsA("Model") then coreCrystalOuter else nil
+		local outerModel = if astroOuter and astroOuter:IsA("Model") then astroOuter else nil
+		local innerModel = if astroInner and astroInner:IsA("Model") then astroInner else nil
+		local pitModel = if pitCrystals and pitCrystals:IsA("Model") then pitCrystals else nil
+
+		local obeliskOrbits: { ObeliskOrbitMotion } = {}
+		for i = 1, 6 do
+			local orb = inst:FindFirstChild("Sanc_ObeliskOrbit_" .. i, true)
+			if orb and orb:IsA("Model") then
+				local orbCenterCF, orbPivotOffset = resolveCenteredPivot(orb)
+				table.insert(obeliskOrbits, {
+					Model = orb,
+					BaseCenterCF = orbCenterCF,
+					PivotOffset = orbPivotOffset,
+					Speed = if i % 2 == 0 then 0.42 else -0.40,
+					Phase = (i - 1) * 1.05,
+				})
+			end
+		end
+
+		local brazierLights: { PointLight } = {}
+		for i = 1, 4 do
+			local b = inst:FindFirstChild("BrazierFX_" .. i)
+			local bl = if b then b:FindFirstChildOfClass("PointLight") else nil
+			if bl then
+				table.insert(brazierLights, bl)
+			end
+		end
+		local haloPart = inst:FindFirstChild("CelestialHaloFX")
+		local haloLight = if haloPart then haloPart:FindFirstChildOfClass("PointLight") else nil
+		local baseCoreCenterCF, corePivotOffset = resolveCenteredPivot(coreModel)
+		if not coreModel and haloPart and haloPart:IsA("BasePart") then
+			baseCoreCenterCF = haloPart.CFrame
+		end
+		local baseCoreOuterCenterCF, coreOuterPivotOffset = resolveCenteredPivot(coreOuterModel)
+		local baseAstroOuterCenterCF, astroOuterPivotOffset = resolveCenteredPivot(outerModel)
+		local spinAxisAttr = if outerModel then outerModel:GetAttribute("SpinAxis") else nil
+		local astroOuterSpinAxis = if typeof(spinAxisAttr) == "Vector3" and (spinAxisAttr :: Vector3).Magnitude > 0.01
+			then (spinAxisAttr :: Vector3).Unit
+			else nil
+		local baseAstroInnerCenterCF, astroInnerPivotOffset = resolveCenteredPivot(innerModel)
+		local basePitCrystalsCenterCF, pitCrystalsPivotOffset = resolveCenteredPivot(pitModel)
+
+		local cometOrbits = attachSanctuaryAnimeVFX(inst, mainPart, innerPart, baseCoreCenterCF, obeliskOrbits)
+		local altarBreathTargets: { BreathColorTarget } = {}
+		collectBreathTargets(inst, altarBreathTargets, 0.0)
+
+		summoningAltars[inst] = {
+			MainPlate = mainPart,
+			BaseMainCF = if mainPart then mainPart.CFrame else CFrame.identity,
+			InnerPlate = innerPart,
+			BaseInnerCF = if innerPart then innerPart.CFrame else CFrame.identity,
+			CoreLight = coreLight,
+			CoreCrystal = coreModel,
+			BaseCoreCenterCF = baseCoreCenterCF,
+			CorePivotOffset = corePivotOffset,
+			CoreCrystalOuter = coreOuterModel,
+			BaseCoreOuterCenterCF = baseCoreOuterCenterCF,
+			CoreOuterPivotOffset = coreOuterPivotOffset,
+			AstroOuter = outerModel,
+			BaseAstroOuterCenterCF = baseAstroOuterCenterCF,
+			AstroOuterPivotOffset = astroOuterPivotOffset,
+			AstroOuterSpinAxis = astroOuterSpinAxis,
+			AstroInner = innerModel,
+			BaseAstroInnerCenterCF = baseAstroInnerCenterCF,
+			AstroInnerPivotOffset = astroInnerPivotOffset,
+			PitCrystals = pitModel,
+			BasePitCrystalsCenterCF = basePitCrystalsCenterCF,
+			PitCrystalsPivotOffset = pitCrystalsPivotOffset,
+			ObeliskOrbits = obeliskOrbits,
+			CometOrbits = cometOrbits,
+			BrazierLights = brazierLights,
+			HaloLight = haloLight,
+			BreathTargets = altarBreathTargets,
+		}
+	end
+	for _, tagged in ipairs(CollectionService:GetTagged("SummoningAltar")) do
+		registerSummoningAltar(tagged)
+	end
+	local fallbackAltar = Workspace:FindFirstChild("Summoning_Altar", true)
+	if fallbackAltar then
+		registerSummoningAltar(fallbackAltar)
+	end
+	CollectionService:GetInstanceAddedSignal("SummoningAltar"):Connect(registerSummoningAltar)
+
+	-- Tri-Altar Ascension Upgrade Rotunda: Celestial Orrery, Evolve Atom Crystal & Wings, Trait Amethyst Shards
+	type RotundaRingSpec = {
+		Model: Model,
+		BasePivot: CFrame,
+		SpinAxis: Vector3,
+		Speed: number,
+		BobGroup: string,
+	}
+	type RotundaLightSpec = {
+		Light: PointLight,
+		BaseBrightness: number,
+		Phase: number,
+		Speed: number,
+	}
+	type UpgradeRotundaMotion = {
+		CraftCore: Model?,
+		BaseCraftCoreCF: CFrame,
+		EvolveCore: Model?,
+		BaseEvolveCoreCF: CFrame,
+		EvolveAura: Model?,
+		BaseEvolveAuraCF: CFrame,
+		TraitOrb: Model?,
+		BaseTraitOrbCF: CFrame,
+		TraitShards: Model?,
+		BaseTraitShardsCF: CFrame,
+		Rings: { RotundaRingSpec },
+		Comets: { CometOrbitMotion },
+		Lights: { RotundaLightSpec },
+		BreathTargets: { BreathColorTarget },
+	}
+	local upgradeRotundas: { [Model]: UpgradeRotundaMotion } = {}
+
+	local function ensurePointLight(parentPart: Instance, name: string, color: Color3, brightness: number, range: number): PointLight
+		local existing = parentPart:FindFirstChild(name)
+		if existing and existing:IsA("PointLight") then
+			return existing
+		end
+		local pl = Instance.new("PointLight")
+		pl.Name = name
+		pl.Color = color
+		pl.Brightness = brightness
+		pl.Range = range
+		pl.Shadows = false
+		pl.Parent = parentPart
+		return pl
+	end
+
+	local function registerUpgradeRotunda(inst: Instance)
+		if not inst:IsA("Model") or upgradeRotundas[inst] then
+			return
+		end
+		local vfxHosts = inst:FindFirstChild("VFX_Hosts")
+		local kinFolder = inst:FindFirstChild("Upgrade_KineticSpheres")
+		if not kinFolder then
+			return
+		end
+
+		local function findKin(name: string): Model?
+			local m = kinFolder:FindFirstChild(name, true)
+			return if m and m:IsA("Model") then m else nil
+		end
+
+		local craftCore = findKin("Upg_Craft_OrreryCore")
+		local evCore = findKin("Upg_Evolve_CoreCrystal")
+		local evAura = findKin("Upg_Evolve_CoreAura")
+		local traitOrb = findKin("Upg_Trait_CenterOrb")
+		local traitShards = findKin("Upg_Trait_FloatingShards")
+
+		local rings: { RotundaRingSpec } = {}
+		local ringDefs = {
+			{ name = "Upg_Craft_OrreryRing_1", speed = 1.15,  group = "Craft" },
+			{ name = "Upg_Craft_OrreryRing_2", speed = -1.55, group = "Craft" },
+			{ name = "Upg_Craft_OrreryRing_3", speed = 2.35,  group = "Craft" },
+			{ name = "Upg_Evolve_AtomRing_1",  speed = 1.30,  group = "Evolve" },
+			{ name = "Upg_Evolve_AtomRing_2",  speed = -1.30, group = "Evolve" },
+		}
+		for _, rd in ipairs(ringDefs) do
+			local rm = findKin(rd.name)
+			if rm then
+				local axAttr = rm:GetAttribute("SpinAxis")
+				local axis = if typeof(axAttr) == "Vector3" and (axAttr :: Vector3).Magnitude > 0.01
+					then (axAttr :: Vector3).Unit
+					else Vector3.yAxis
+				table.insert(rings, {
+					Model = rm,
+					BasePivot = rm:GetPivot(),
+					SpinAxis = axis,
+					Speed = rd.speed,
+					BobGroup = rd.group,
+				})
+			end
+		end
+
+		local comets: { CometOrbitMotion } = {}
+		local lights: { RotundaLightSpec } = {}
+		local starTex = VFXAssets.Textures.Star_1
+		local sparkStarTex = VFXAssets.Textures.Star_3
+		local lineTex = VFXAssets.Textures.Line_2
+		local circleTex = VFXAssets.Textures.Circle_24
+		local runeTex = VFXAssets.Textures.Symbol_3
+		local trailTex = VFXAssets.Textures.Trail_18
+		local fbFireSpec = VFXAssets.Flipbooks.FB_Fire_1_2
+		local fbFireId = if type(fbFireSpec) == "table" then fbFireSpec.Id else tostring(fbFireSpec or "")
+
+		if vfxHosts then
+			-- 1. Left Wing: Craft Orrery Core Suction, Comets, Alchemy Flask Mist
+			local craftFX = vfxHosts:FindFirstChild("Upg_CraftOrreryFX")
+			if craftFX and craftFX:IsA("BasePart") then
+				table.insert(lights, {
+					Light = ensurePointLight(craftFX, "CraftOrreryLight", Color3.fromRGB(72, 224, 255), 1.85, 22),
+					BaseBrightness = 1.85,
+					Phase = 0.0,
+					Speed = 2.6,
+				})
+				createAltarEmitter(craftFX, {
+					Name = "OrreryManaSuction",
+					Texture = lineTex,
+					Shape = Enum.ParticleEmitterShape.Sphere,
+					ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+					ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Squash = NumberSequence.new(-1.3),
+					Rate = 12,
+					Lifetime = NumberRange.new(1.0, 1.4),
+					Speed = NumberRange.new(3.2, 5.2),
+					LightEmission = 0.9,
+					LightInfluence = 0,
+					Brightness = 2.2,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.08),
+						NumberSequenceKeypoint.new(0.45, 0.22),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_D),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.2),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				createAltarEmitter(craftFX, {
+					Name = "OrreryStarSparkles",
+					Texture = sparkStarTex,
+					Rate = 6,
+					Lifetime = NumberRange.new(0.9, 1.5),
+					Speed = NumberRange.new(0.8, 2.2),
+					SpreadAngle = Vector2.new(180, 180),
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.4,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.1),
+						NumberSequenceKeypoint.new(0.4, 0.42),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_C),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.3, 0.1),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				for ci, cs in ipairs({
+					{ speed = 2.9,  rad = 3.55, tilt = CFrame.Angles(math.rad(62), math.rad(18), 0),   phase = 0.0,     col0 = MONARCH_STOP_C, col1 = MONARCH_STOP_D, halfWidth = 0.28, lifetime = 0.52 },
+					{ speed = -2.4, rad = 3.85, tilt = CFrame.Angles(math.rad(-58), math.rad(-22), 0), phase = math.pi, col0 = MONARCH_STOP_D, col1 = MONARCH_STOP_B, halfWidth = 0.28, lifetime = 0.52 },
+				}) do
+					table.insert(comets, createOrbitComet(craftFX, "CraftOrreryComet_" .. ci, craftFX.CFrame, trailTex, cs))
+				end
+			end
+
+			for _, flaskName in ipairs({ "Upg_CraftFlaskFX_1", "Upg_CraftFlaskFX_2" }) do
+				local fl = vfxHosts:FindFirstChild(flaskName)
+				if fl and fl:IsA("BasePart") then
+					createAltarEmitter(fl, {
+						Name = "AlchemyFlaskMist",
+						Texture = circleTex,
+						Rate = 4.5,
+						Lifetime = NumberRange.new(1.1, 1.8),
+						Speed = NumberRange.new(1.2, 2.6),
+						SpreadAngle = Vector2.new(16, 16),
+						EmissionDirection = Enum.NormalId.Top,
+						Drag = 1.2,
+						LightEmission = 0.85,
+						LightInfluence = 0,
+						Brightness = 2.0,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.22),
+							NumberSequenceKeypoint.new(0.5, 0.65),
+							NumberSequenceKeypoint.new(1, 0.12),
+						}),
+						Color = ColorSequence.new(Color3.fromRGB(56, 226, 255), Color3.fromRGB(165, 243, 252)),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.9),
+							NumberSequenceKeypoint.new(0.3, 0.35),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+				end
+			end
+
+			-- 2. Center Evolve: Ascension Crystal Light, Starbursts, Comets, Vertical Sky Pillar
+			local evFX = vfxHosts:FindFirstChild("Upg_EvolveFX")
+			if evFX and evFX:IsA("BasePart") then
+				table.insert(lights, {
+					Light = ensurePointLight(evFX, "EvolveCoreLight", MONARCH_STOP_C, 2.25, 26),
+					BaseBrightness = 2.25,
+					Phase = 1.1,
+					Speed = 2.2,
+				})
+				createAltarEmitter(evFX, {
+					Name = "EvolveManaSuction",
+					Texture = lineTex,
+					Shape = Enum.ParticleEmitterShape.Sphere,
+					ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+					ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Squash = NumberSequence.new(-1.4),
+					Rate = 14,
+					Lifetime = NumberRange.new(1.1, 1.5),
+					Speed = NumberRange.new(4.2, 6.4),
+					LightEmission = 0.9,
+					LightInfluence = 0,
+					Brightness = 2.4,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.1),
+						NumberSequenceKeypoint.new(0.45, 0.26),
+						NumberSequenceKeypoint.new(1, 0.03),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.15),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				createAltarEmitter(evFX, {
+					Name = "EvolveStarFlares",
+					Texture = starTex,
+					Rate = 4.5,
+					Lifetime = NumberRange.new(0.45, 0.9),
+					Speed = NumberRange.new(0.5, 1.6),
+					SpreadAngle = Vector2.new(180, 180),
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.7,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.15),
+						NumberSequenceKeypoint.new(0.35, 1.45),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.1),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				for ci, cs in ipairs({
+					{ speed = 2.7,  rad = 4.35, tilt = CFrame.Angles(math.rad(66), math.rad(20), 0),   phase = 0.5,             col0 = MONARCH_STOP_D, col1 = MONARCH_STOP_A, halfWidth = 0.36, lifetime = 0.58 },
+					{ speed = -2.3, rad = 4.65, tilt = CFrame.Angles(math.rad(-66), math.rad(-20), 0), phase = math.pi + 0.5,   col0 = MONARCH_STOP_A, col1 = MONARCH_STOP_C, halfWidth = 0.34, lifetime = 0.58 },
+				}) do
+					table.insert(comets, createOrbitComet(evFX, "EvolveComet_" .. ci, evFX.CFrame, trailTex, cs))
+				end
+			end
+
+			local evPitFX = vfxHosts:FindFirstChild("Upg_EvolvePitFX")
+			if evPitFX and evPitFX:IsA("BasePart") then
+				createAltarEmitter(evPitFX, {
+					Name = "EvolveAscensionMotes",
+					Texture = sparkStarTex,
+					Rate = 10,
+					Lifetime = NumberRange.new(1.5, 2.4),
+					Speed = NumberRange.new(2.8, 5.2),
+					SpreadAngle = Vector2.new(14, 14),
+					EmissionDirection = Enum.NormalId.Top,
+					Drag = 0.8,
+					LightEmission = 0.95,
+					LightInfluence = 0,
+					Brightness = 2.4,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.12),
+						NumberSequenceKeypoint.new(0.4, 0.35),
+						NumberSequenceKeypoint.new(1, 0.04),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_B),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.2, 0.15),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				if not evPitFX:FindFirstChild("EvolveSkyPillar") then
+					local aBot = Instance.new("Attachment")
+					aBot.Name = "EvolveSkyPillar_AttBot"
+					aBot.Parent = evPitFX
+					local aTop = Instance.new("Attachment")
+					aTop.Name = "EvolveSkyPillar_AttTop"
+					aTop.Position = Vector3.new(0, 30, 0)
+					aTop.Parent = evPitFX
+					local bm = Instance.new("Beam")
+					bm.Name = "EvolveSkyPillar"
+					bm.Attachment0 = aBot
+					bm.Attachment1 = aTop
+					bm.Texture = trailTex
+					bm.TextureSpeed = 1.4
+					bm.TextureLength = 2.2
+					bm.FaceCamera = true
+					bm.LightEmission = 0.9
+					bm.LightInfluence = 0
+					bm.Width0 = 3.0
+					bm.Width1 = 0.65
+					bm.Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A)
+					bm.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.68),
+						NumberSequenceKeypoint.new(0.45, 0.82),
+						NumberSequenceKeypoint.new(1, 1),
+					})
+					bm.Parent = evPitFX
+				end
+			end
+
+			-- 3. Right Wing: Trait / Potential Amethyst Resonance Orb + Rising Runes
+			local traitFX = vfxHosts:FindFirstChild("Upg_TraitCrystalFX")
+			if traitFX and traitFX:IsA("BasePart") then
+				table.insert(lights, {
+					Light = ensurePointLight(traitFX, "TraitOrbLight", MONARCH_STOP_A, 1.95, 24),
+					BaseBrightness = 1.95,
+					Phase = 2.3,
+					Speed = 2.8,
+				})
+				createAltarEmitter(traitFX, {
+					Name = "TraitOrbPulse",
+					Texture = circleTex,
+					Rate = 1.4,
+					Lifetime = NumberRange.new(1.0, 1.4),
+					Speed = NumberRange.new(0, 0.2),
+					LightEmission = 0.9,
+					LightInfluence = 0,
+					Brightness = 2.2,
+					LockedToPart = true,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.5),
+						NumberSequenceKeypoint.new(0.6, 2.8),
+						NumberSequenceKeypoint.new(1, 4.0),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_B),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.85),
+						NumberSequenceKeypoint.new(0.35, 0.42),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				createAltarEmitter(traitFX, {
+					Name = "TraitOrbSparkles",
+					Texture = sparkStarTex,
+					Rate = 7,
+					Lifetime = NumberRange.new(0.8, 1.4),
+					Speed = NumberRange.new(0.6, 2.4),
+					SpreadAngle = Vector2.new(180, 180),
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.5,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.12),
+						NumberSequenceKeypoint.new(0.4, 0.45),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.12),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				for ci, cs in ipairs({
+					{ speed = 3.2,  rad = 2.85, tilt = CFrame.Angles(math.rad(52), math.rad(-25), 0), phase = 1.0,             col0 = MONARCH_STOP_A, col1 = MONARCH_STOP_C, halfWidth = 0.25, lifetime = 0.48 },
+					{ speed = -2.8, rad = 3.15, tilt = CFrame.Angles(math.rad(-48), math.rad(28), 0), phase = math.pi + 1.0,   col0 = MONARCH_STOP_B, col1 = MONARCH_STOP_D, halfWidth = 0.25, lifetime = 0.48 },
+				}) do
+					table.insert(comets, createOrbitComet(traitFX, "TraitComet_" .. ci, traitFX.CFrame, trailTex, cs))
+				end
+			end
+
+			local traitPit = vfxHosts:FindFirstChild("Upg_TraitPitFX")
+			if traitPit and traitPit:IsA("BasePart") then
+				createAltarEmitter(traitPit, {
+					Name = "TraitRuneRise",
+					Texture = runeTex,
+					Rate = 4.5,
+					Lifetime = NumberRange.new(1.6, 2.5),
+					Speed = NumberRange.new(1.8, 3.6),
+					SpreadAngle = Vector2.new(28, 28),
+					EmissionDirection = Enum.NormalId.Top,
+					RotSpeed = NumberRange.new(-35, 35),
+					Rotation = NumberRange.new(0, 360),
+					LightEmission = 0.85,
+					LightInfluence = 0,
+					Brightness = 2.2,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.28),
+						NumberSequenceKeypoint.new(0.5, 0.72),
+						NumberSequenceKeypoint.new(1, 0.10),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_A, MONARCH_STOP_C),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.25, 0.15),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+
+			-- 4. 4 Solo Leveling Mana Braziers (Azure-Indigo-Monarch Violet unified)
+			local brazierThemes: { [string]: { light: Color3, c0: Color3, c1: Color3 } } = {
+				Upg_BrazierFX_1 = { c0 = MONARCH_STOP_C, c1 = MONARCH_STOP_B, light = MONARCH_STOP_C },
+				Upg_BrazierFX_2 = { c0 = MONARCH_STOP_D, c1 = MONARCH_STOP_C, light = MONARCH_STOP_D },
+				Upg_BrazierFX_3 = { c0 = MONARCH_STOP_D, c1 = MONARCH_STOP_A, light = MONARCH_STOP_C },
+				Upg_BrazierFX_4 = { c0 = MONARCH_STOP_A, c1 = MONARCH_STOP_B, light = MONARCH_STOP_A },
+			}
+			local bi = 0
+			for bName, bTheme in pairs(brazierThemes) do
+				bi += 1
+				local bf = vfxHosts:FindFirstChild(bName)
+				if bf and bf:IsA("BasePart") then
+					table.insert(lights, {
+						Light = ensurePointLight(bf, "BrazierLight", bTheme.light, 1.25, 12),
+						BaseBrightness = 1.25,
+						Phase = bi * 1.4,
+						Speed = 6.2,
+					})
+					if fbFireId ~= "" then
+						createAltarEmitter(bf, {
+							Name = "RotundaBrazierFire",
+							Texture = fbFireId,
+							FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4,
+							FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
+							FlipbookFramerate = NumberRange.new((type(fbFireSpec) == "table" and fbFireSpec.Framerate) or 32),
+							Rate = 10,
+							Lifetime = NumberRange.new(0.45, 0.72),
+							Speed = NumberRange.new(1.8, 3.0),
+							SpreadAngle = Vector2.new(8, 8),
+							EmissionDirection = Enum.NormalId.Top,
+							Drag = 1.5,
+							LightEmission = 0.85,
+							LightInfluence = 0,
+							Brightness = 2.0,
+							Size = NumberSequence.new({
+								NumberSequenceKeypoint.new(0, 0.35),
+								NumberSequenceKeypoint.new(0.4, 0.85),
+								NumberSequenceKeypoint.new(1, 0.12),
+							}),
+							Color = ColorSequence.new(bTheme.c0, bTheme.c1),
+							Transparency = NumberSequence.new({
+								NumberSequenceKeypoint.new(0, 0.8),
+								NumberSequenceKeypoint.new(0.25, 0.12),
+								NumberSequenceKeypoint.new(1, 1),
+							}),
+						})
+					end
+				end
+			end
+		end
+
+		local rotundaBreathTargets: { BreathColorTarget } = {}
+		collectBreathTargets(inst, rotundaBreathTargets, 1.4)
+
+		upgradeRotundas[inst] = {
+			CraftCore = craftCore,
+			BaseCraftCoreCF = if craftCore then craftCore:GetPivot() else CFrame.identity,
+			EvolveCore = evCore,
+			BaseEvolveCoreCF = if evCore then evCore:GetPivot() else CFrame.identity,
+			EvolveAura = evAura,
+			BaseEvolveAuraCF = if evAura then evAura:GetPivot() else CFrame.identity,
+			TraitOrb = traitOrb,
+			BaseTraitOrbCF = if traitOrb then traitOrb:GetPivot() else CFrame.identity,
+			TraitShards = traitShards,
+			BaseTraitShardsCF = if traitShards then traitShards:GetPivot() else CFrame.identity,
+			Rings = rings,
+			Comets = comets,
+			Lights = lights,
+			BreathTargets = rotundaBreathTargets,
+		}
+	end
+	for _, tagged in ipairs(CollectionService:GetTagged("UpgradeRotunda")) do
+		registerUpgradeRotunda(tagged)
+	end
+	local fallbackRotunda = Workspace:FindFirstChild("Upgrade_Rotunda", true)
+	if fallbackRotunda then
+		registerUpgradeRotunda(fallbackRotunda)
+	end
+	CollectionService:GetInstanceAddedSignal("UpgradeRotunda"):Connect(registerUpgradeRotunda)
+
+	-- Challenge Tower: Tower of God Monolith (Kinetic Astrolabe Halos, Shinsu Ring, Gate Sigil, Sea of Clouds & Torches)
+	type ToGRingSpec = {
+		Model: Model,
+		BasePivot: CFrame,
+		SpinAxis: Vector3,
+		Speed: number,
+	}
+	type ToGPulseLight = {
+		Light: PointLight,
+		BaseBrightness: number,
+		Amp: number,
+		Speed: number,
+		Phase: number,
+	}
+	type ToGMonolithMotion = {
+		CoreOrb: Model?,
+		BaseCoreOrbCF: CFrame,
+		Rings: { ToGRingSpec },
+		Comets: { CometOrbitMotion },
+		PulsingLights: { ToGPulseLight },
+		BreathTargets: { BreathColorTarget },
+	}
+	local togMonoliths: { [Model]: ToGMonolithMotion } = {}
+
+	local function registerChallengeTowerMonolith(inst: Instance)
+		if not inst:IsA("Model") or togMonoliths[inst] or inst:GetAttribute("ToGVfxBound") == true then
+			return
+		end
+		local togModel = inst:FindFirstChild("ToG_Monolith")
+		if not (togModel and togModel:IsA("Model")) then
+			return
+		end
+		inst:SetAttribute("ToGVfxBound", true)
+
+		local kinFolder = togModel:FindFirstChild("ToG_KineticRings")
+		local vfxFolder = inst:FindFirstChild("Tower_VFX_Enhancements")
+
+		local function findKinModel(name: string): Model?
+			if not kinFolder then
+				return nil
+			end
+			local m = kinFolder:FindFirstChild(name, true)
+			return if m and m:IsA("Model") then m else nil
+		end
+
+		local coreOrb = findKinModel("ToG_Summit_CoreOrb")
+		local rings: { ToGRingSpec } = {}
+		local ringDefs = {
+			{ name = "ToG_Summit_SunHaloRing1", speed = 0.24 },
+			{ name = "ToG_Summit_SunHaloRing2", speed = -0.34 },
+			{ name = "ToG_Mid_ShinsuRing",      speed = 0.42 },
+			{ name = "ToG_Gate_FloatingHaloSigil", speed = 0.52 },
+		}
+		for _, rd in ipairs(ringDefs) do
+			local rm = findKinModel(rd.name)
+			if rm then
+				local axAttr = rm:GetAttribute("SpinAxis")
+				local axis = if typeof(axAttr) == "Vector3" and (axAttr :: Vector3).Magnitude > 0.01
+					then (axAttr :: Vector3).Unit
+					else Vector3.yAxis
+				table.insert(rings, {
+					Model = rm,
+					BasePivot = rm:GetPivot(),
+					SpinAxis = axis,
+					Speed = rd.speed,
+				})
+			end
+		end
+
+		local comets: { CometOrbitMotion } = {}
+		local lights: { ToGPulseLight } = {}
+		local trailTex = VFXAssets.Textures.Trail_18
+		local starTex = VFXAssets.Textures.Star_1
+		local glintTex = VFXAssets.Textures.Star_3
+		local sparkTex = VFXAssets.Textures.Line_2
+		local fbFire = VFXAssets.Flipbooks.FB_Fire_1_2
+		local fbSmoke = VFXAssets.Flipbooks.FB_Smoke_Ambience_4
+		local smokeTex = VFXAssets.Textures.Smoke_4
+
+		local function getHost(name: string): BasePart?
+			if not vfxFolder then
+				return nil
+			end
+			local p = vfxFolder:FindFirstChild(name)
+			return if p and p:IsA("BasePart") then p else nil
+		end
+
+		-- 1. Summit Astrolabe Core: rising Solo Leveling Monarch flares, summit PointLight, and 2 monumental sky comets
+		local summitHost = getHost("ToG_SummitFXHost")
+		if summitHost then
+			local pl = ensurePointLight(summitHost, "ToG_SummitCoreLight", MONARCH_STOP_C, 2.8, 60)
+			table.insert(lights, { Light = pl, BaseBrightness = 2.8, Amp = 0.75, Speed = 2.2, Phase = 0 })
+
+			createAltarEmitter(summitHost, {
+				Name = "ToG_SummitManaAscent",
+				Texture = sparkTex,
+				Shape = Enum.ParticleEmitterShape.Sphere,
+				ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+				Orientation = Enum.ParticleOrientation.VelocityParallel,
+				Squash = NumberSequence.new(-1.35),
+				Rate = 16,
+				Lifetime = NumberRange.new(2.2, 3.6),
+				Speed = NumberRange.new(7.5, 14.0),
+				SpreadAngle = Vector2.new(24, 24),
+				EmissionDirection = Enum.NormalId.Top,
+				Drag = 0.6,
+				LightEmission = 0.95,
+				LightInfluence = 0,
+				Brightness = 2.6,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.4),
+					NumberSequenceKeypoint.new(0.4, 1.1),
+					NumberSequenceKeypoint.new(1, 0.15),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.15),
+					NumberSequenceKeypoint.new(0.8, 0.45),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			createAltarEmitter(summitHost, {
+				Name = "ToG_SummitStarFlares",
+				Texture = starTex,
+				Rate = 6,
+				Lifetime = NumberRange.new(0.9, 1.6),
+				Speed = NumberRange.new(1.5, 4.5),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Brightness = 2.8,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.5),
+					NumberSequenceKeypoint.new(0.4, 3.2),
+					NumberSequenceKeypoint.new(1, 0.1),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.1),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			local summitComets = {
+				{ speed = 0.85,  rad = 34.0, tilt = CFrame.Angles(math.rad(65), math.rad(18), 0),   phase = 0.0,     col0 = MONARCH_STOP_D, col1 = MONARCH_STOP_A, halfWidth = 1.65, lifetime = 1.15 },
+				{ speed = -0.72, rad = 36.5, tilt = CFrame.Angles(math.rad(-62), math.rad(-20), 0), phase = math.pi, col0 = MONARCH_STOP_A, col1 = MONARCH_STOP_C, halfWidth = 1.55, lifetime = 1.15 },
+			}
+			for ci, cs in ipairs(summitComets) do
+				table.insert(comets, createOrbitComet(summitHost, "ToG_SummitComet_" .. ci, summitHost.CFrame, trailTex, cs))
+			end
+		end
+
+		-- 2. Mid-Shaft Shinsu Collar: flowing Monarch azure-indigo aura + 2 wide bridge-tier sky comets
+		local shinsuHost = getHost("ToG_MidShinsuFXHost")
+		if shinsuHost then
+			local spl = ensurePointLight(shinsuHost, "ToG_MidShinsuLight", MONARCH_STOP_C, 2.2, 55)
+			table.insert(lights, { Light = spl, BaseBrightness = 2.2, Amp = 0.55, Speed = 2.6, Phase = 1.2 })
+
+			createAltarEmitter(shinsuHost, {
+				Name = "ToG_MidShinsuMist",
+				Texture = glintTex,
+				Rate = 12,
+				Lifetime = NumberRange.new(1.8, 2.8),
+				Speed = NumberRange.new(4.0, 8.0),
+				SpreadAngle = Vector2.new(85, 18),
+				EmissionDirection = Enum.NormalId.Top,
+				Drag = 0.8,
+				LightEmission = 0.9,
+				LightInfluence = 0,
+				Brightness = 2.4,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.35),
+					NumberSequenceKeypoint.new(0.45, 1.35),
+					NumberSequenceKeypoint.new(1, 0.12),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.2),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			local midComets = {
+				{ speed = 0.92,  rad = 38.0, tilt = CFrame.Angles(math.rad(16), 0, math.rad(12)),   phase = 0.5,           col0 = MONARCH_STOP_C, col1 = MONARCH_STOP_A, halfWidth = 1.45, lifetime = 1.05 },
+				{ speed = -0.82, rad = 39.5, tilt = CFrame.Angles(math.rad(-14), 0, math.rad(-14)), phase = math.pi + 0.5, col0 = MONARCH_STOP_D, col1 = MONARCH_STOP_B, halfWidth = 1.35, lifetime = 1.05 },
+			}
+			for ci, cs in ipairs(midComets) do
+				table.insert(comets, createOrbitComet(shinsuHost, "ToG_ShinsuComet_" .. ci, shinsuHost.CFrame, trailTex, cs))
+			end
+		end
+
+		-- 3. 3-Tier Sea of Clouds wrapping upper monolith heights (Y=177, 237, 322)
+		for tier = 1, 3 do
+			local cloudHost = getHost("TowerCloudLayer_" .. tier)
+			if cloudHost then
+				for _, old in ipairs(cloudHost:GetChildren()) do
+					if old:IsA("ParticleEmitter") then
+						old:Destroy()
+					end
+				end
+				createAltarEmitter(cloudHost, {
+					Name = "ToG_CloudSeaVolume_" .. tier,
+					Texture = smokeTex,
+					Shape = Enum.ParticleEmitterShape.Box,
+					ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+					Rate = 7 + tier,
+					Lifetime = NumberRange.new(6.8, 10.5),
+					Speed = NumberRange.new(1.2, 3.0),
+					SpreadAngle = Vector2.new(85, 10),
+					EmissionDirection = Enum.NormalId.Top,
+					Rotation = NumberRange.new(0, 360),
+					RotSpeed = NumberRange.new(-10, 10),
+					Drag = 0.35,
+					LightEmission = 0.14,
+					LightInfluence = 0.78,
+					Brightness = 1.05,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 18 + tier * 2),
+						NumberSequenceKeypoint.new(0.45, 34 + tier * 3),
+						NumberSequenceKeypoint.new(1, 24 + tier * 2),
+					}),
+					Color = ColorSequence.new(Color3.fromRGB(218, 228, 248), Color3.fromRGB(165, 184, 218)),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.28, 0.56),
+						NumberSequenceKeypoint.new(0.75, 0.72),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+				if fbSmoke then
+					createAltarEmitter(cloudHost, {
+						Name = "ToG_CloudSeaWisp_" .. tier,
+						Texture = fbSmoke.Id,
+						FlipbookLayout = fbSmoke.Layout,
+						FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+						FlipbookFramerate = NumberRange.new(8),
+						Shape = Enum.ParticleEmitterShape.Box,
+						ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+						Rate = 4 + tier,
+						Lifetime = NumberRange.new(5.5, 8.5),
+						Speed = NumberRange.new(0.8, 2.2),
+						SpreadAngle = Vector2.new(80, 12),
+						Rotation = NumberRange.new(0, 360),
+						RotSpeed = NumberRange.new(-14, 14),
+						LightEmission = 0.18,
+						LightInfluence = 0.72,
+						Brightness = 1.1,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 14 + tier * 2),
+							NumberSequenceKeypoint.new(0.5, 26 + tier * 2),
+							NumberSequenceKeypoint.new(1, 18 + tier * 2),
+						}),
+						Color = ColorSequence.new(Color3.fromRGB(228, 236, 255), Color3.fromRGB(182, 174, 228)),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 1),
+							NumberSequenceKeypoint.new(0.3, 0.68),
+							NumberSequenceKeypoint.new(0.8, 0.82),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+				end
+			end
+		end
+
+		-- 4. Apex Celestial Sky Beacon Beam from SpireBeaconBase (visible from entire lobby)
+		local spireHost = getHost("SpireBeaconBase")
+		if spireHost and not spireHost:FindFirstChild("ToG_SkyBeaconBeam") then
+			local a0 = Instance.new("Attachment")
+			a0.Name = "ToG_BeaconAtt0"
+			a0.Position = Vector3.zero
+			a0.Parent = spireHost
+			local a1 = Instance.new("Attachment")
+			a1.Name = "ToG_BeaconAtt1"
+			a1.Position = Vector3.new(0, 210, 0)
+			a1.Parent = spireHost
+
+			local bm = Instance.new("Beam")
+			bm.Name = "ToG_SkyBeaconBeam"
+			bm.Attachment0 = a0
+			bm.Attachment1 = a1
+			bm.Texture = sparkTex
+			bm.TextureSpeed = 0.45
+			bm.TextureLength = 3.5
+			bm.LightEmission = 0.92
+			bm.LightInfluence = 0
+			bm.Brightness = 2.6
+			bm.FaceCamera = true
+			bm.Width0 = 3.8
+			bm.Width1 = 0.65
+			bm.Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A)
+			bm.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.25),
+				NumberSequenceKeypoint.new(0.55, 0.58),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			bm.Parent = spireHost
+		end
+
+		-- 5. Front Gate Abyssal Dust Motes, Gate Sigil Comet & Twin Brazier Flames
+		local gateHaloHost = getHost("ToG_GateHaloFXHost")
+		if gateHaloHost then
+			createAltarEmitter(gateHaloHost, {
+				Name = "ToG_GateHaloSparkles",
+				Texture = glintTex,
+				Rate = 7,
+				Lifetime = NumberRange.new(1.1, 1.8),
+				Speed = NumberRange.new(1.2, 3.0),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 0.95,
+				LightInfluence = 0,
+				Brightness = 2.4,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.25),
+					NumberSequenceKeypoint.new(0.4, 0.95),
+					NumberSequenceKeypoint.new(1, 0.08),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.15),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+			table.insert(comets, createOrbitComet(
+				gateHaloHost,
+				"ToG_GateHaloComet",
+				gateHaloHost.CFrame,
+				trailTex,
+				{
+					speed = 1.35,
+					rad = 9.5,
+					tilt = CFrame.Angles(math.rad(90), 0, 0),
+					phase = 0,
+					col0 = MONARCH_STOP_D,
+					col1 = MONARCH_STOP_A,
+					halfWidth = 0.55,
+					lifetime = 0.75,
+				}
+			))
+		end
+
+		local portalHost = getHost("PortalGateFXHost")
+		if portalHost then
+			local gpl = ensurePointLight(portalHost, "ToG_GateAbyssLight", MONARCH_STOP_C, 2.1, 36)
+			table.insert(lights, { Light = gpl, BaseBrightness = 2.1, Amp = 0.45, Speed = 2.1, Phase = 0.6 })
+
+			createAltarEmitter(portalHost, {
+				Name = "ToG_AbyssalGateMotes",
+				Texture = glintTex,
+				Shape = Enum.ParticleEmitterShape.Box,
+				ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+				Rate = 10,
+				Lifetime = NumberRange.new(2.2, 3.6),
+				Speed = NumberRange.new(1.5, 3.5),
+				SpreadAngle = Vector2.new(35, 25),
+				EmissionDirection = Enum.NormalId.Front,
+				Drag = 0.7,
+				LightEmission = 0.9,
+				LightInfluence = 0,
+				Brightness = 2.2,
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.2),
+					NumberSequenceKeypoint.new(0.4, 0.62),
+					NumberSequenceKeypoint.new(1, 0.05),
+				}),
+				Color = ColorSequence.new(MONARCH_STOP_C, MONARCH_STOP_A),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.25, 0.2),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			})
+		end
+
+		for ti, torchName in ipairs({ "StairTorchFlame_-1", "StairTorchFlame_1" }) do
+			local torch = getHost(torchName)
+			if torch then
+				local tpl = ensurePointLight(torch, "ToG_TorchLight", MONARCH_STOP_D, 1.85, 28)
+				table.insert(lights, { Light = tpl, BaseBrightness = 1.85, Amp = 0.48, Speed = 7.4, Phase = ti * 1.9 })
+				if fbFire then
+					createAltarEmitter(torch, {
+						Name = "ToG_BrazierFlame",
+						Texture = fbFire.Id,
+						FlipbookLayout = fbFire.Layout,
+						FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+						FlipbookFramerate = NumberRange.new(26),
+						Orientation = Enum.ParticleOrientation.FacingCameraWorldUp,
+						Rate = 10,
+						Lifetime = NumberRange.new(0.55, 0.85),
+						Speed = NumberRange.new(3.2, 5.5),
+						SpreadAngle = Vector2.new(14, 14),
+						EmissionDirection = Enum.NormalId.Top,
+						Drag = 1.2,
+						LightEmission = 0.72,
+						LightInfluence = 0,
+						Brightness = 2.2,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 1.3),
+							NumberSequenceKeypoint.new(0.35, 2.0),
+							NumberSequenceKeypoint.new(1, 0.3),
+						}),
+						Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_A),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.55),
+							NumberSequenceKeypoint.new(0.25, 0.1),
+							NumberSequenceKeypoint.new(0.8, 0.45),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+				end
+				createAltarEmitter(torch, {
+					Name = "ToG_BrazierEmbers",
+					Texture = starTex,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Squash = NumberSequence.new(-1.1),
+					Rate = 6,
+					Lifetime = NumberRange.new(0.8, 1.4),
+					Speed = NumberRange.new(5.0, 9.5),
+					SpreadAngle = Vector2.new(20, 20),
+					EmissionDirection = Enum.NormalId.Top,
+					Drag = 2.2,
+					LightEmission = 1,
+					LightInfluence = 0,
+					Brightness = 2.6,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.18),
+						NumberSequenceKeypoint.new(0.45, 0.32),
+						NumberSequenceKeypoint.new(1, 0.04),
+					}),
+					Color = ColorSequence.new(MONARCH_STOP_D, MONARCH_STOP_C),
+				})
+			end
+		end
+
+		for ki, kName in ipairs({ "KnightSpotHost_-1", "KnightSpotHost_1" }) do
+			local kh = getHost(kName)
+			if kh then
+				local kpl = ensurePointLight(kh, "ToG_ColumnUplight", MONARCH_STOP_C, 1.35, 24)
+				table.insert(lights, { Light = kpl, BaseBrightness = 1.35, Amp = 0.18, Speed = 1.8, Phase = ki * 1.4 })
+			end
+		end
+
+		local towerBreathTargets: { BreathColorTarget } = {}
+		collectBreathTargets(inst, towerBreathTargets, 2.8)
+		local grandStair = Workspace:FindFirstChild("Tower_GrandStaircase", true)
+		local stairM5 = if grandStair then grandStair:FindFirstChild("Tower_GrandStaircaseMesh5", true) else nil
+		if stairM5 and stairM5:IsA("BasePart") then
+			table.insert(towerBreathTargets, { Inst = stairM5, Kind = "Part", Phase = 2.6 })
+		end
+
+		togMonoliths[inst] = {
+			CoreOrb = coreOrb,
+			BaseCoreOrbCF = if coreOrb then coreOrb:GetPivot() else CFrame.identity,
+			Rings = rings,
+			Comets = comets,
+			PulsingLights = lights,
+			BreathTargets = towerBreathTargets,
+		}
+	end
+	local initialTower = Workspace:FindFirstChild("Challenge_Tower", true)
+	if initialTower then
+		registerChallengeTowerMonolith(initialTower)
+	end
+	Workspace.DescendantAdded:Connect(function(desc: Instance)
+		if desc.Name == "ToG_Monolith" and desc.Parent and desc.Parent.Name == "Challenge_Tower" then
+			registerChallengeTowerMonolith(desc.Parent)
+		end
+	end)
+
+	-- Environmental Landmarks VFX: Blacksmith Hearth/Chimney + North Waterfall Gorge Mist & Splash
+	local forgeLights: { PointLight } = {}
+	local gateLights: { PointLight } = {}
+	local function setupLobbyAmbientVFX()
+		local fbFire = VFXAssets.Flipbooks.FB_Fire_1_2
+		local smokeTex = VFXAssets.Textures.Smoke_4
+		local sparkTex = VFXAssets.Textures.Line_2
+
+		local forge = Workspace:FindFirstChild("Blacksmith_Forge", true)
+		if forge then
+			local hearthHost = forge:FindFirstChild("ForgeVFXAnchorHost", true)
+			if hearthHost and hearthHost:IsA("BasePart") then
+				for _, pl in ipairs(hearthHost:GetChildren()) do
+					if pl:IsA("PointLight") then
+						table.insert(forgeLights, pl)
+					end
+				end
+				if fbFire then
+					createAltarEmitter(hearthHost, {
+						Name = "ForgeHearthFire",
+						Texture = fbFire.Id,
+						FlipbookLayout = fbFire.Layout,
+						FlipbookMode = Enum.ParticleFlipbookMode.Loop,
+						FlipbookFramerate = NumberRange.new(26),
+						Orientation = Enum.ParticleOrientation.FacingCameraWorldUp,
+						Rate = 12,
+						Lifetime = NumberRange.new(0.45, 0.72),
+						Speed = NumberRange.new(3.5, 6.0),
+						SpreadAngle = Vector2.new(12, 12),
+						EmissionDirection = Enum.NormalId.Top,
+						Drag = 1.2,
+						LightEmission = 0.65,
+						LightInfluence = 0,
+						Brightness = 2.0,
+						Size = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 1.4),
+							NumberSequenceKeypoint.new(0.35, 2.2),
+							NumberSequenceKeypoint.new(1, 0.35),
+						}),
+						Color = ColorSequence.new(Color3.fromRGB(255, 208, 74), Color3.fromRGB(232, 68, 18)),
+						Transparency = NumberSequence.new({
+							NumberSequenceKeypoint.new(0, 0.6),
+							NumberSequenceKeypoint.new(0.25, 0.1),
+							NumberSequenceKeypoint.new(0.8, 0.45),
+							NumberSequenceKeypoint.new(1, 1),
+						}),
+					})
+				end
+				createAltarEmitter(hearthHost, {
+					Name = "ForgeAnvilSparks",
+					Texture = sparkTex,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Rate = 18,
+					Lifetime = NumberRange.new(0.55, 1.05),
+					Speed = NumberRange.new(8.0, 16.0),
+					SpreadAngle = Vector2.new(55, 55),
+					EmissionDirection = Enum.NormalId.Front,
+					Acceleration = Vector3.new(0, -18, 0),
+					Drag = 1.1,
+					LightEmission = 1.0,
+					LightInfluence = 0,
+					Brightness = 2.6,
+					Squash = NumberSequence.new(-0.35),
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.18),
+						NumberSequenceKeypoint.new(0.5, 0.14),
+						NumberSequenceKeypoint.new(1, 0.02),
+					}),
+					Color = ColorSequence.new(Color3.fromRGB(255, 232, 120), Color3.fromRGB(255, 102, 24)),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.05),
+						NumberSequenceKeypoint.new(0.7, 0.25),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+			local chimHost = forge:FindFirstChild("ForgeChimneyHost", true)
+			if chimHost and chimHost:IsA("BasePart") then
+				createAltarEmitter(chimHost, {
+					Name = "ForgeChimneySmoke",
+					Texture = smokeTex,
+					Rate = 7,
+					Lifetime = NumberRange.new(3.4, 5.2),
+					Speed = NumberRange.new(4.5, 7.5),
+					SpreadAngle = Vector2.new(16, 16),
+					EmissionDirection = Enum.NormalId.Top,
+					Acceleration = Vector3.new(1.8, 0.8, -1.2),
+					Drag = 0.45,
+					RotSpeed = NumberRange.new(-28, 28),
+					LightInfluence = 0.65,
+					Brightness = 0.85,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1.6),
+						NumberSequenceKeypoint.new(0.45, 4.8),
+						NumberSequenceKeypoint.new(1, 8.2),
+					}),
+					Color = ColorSequence.new(Color3.fromRGB(68, 72, 82), Color3.fromRGB(115, 122, 138)),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.85),
+						NumberSequenceKeypoint.new(0.25, 0.42),
+						NumberSequenceKeypoint.new(0.8, 0.72),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+		end
+
+		local wf = Workspace:FindFirstChild("North_Waterfall", true)
+		if wf then
+			local crestHost = wf:FindFirstChild("WaterfallCrestHost", true)
+			local plungeHost = wf:FindFirstChild("WaterfallPlungeHost", true)
+			if crestHost and crestHost:IsA("BasePart") then
+				createAltarEmitter(crestHost, {
+					Name = "WaterfallSprayDroplets",
+					Texture = sparkTex,
+					Orientation = Enum.ParticleOrientation.VelocityParallel,
+					Rate = 34,
+					Lifetime = NumberRange.new(0.95, 1.55),
+					Speed = NumberRange.new(5.0, 10.5),
+					SpreadAngle = Vector2.new(26, 14),
+					EmissionDirection = Enum.NormalId.Front,
+					Acceleration = Vector3.new(0, -34, 6),
+					LightEmission = 0.35,
+					LightInfluence = 0.5,
+					Brightness = 1.4,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.35),
+						NumberSequenceKeypoint.new(0.5, 0.52),
+						NumberSequenceKeypoint.new(1, 0.15),
+					}),
+					Color = ColorSequence.new(Color3.fromRGB(220, 245, 255), Color3.fromRGB(130, 210, 245)),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.25),
+						NumberSequenceKeypoint.new(0.75, 0.5),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+			if plungeHost and plungeHost:IsA("BasePart") then
+				createAltarEmitter(plungeHost, {
+					Name = "WaterfallPlungeMist",
+					Texture = smokeTex,
+					Rate = 14,
+					Lifetime = NumberRange.new(1.8, 3.0),
+					Speed = NumberRange.new(4.0, 8.5),
+					SpreadAngle = Vector2.new(65, 35),
+					EmissionDirection = Enum.NormalId.Top,
+					Drag = 1.6,
+					RotSpeed = NumberRange.new(-35, 35),
+					LightEmission = 0.22,
+					LightInfluence = 0.65,
+					Brightness = 1.15,
+					Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 2.2),
+						NumberSequenceKeypoint.new(0.4, 5.4),
+						NumberSequenceKeypoint.new(1, 8.5),
+					}),
+					Color = ColorSequence.new(Color3.fromRGB(232, 248, 255), Color3.fromRGB(185, 228, 248)),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.78),
+						NumberSequenceKeypoint.new(0.25, 0.32),
+						NumberSequenceKeypoint.new(0.8, 0.68),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				})
+			end
+		end
+
+		local trainUp = Workspace:FindFirstChild("Training_Camp_Upgrade", true)
+		if trainUp then
+			for _, desc in ipairs(trainUp:GetDescendants()) do
+				if desc:IsA("PointLight") then
+					table.insert(gateLights, desc)
+				end
+			end
+		end
+	end
+	setupLobbyAmbientVFX()
+
+	local summonBurstUntil = 0
+	pcall(function()
+		Remotes.GetEvent(Remotes.EventNames.GlobalSummonAnnounce).OnClientEvent:Connect(function()
+			summonBurstUntil = os.clock() + 2.8
+		end)
+	end)
+
+	-- Cache stylized ambient Blacksmith, Circling Birds & Villagers
+	local blacksmithArm: BasePart? = nil
+	local blacksmithArmCF = CFrame.identity
+	local circlingBirds: { { Model: Model, Radius: number, Height: number, Speed: number, Phase: number } } = {}
+	local ambientVillagers: { { Model: Model, BasePivot: CFrame, Phase: number } } = {}
+	do
+		local lobbyRef = Workspace:FindFirstChild("Lobby")
+		if lobbyRef then
+			for _, desc in ipairs(lobbyRef:GetDescendants()) do
+				if desc:IsA("Model") then
+					if desc:GetAttribute("IsBlacksmithSmith") then
+						local arm = desc:FindFirstChild("HammerArm")
+						if arm and arm:IsA("BasePart") then
+							blacksmithArm = arm
+							blacksmithArmCF = arm.CFrame
+						end
+					elseif desc:GetAttribute("IsCirclingBird") then
+						table.insert(circlingBirds, {
+							Model = desc,
+							Radius = tonumber(desc:GetAttribute("OrbitRadius")) or 75,
+							Height = tonumber(desc:GetAttribute("OrbitHeight")) or 135,
+							Speed = tonumber(desc:GetAttribute("OrbitSpeed")) or 0.16,
+							Phase = tonumber(desc:GetAttribute("OrbitPhase")) or 0,
+						})
+					elseif desc:GetAttribute("IsAmbientVillager") then
+						table.insert(ambientVillagers, {
+							Model = desc,
+							BasePivot = desc:GetPivot(),
+							Phase = #ambientVillagers * 1.37,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	local summonBreathPhase = 0
+	local hubBreathPhase = 0
+	local nextBreathSeqClock = 0
+
 	RunService.RenderStepped:Connect(function(dtRender: number)
 		auraElapsed += dtRender
 		local renderNow = os.clock()
+		local burstMult = if renderNow < summonBurstUntil then 3.2 else 1.0
+		summonBreathPhase += dtRender * (if burstMult > 1 then 1.95 else 0.56)
+		hubBreathPhase += dtRender * 0.56
+		local updateBreathSeqs = renderNow >= nextBreathSeqClock
+		if updateBreathSeqs then
+			nextBreathSeqClock = renderNow + 0.05
+		end
+		for altarModel, aInfo in pairs(summoningAltars) do
+			if not altarModel.Parent then
+				summoningAltars[altarModel] = nil
+			else
+				if aInfo.MainPlate and aInfo.MainPlate.Parent then
+					aInfo.MainPlate.CFrame = aInfo.BaseMainCF * CFrame.Angles(0, auraElapsed * 0.24 * burstMult, 0)
+				end
+				if aInfo.InnerPlate and aInfo.InnerPlate.Parent then
+					local bobY = math.sin(auraElapsed * 1.9) * 0.14
+					aInfo.InnerPlate.CFrame = aInfo.BaseInnerCF * CFrame.new(0, bobY, 0) * CFrame.Angles(0, -auraElapsed * 0.42 * burstMult, 0)
+				end
+				if aInfo.CoreLight and aInfo.CoreLight.Parent then
+					aInfo.CoreLight.Brightness = (if burstMult > 1 then 4.0 else 1.75) + 0.50 * math.sin(auraElapsed * 2.4)
+				end
+				if aInfo.CoreCrystal and aInfo.CoreCrystal.Parent then
+					local hoverY = math.sin(auraElapsed * 1.45) * 0.55
+					aInfo.CoreCrystal:PivotTo(
+						aInfo.BaseCoreCenterCF * CFrame.new(0, hoverY, 0) * CFrame.Angles(0, auraElapsed * 0.65 * burstMult, 0) * aInfo.CorePivotOffset
+					)
+				end
+				if aInfo.CoreCrystalOuter and aInfo.CoreCrystalOuter.Parent then
+					local hoverY = math.sin(auraElapsed * 1.45 + 0.4) * 0.55
+					aInfo.CoreCrystalOuter:PivotTo(
+						aInfo.BaseCoreOuterCenterCF * CFrame.new(0, hoverY, 0) * CFrame.Angles(0, -auraElapsed * 0.48 * burstMult, 0) * aInfo.CoreOuterPivotOffset
+					)
+				end
+				if aInfo.AstroOuter and aInfo.AstroOuter.Parent then
+					local spinRot = if aInfo.AstroOuterSpinAxis
+						then CFrame.fromAxisAngle(aInfo.AstroOuterSpinAxis, auraElapsed * 0.46 * burstMult)
+						else CFrame.Angles(0, 0, auraElapsed * 0.26)
+					aInfo.AstroOuter:PivotTo(
+						aInfo.BaseAstroOuterCenterCF * spinRot * aInfo.AstroOuterPivotOffset
+					)
+				end
+				if aInfo.AstroInner and aInfo.AstroInner.Parent then
+					aInfo.AstroInner:PivotTo(
+						aInfo.BaseAstroInnerCenterCF * CFrame.Angles(0, 0, -auraElapsed * 0.46) * aInfo.AstroInnerPivotOffset
+					)
+				end
+				if aInfo.PitCrystals and aInfo.PitCrystals.Parent then
+					local pitBob = math.sin(auraElapsed * 1.6) * 0.24
+					aInfo.PitCrystals:PivotTo(
+						aInfo.BasePitCrystalsCenterCF * CFrame.new(0, pitBob, 0) * CFrame.Angles(0, auraElapsed * 0.20, 0) * aInfo.PitCrystalsPivotOffset
+					)
+				end
+				for _, orb in ipairs(aInfo.ObeliskOrbits) do
+					if orb.Model.Parent then
+						local dy = math.sin(auraElapsed * 1.7 + orb.Phase) * 0.38
+						orb.Model:PivotTo(
+							orb.BaseCenterCF * CFrame.new(0, dy, 0) * CFrame.Angles(0, auraElapsed * orb.Speed, 0) * orb.PivotOffset
+						)
+					end
+				end
+				for _, cm in ipairs(aInfo.CometOrbits) do
+					if cm.Anchor.Parent then
+						local a = auraElapsed * cm.Speed + cm.Phase
+						cm.Anchor.CFrame = (cm.CenterCF or aInfo.BaseCoreCenterCF) * cm.TiltCF * CFrame.new(math.cos(a) * cm.Radius, 0, math.sin(a) * cm.Radius)
+					end
+				end
+				for bi, bl in ipairs(aInfo.BrazierLights) do
+					if bl.Parent then
+						bl.Brightness = 1.35 + 0.35 * math.sin(auraElapsed * 6.5 + bi * 1.6)
+					end
+				end
+				if aInfo.HaloLight and aInfo.HaloLight.Parent then
+					aInfo.HaloLight.Brightness = 1.65 + 0.45 * math.sin(auraElapsed * 2.2)
+				end
+				stepBreathTargets(aInfo.BreathTargets, summonBreathPhase, updateBreathSeqs)
+			end
+		end
+		for rotModel, rInfo in pairs(upgradeRotundas) do
+			if not rotModel.Parent then
+				upgradeRotundas[rotModel] = nil
+			else
+				local bobCraft = math.sin(auraElapsed * 1.55) * 0.28
+				local bobEvolve = math.sin(auraElapsed * 1.35) * 0.36
+				local bobTrait = math.sin(auraElapsed * 1.65 + 1.0) * 0.30
+
+				if rInfo.CraftCore and rInfo.CraftCore.Parent then
+					rInfo.CraftCore:PivotTo(
+						rInfo.BaseCraftCoreCF * CFrame.new(0, bobCraft, 0) * CFrame.Angles(math.sin(auraElapsed * 1.1) * 0.08, auraElapsed * 0.95, 0)
+					)
+				end
+				if rInfo.EvolveCore and rInfo.EvolveCore.Parent then
+					rInfo.EvolveCore:PivotTo(
+						rInfo.BaseEvolveCoreCF * CFrame.new(0, bobEvolve, 0) * CFrame.Angles(0, auraElapsed * 0.72, 0)
+					)
+				end
+				if rInfo.EvolveAura and rInfo.EvolveAura.Parent then
+					local auraBob = math.sin(auraElapsed * 1.35 + 0.35) * 0.36
+					rInfo.EvolveAura:PivotTo(
+						rInfo.BaseEvolveAuraCF * CFrame.new(0, auraBob, 0) * CFrame.Angles(0, -auraElapsed * 0.55, 0)
+					)
+				end
+				if rInfo.TraitOrb and rInfo.TraitOrb.Parent then
+					rInfo.TraitOrb:PivotTo(
+						rInfo.BaseTraitOrbCF * CFrame.new(0, bobTrait, 0) * CFrame.Angles(0, auraElapsed * 1.15, 0)
+					)
+				end
+				if rInfo.TraitShards and rInfo.TraitShards.Parent then
+					local shardBob = math.sin(auraElapsed * 1.65 + 2.2) * 0.24
+					rInfo.TraitShards:PivotTo(
+						rInfo.BaseTraitShardsCF
+							* CFrame.new(0, shardBob, 0)
+							* CFrame.Angles(math.sin(auraElapsed * 0.9) * 0.06, -auraElapsed * 0.85, math.cos(auraElapsed * 0.9) * 0.06)
+					)
+				end
+				for _, rSpec in ipairs(rInfo.Rings) do
+					if rSpec.Model.Parent then
+						local rBob = if rSpec.BobGroup == "Craft" then bobCraft else bobEvolve
+						rSpec.Model:PivotTo(
+							rSpec.BasePivot * CFrame.new(0, rBob, 0) * CFrame.fromAxisAngle(rSpec.SpinAxis, auraElapsed * rSpec.Speed)
+						)
+					end
+				end
+				for _, cm in ipairs(rInfo.Comets) do
+					if cm.Anchor.Parent and cm.CenterCF then
+						local a = auraElapsed * cm.Speed + cm.Phase
+						cm.Anchor.CFrame = cm.CenterCF * cm.TiltCF * CFrame.new(math.cos(a) * cm.Radius, 0, math.sin(a) * cm.Radius)
+					end
+				end
+				for _, ls in ipairs(rInfo.Lights) do
+					if ls.Light.Parent then
+						ls.Light.Brightness = ls.BaseBrightness + 0.35 * math.sin(auraElapsed * ls.Speed + ls.Phase)
+					end
+				end
+				stepBreathTargets(rInfo.BreathTargets, hubBreathPhase, updateBreathSeqs)
+			end
+		end
+		for towerModel, tInfo in pairs(togMonoliths) do
+			if not towerModel.Parent then
+				togMonoliths[towerModel] = nil
+			else
+				if tInfo.CoreOrb and tInfo.CoreOrb.Parent then
+					local orbBob = math.sin(auraElapsed * 1.4) * 1.65
+					tInfo.CoreOrb:PivotTo(
+						tInfo.BaseCoreOrbCF * CFrame.new(0, orbBob, 0) * CFrame.Angles(0, auraElapsed * 0.72, 0)
+					)
+				end
+				for _, rSpec in ipairs(tInfo.Rings) do
+					if rSpec.Model.Parent then
+						rSpec.Model:PivotTo(
+							rSpec.BasePivot * CFrame.fromAxisAngle(rSpec.SpinAxis, auraElapsed * rSpec.Speed)
+						)
+					end
+				end
+				for _, cm in ipairs(tInfo.Comets) do
+					if cm.Anchor.Parent and cm.CenterCF then
+						local a = auraElapsed * cm.Speed + cm.Phase
+						cm.Anchor.CFrame = cm.CenterCF * cm.TiltCF * CFrame.new(math.cos(a) * cm.Radius, 0, math.sin(a) * cm.Radius)
+					end
+				end
+				for _, ls in ipairs(tInfo.PulsingLights) do
+					if ls.Light.Parent then
+						ls.Light.Brightness = ls.BaseBrightness + ls.Amp * math.sin(auraElapsed * ls.Speed + ls.Phase)
+					end
+				end
+				stepBreathTargets(tInfo.BreathTargets, hubBreathPhase, updateBreathSeqs)
+			end
+		end
+		for _, fl in ipairs(forgeLights) do
+			if fl.Parent then
+				fl.Brightness = 2.25 + 0.55 * math.sin(auraElapsed * 8.2) + 0.25 * math.cos(auraElapsed * 14.5)
+			end
+		end
+		for gi, gl in ipairs(gateLights) do
+			if gl.Parent then
+				gl.Brightness = 1.55 + 0.35 * math.sin(auraElapsed * 6.8 + gi * 2.1)
+			end
+		end
+		for portalModel, pInfo in pairs(martianPortals) do
+			if not portalModel.Parent then
+				martianPortals[portalModel] = nil
+			else
+				if pInfo.SwirlPart and pInfo.SwirlPart.Parent then
+					pInfo.SwirlPart.CFrame = pInfo.BaseSwirlCF * CFrame.Angles(0, 0, auraElapsed * 1.05)
+				end
+				if pInfo.SealPart and pInfo.SealPart.Parent then
+					pInfo.SealPart.CFrame = pInfo.BaseSealCF * CFrame.Angles(0, 0, -auraElapsed * 0.24)
+				end
+				if pInfo.FloatPart and pInfo.FloatPart.Parent then
+					local bobY = math.sin(auraElapsed * 2.0) * 0.55
+					local tiltX = math.sin(auraElapsed * 0.9) * 0.025
+					local tiltZ = math.cos(auraElapsed * 1.3) * 0.03
+					pInfo.FloatPart.CFrame = pInfo.BaseFloatCF * CFrame.new(0, bobY, 0) * CFrame.Angles(tiltX, 0, tiltZ)
+				end
+				if pInfo.CoreLight and pInfo.CoreLight.Parent then
+					local pulse = math.sin(auraElapsed * 2.8)
+					pInfo.CoreLight.Brightness = 2.0 + 0.9 * pulse
+					pInfo.CoreLight.Range = 36 + 5 * pulse
+				end
+				for _, rim in ipairs(pInfo.RimAtts) do
+					if rim.Att.Parent then
+						local a = rim.AngleOffset - auraElapsed * 0.58
+						rim.Att.Position = Vector3.new(
+							pInfo.RimCenter.X + 4.3 * math.cos(a),
+							pInfo.RimCenter.Y + 5.1 * math.sin(a),
+							0
+						)
+					end
+				end
+			end
+		end
 		for _, entry in pairs(unitVisuals) do
 			stepUnitMotionC0(entry, dtRender, auraElapsed, renderNow)
 		end
@@ -3758,7 +5955,7 @@ function WorldAndVFXController.Start()
 		end
 		if previewGokuEntry then
 			local pEntry = previewGokuEntry
-			if not pEntry.Model.Parent or (renderNow - pEntry.SkillStartClock) > 4.65 then
+			if not pEntry.Model.Parent or (renderNow - pEntry.SkillStartClock) > UnitSkillVFXEngine.GetSkillDuration(pEntry.UnitId) + 0.65 then
 				if pEntry.Model.Parent then
 					pEntry.Model:Destroy()
 				end
@@ -3772,6 +5969,28 @@ function WorldAndVFXController.Start()
 				towerHaloRings[ringModel] = nil
 			else
 				ringModel:PivotTo(info.BasePivot * CFrame.Angles(0, auraElapsed * info.Speed, 0))
+			end
+		end
+		if blacksmithArm and blacksmithArm.Parent then
+			local swing = math.sin(auraElapsed * 4.8)
+			blacksmithArm.CFrame = blacksmithArmCF * CFrame.Angles(math.rad(-25 + swing * 28), 0, 0)
+		end
+		for _, bird in ipairs(circlingBirds) do
+			if bird.Model.Parent then
+				local ang = auraElapsed * bird.Speed + bird.Phase
+				local bx = math.cos(ang) * bird.Radius
+				local bz = math.sin(ang) * bird.Radius
+				local by = bird.Height + math.sin(auraElapsed * 1.4 + bird.Phase) * 3.5
+				local nextAng = ang + 0.05
+				local lookPt = Vector3.new(math.cos(nextAng) * bird.Radius, by, math.sin(nextAng) * bird.Radius)
+				bird.Model:PivotTo(CFrame.lookAt(Vector3.new(bx, by, bz), lookPt) * CFrame.Angles(0, 0, math.rad(12)))
+			end
+		end
+		for _, vil in ipairs(ambientVillagers) do
+			if vil.Model.Parent then
+				local bob = math.sin(auraElapsed * 1.6 + vil.Phase) * 0.08
+				local yaw = math.sin(auraElapsed * 0.5 + vil.Phase) * 0.14
+				vil.Model:PivotTo(vil.BasePivot * CFrame.new(0, bob, 0) * CFrame.Angles(0, yaw, 0))
 			end
 		end
 		if currentSettings.HideAuras then
@@ -3822,7 +6041,6 @@ function WorldAndVFXController.Start()
 
 	RunService.Heartbeat:Connect(function(dt: number)
 		elapsed += dt
-		ringCheckAccum += dt
 		local unitLerpAlpha = math.clamp(dt * 12, 0, 1)
 		local enemyLerpAlpha = math.clamp(dt * 14, 0, 1)
 		local serverNow = os.clock() + serverClockOffset
@@ -3863,7 +6081,7 @@ function WorldAndVFXController.Start()
 		for _, entry in pairs(unitVisuals) do
 			local skillElapsed = nowClock - entry.SkillStartClock
 			local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
-			local isCastingGojoSkill = (not entry.IsKnockedOut)
+			local isCastingSkill = (not entry.IsKnockedOut)
 				and UnitSkillVFXEngine.IsSupportedUnit(entry.UnitId)
 				and skillElapsed >= 0
 				and skillElapsed <= skillDur
@@ -3874,17 +6092,17 @@ function WorldAndVFXController.Start()
 				local atkTarget = entry.AttackTargetPos
 				if hasActiveFocus and activeFocusedEnemy then
 					local approachFrom = focusApproachOrigin or root.Position
-					entry.TargetPos = GameConfig.ComputeCombatEngagePos(activeFocusedEnemy.CurrentPos, approachFrom, slotIdx, slotCount, entry.UnitId, isCastingGojoSkill)
-				elseif isCastingGojoSkill and entry.SkillTargetPos then
+					entry.TargetPos = GameConfig.ComputeCombatEngagePos(activeFocusedEnemy.CurrentPos, approachFrom, slotIdx, slotCount, entry.UnitId, isCastingSkill)
+				elseif isCastingSkill and entry.SkillTargetPos then
 					entry.TargetPos = GameConfig.ComputeCombatEngagePos(entry.SkillTargetPos, root.Position, slotIdx, slotCount, entry.UnitId, true)
 				elseif (not focusedEnemyUID) and atkTarget and (nowClock - entry.AttackStartClock) <= 1.25 then
-					entry.TargetPos = GameConfig.ComputeCombatEngagePos(atkTarget, root.Position, slotIdx, slotCount, entry.UnitId, isCastingGojoSkill)
+					entry.TargetPos = GameConfig.ComputeCombatEngagePos(atkTarget, root.Position, slotIdx, slotCount, entry.UnitId, isCastingSkill)
 				else
 					entry.TargetPos = computeClientFormationPos(root.Position, root.CFrame.LookVector, slotIdx, slotCount)
 				end
 			end
 
-			local effectiveLerpAlpha = if isCastingGojoSkill and GameConfig.RANGED_STANDOFF_UNITS[entry.UnitId]
+			local effectiveLerpAlpha = if isCastingSkill and GameConfig.RANGED_STANDOFF_UNITS[entry.UnitId]
 				then math.clamp(dt * 15, 0, 1)
 				else unitLerpAlpha
 
@@ -3906,7 +6124,7 @@ function WorldAndVFXController.Start()
 			local lookVec: Vector3? = nil
 			local atkTarget = entry.AttackTargetPos
 			local focusedEnemyEntry = if entry.IsLocal and focusedEnemyUID then enemyVisuals[focusedEnemyUID] else nil
-			if isCastingGojoSkill and entry.SkillTargetPos then
+			if isCastingSkill and entry.SkillTargetPos then
 				lookVec = entry.SkillTargetPos - entry.CurrentPos
 			elseif atkTarget and (nowClock - entry.AttackStartClock) <= 0.6 then
 				lookVec = atkTarget - entry.CurrentPos
@@ -3928,7 +6146,7 @@ function WorldAndVFXController.Start()
 				if flatSq > 0.0025 then
 					local desiredYaw = math.atan2(-lookVec.X, -lookVec.Z)
 					local yawDiff = math.atan2(math.sin(desiredYaw - entry.FacingYaw), math.cos(desiredYaw - entry.FacingYaw))
-					local turnSpeed = if isCastingGojoSkill then 36 elseif (atkTarget and (nowClock - entry.AttackStartClock) <= 0.6) then 18 else 9
+					local turnSpeed = if isCastingSkill then 36 elseif (atkTarget and (nowClock - entry.AttackStartClock) <= 0.6) then 18 else 9
 					entry.FacingYaw += yawDiff * math.clamp(dt * turnSpeed, 0, 1)
 				end
 			end
@@ -3950,7 +6168,7 @@ function WorldAndVFXController.Start()
 
 			local hoverOffsetY = if entry.IsKnockedOut then 0 else (entry.CurrentMotionHoverY * unitScale)
 			local lungeOffsetZ = if entry.IsKnockedOut then 0 else (entry.CurrentMotionLungeZ * unitScale)
-			local visualPos = if math.abs(lungeOffsetZ) > 0.25
+			local visualPos = if math.abs(lungeOffsetZ) > (if isCastingSkill then 0.001 else 0.25)
 				then (CFrame.new(entry.CurrentPos) * rotCF * CFrame.new(0, 0, -lungeOffsetZ)).Position
 				else entry.CurrentPos
 			local floorY = resolveCachedFloorY(entry, visualPos, nowClock)
@@ -4004,7 +6222,7 @@ function WorldAndVFXController.Start()
 				* CFrame.Angles(0, entry.FacingYaw, 0)
 				* flinchCF
 			local enemyRoot = entry.RootPart or entry.Model.PrimaryPart
-			if enemyRoot then
+			if enemyRoot and entry.EnemyId ~= "Lobby_TrainingDummy" then
 				enemyRoot.CFrame = enemyCF
 			else
 				entry.Model:PivotTo(enemyCF)
@@ -4122,19 +6340,14 @@ function WorldAndVFXController.Start()
 			focusTargetHighlight = nil
 		end
 
-		-- Zone BGM, Tutorial beam & 0.2s Station Ring proximity check
+		-- Zone BGM & Tutorial beam updates (stations open strictly via click/prompt)
 		if isLocalCommanderAlive and root then
 			updateZoneBGM(root.Position)
 			if tutorialStep == 1 or tutorialStep == 3 then
 				evaluateTutorialProgress()
-			end
-			if ringCheckAccum >= 0.2 then
-				ringCheckAccum = 0
-				checkStationRings(root.Position)
 			end
 		end
 	end)
 end
 
 return WorldAndVFXController
-

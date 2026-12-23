@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local UITheme = require(script.Parent.UITheme)
+local Portrait = UITheme.Palette.Portrait
+local UnitColors = UITheme.Palette.UnitColors
 
 export type HairStyle =
 	"Bald"
@@ -132,9 +134,9 @@ local PortraitAndIconRenderer = {}
 
 local MANAGED_ATTR = "_PortraitRendererManaged"
 local RENDER_KEY_ATTR = "_PortraitRendererKey"
-local SKIN_DEFAULT = Color3.fromRGB(255, 218, 186)
-local SKIN_TAN = Color3.fromRGB(234, 188, 146)
-local OUTLINE_DARK = Color3.fromRGB(16, 20, 30)
+local SKIN_DEFAULT = Portrait.SkinDefault
+local SKIN_TAN = Portrait.SkinTan
+local OUTLINE_DARK = Portrait.OutlineDark
 
 local cachedFullTemplates: { [string]: Model } = {}
 local cachedBustTemplates: { [string]: Model } = {}
@@ -147,17 +149,17 @@ local isInitialized = false
 local isStarted = false
 
 -- ============================================================================
--- 1. ALL 45 CHARACTER VISUAL SPECS (DRAGON BALL, ONE PIECE, JUJUTSU KAISEN)
+-- 1. CHARACTER VISUAL SPECS (DRAGON BALL, ONE PIECE, JUJUTSU KAISEN)
 -- ============================================================================
 local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	-- ---------------- MAP 1: DRAGON BALL ----------------
 	DB_Krillin = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(24, 24, 30),
-		EyeColor = Color3.fromRGB(28, 32, 42),
-		OutfitPrimary = Color3.fromRGB(238, 114, 36),
-		OutfitAccent = Color3.fromRGB(36, 72, 168),
-		PantsColor = Color3.fromRGB(238, 114, 36),
+		HairColor = UnitColors.DB_Krillin.HairColor,
+		EyeColor = UnitColors.DB_Krillin.EyeColor,
+		OutfitPrimary = UnitColors.DB_Krillin.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Krillin.OutfitAccent,
+		PantsColor = UnitColors.DB_Krillin.PantsColor,
 		HairStyle = "Bald",
 		OutfitStyle = "GiOrangeBlue",
 		BackAccessory = "None",
@@ -166,11 +168,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Yamcha = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(22, 24, 32),
-		EyeColor = Color3.fromRGB(24, 28, 38),
-		OutfitPrimary = Color3.fromRGB(234, 102, 42),
-		OutfitAccent = Color3.fromRGB(48, 86, 178),
-		PantsColor = Color3.fromRGB(234, 102, 42),
+		HairColor = UnitColors.DB_Yamcha.HairColor,
+		EyeColor = UnitColors.DB_Yamcha.EyeColor,
+		OutfitPrimary = UnitColors.DB_Yamcha.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Yamcha.OutfitAccent,
+		PantsColor = UnitColors.DB_Yamcha.PantsColor,
 		HairStyle = "YamchaWildMedium",
 		OutfitStyle = "GiOrangeBlue",
 		BackAccessory = "None",
@@ -179,11 +181,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Tien = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(22, 24, 32),
-		EyeColor = Color3.fromRGB(24, 28, 38),
-		OutfitPrimary = Color3.fromRGB(64, 152, 92),
-		OutfitAccent = Color3.fromRGB(240, 204, 88),
-		PantsColor = Color3.fromRGB(48, 128, 76),
+		HairColor = UnitColors.DB_Tien.HairColor,
+		EyeColor = UnitColors.DB_Tien.EyeColor,
+		OutfitPrimary = UnitColors.DB_Tien.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Tien.OutfitAccent,
+		PantsColor = UnitColors.DB_Tien.PantsColor,
 		HairStyle = "Bald",
 		OutfitStyle = "GiGreenShoulder",
 		BackAccessory = "None",
@@ -191,12 +193,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = true,
 	},
 	DB_Piccolo = {
-		SkinColor = Color3.fromRGB(92, 186, 98),
-		HairColor = Color3.fromRGB(92, 186, 98),
-		EyeColor = Color3.fromRGB(24, 24, 30),
-		OutfitPrimary = Color3.fromRGB(242, 245, 250),
-		OutfitAccent = Color3.fromRGB(122, 68, 178),
-		PantsColor = Color3.fromRGB(122, 68, 178),
+		SkinColor = UnitColors.DB_Piccolo.SkinColor,
+		HairColor = UnitColors.DB_Piccolo.HairColor,
+		EyeColor = UnitColors.DB_Piccolo.EyeColor,
+		OutfitPrimary = UnitColors.DB_Piccolo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Piccolo.OutfitAccent,
+		PantsColor = UnitColors.DB_Piccolo.PantsColor,
 		HairStyle = "Bald",
 		OutfitStyle = "PiccoloCape",
 		BackAccessory = "None",
@@ -206,11 +208,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Gohan = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(22, 24, 34),
-		EyeColor = Color3.fromRGB(24, 28, 38),
-		OutfitPrimary = Color3.fromRGB(98, 56, 168),
-		OutfitAccent = Color3.fromRGB(220, 48, 62),
-		PantsColor = Color3.fromRGB(98, 56, 168),
+		HairColor = UnitColors.DB_Gohan.HairColor,
+		EyeColor = UnitColors.DB_Gohan.EyeColor,
+		OutfitPrimary = UnitColors.DB_Gohan.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Gohan.OutfitAccent,
+		PantsColor = UnitColors.DB_Gohan.PantsColor,
 		HairStyle = "GohanSweptBang",
 		OutfitStyle = "GiPurpleDemon",
 		BackAccessory = "None",
@@ -219,12 +221,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Gohan_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(232, 238, 248),
-		EyeColor = Color3.fromRGB(239, 54, 82),
+		HairColor = UnitColors.DB_Gohan_Evo.HairColor,
+		EyeColor = UnitColors.DB_Gohan_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(88, 50, 154),
-		OutfitAccent = Color3.fromRGB(224, 52, 68),
-		PantsColor = Color3.fromRGB(88, 50, 154),
+		OutfitPrimary = UnitColors.DB_Gohan_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Gohan_Evo.OutfitAccent,
+		PantsColor = UnitColors.DB_Gohan_Evo.PantsColor,
 		HairStyle = "GohanBeastTall",
 		OutfitStyle = "GiPurpleDemon",
 		BackAccessory = "None",
@@ -235,11 +237,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Trunks = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(186, 152, 238),
-		EyeColor = Color3.fromRGB(56, 138, 224),
-		OutfitPrimary = Color3.fromRGB(68, 114, 198),
-		OutfitAccent = Color3.fromRGB(32, 36, 48),
-		PantsColor = Color3.fromRGB(40, 44, 58),
+		HairColor = UnitColors.DB_Trunks.HairColor,
+		EyeColor = UnitColors.DB_Trunks.EyeColor,
+		OutfitPrimary = UnitColors.DB_Trunks.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Trunks.OutfitAccent,
+		PantsColor = UnitColors.DB_Trunks.PantsColor,
 		HairStyle = "TrunksCenterPart",
 		OutfitStyle = "CapsuleJacket",
 		BackAccessory = "TrunksSword",
@@ -248,13 +250,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Trunks_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(255, 226, 72),
+		HairColor = UnitColors.DB_Trunks_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(72, 212, 255),
+		EyeColor = UnitColors.DB_Trunks_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(78, 132, 220),
-		OutfitAccent = Color3.fromRGB(255, 224, 96),
-		PantsColor = Color3.fromRGB(40, 44, 58),
+		OutfitPrimary = UnitColors.DB_Trunks_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Trunks_Evo.OutfitAccent,
+		PantsColor = UnitColors.DB_Trunks_Evo.PantsColor,
 		HairStyle = "VegetaFlameUp",
 		OutfitStyle = "CapsuleJacket",
 		BackAccessory = "TrunksSword",
@@ -263,13 +265,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FramingDistMult = 1.08,
 		FierceBrows = true,
 	},
-	DB_Vegeta = {
+	Vegeta = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(20, 22, 30),
-		EyeColor = Color3.fromRGB(24, 28, 38),
-		OutfitPrimary = Color3.fromRGB(244, 246, 252),
-		OutfitAccent = Color3.fromRGB(38, 76, 178),
-		PantsColor = Color3.fromRGB(38, 76, 178),
+		HairColor = UnitColors.Vegeta.HairColor,
+		EyeColor = UnitColors.Vegeta.EyeColor,
+		OutfitPrimary = UnitColors.Vegeta.OutfitPrimary,
+		OutfitAccent = UnitColors.Vegeta.OutfitAccent,
+		PantsColor = UnitColors.Vegeta.PantsColor,
 		HairStyle = "VegetaFlameUp",
 		OutfitStyle = "SaiyanArmor",
 		BackAccessory = "None",
@@ -280,13 +282,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Vegeta_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(154, 62, 224),
+		HairColor = UnitColors.DB_Vegeta_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(216, 108, 255),
+		EyeColor = UnitColors.DB_Vegeta_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(54, 42, 92),
-		OutfitAccent = Color3.fromRGB(250, 198, 68),
-		PantsColor = Color3.fromRGB(36, 32, 62),
+		OutfitPrimary = UnitColors.DB_Vegeta_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Vegeta_Evo.OutfitAccent,
+		PantsColor = UnitColors.DB_Vegeta_Evo.PantsColor,
 		HairStyle = "VegetaFlameUp",
 		OutfitStyle = "SaiyanArmorEgo",
 		BackAccessory = "None",
@@ -295,13 +297,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FramingDistMult = 1.08,
 		FierceBrows = true,
 	},
-	DB_Goku = {
+	Goku = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(20, 22, 30),
-		EyeColor = Color3.fromRGB(24, 28, 38),
-		OutfitPrimary = Color3.fromRGB(238, 114, 36),
-		OutfitAccent = Color3.fromRGB(32, 68, 168),
-		PantsColor = Color3.fromRGB(238, 114, 36),
+		HairColor = UnitColors.Goku.HairColor,
+		EyeColor = UnitColors.Goku.EyeColor,
+		OutfitPrimary = UnitColors.Goku.OutfitPrimary,
+		OutfitAccent = UnitColors.Goku.OutfitAccent,
+		PantsColor = UnitColors.Goku.PantsColor,
 		HairStyle = "GokuSideSpikes",
 		OutfitStyle = "GiOrangeBlue",
 		BackAccessory = "None",
@@ -311,13 +313,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Goku_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(224, 236, 252),
+		HairColor = UnitColors.DB_Goku_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(186, 230, 253),
+		EyeColor = UnitColors.DB_Goku_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(32, 62, 138),
-		OutfitAccent = Color3.fromRGB(238, 114, 36),
-		PantsColor = Color3.fromRGB(238, 114, 36),
+		OutfitPrimary = UnitColors.DB_Goku_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Goku_Evo.OutfitAccent,
+		PantsColor = UnitColors.DB_Goku_Evo.PantsColor,
 		HairStyle = "GokuSideSpikes",
 		OutfitStyle = "GiBlueTornUI",
 		BackAccessory = "None",
@@ -327,11 +329,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Broly = {
 		SkinColor = SKIN_TAN,
-		HairColor = Color3.fromRGB(22, 24, 32),
-		EyeColor = Color3.fromRGB(32, 36, 46),
-		OutfitPrimary = Color3.fromRGB(48, 168, 72),
-		OutfitAccent = Color3.fromRGB(108, 62, 164),
-		PantsColor = Color3.fromRGB(82, 48, 128),
+		HairColor = UnitColors.DB_Broly.HairColor,
+		EyeColor = UnitColors.DB_Broly.EyeColor,
+		OutfitPrimary = UnitColors.DB_Broly.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Broly.OutfitAccent,
+		PantsColor = UnitColors.DB_Broly.PantsColor,
 		HairStyle = "BrolyWildMane",
 		OutfitStyle = "BrolyPeltChest",
 		BackAccessory = "None",
@@ -343,13 +345,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Broly_Evo = {
 		SkinColor = SKIN_TAN,
-		HairColor = Color3.fromRGB(110, 245, 118),
+		HairColor = UnitColors.DB_Broly_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(240, 255, 240),
+		EyeColor = UnitColors.DB_Broly_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(58, 224, 88),
-		OutfitAccent = Color3.fromRGB(235, 255, 118),
-		PantsColor = Color3.fromRGB(122, 52, 178),
+		OutfitPrimary = UnitColors.DB_Broly_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Broly_Evo.OutfitAccent,
+		PantsColor = UnitColors.DB_Broly_Evo.PantsColor,
 		HairStyle = "BrolyWildMane",
 		OutfitStyle = "BrolyPeltChest",
 		BackAccessory = "None",
@@ -361,13 +363,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	DB_Vegito_Craft = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(48, 186, 255),
+		HairColor = UnitColors.DB_Vegito_Craft.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(96, 224, 255),
+		EyeColor = UnitColors.DB_Vegito_Craft.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(34, 72, 182),
-		OutfitAccent = Color3.fromRGB(238, 118, 36),
-		PantsColor = Color3.fromRGB(34, 72, 182),
+		OutfitPrimary = UnitColors.DB_Vegito_Craft.OutfitPrimary,
+		OutfitAccent = UnitColors.DB_Vegito_Craft.OutfitAccent,
+		PantsColor = UnitColors.DB_Vegito_Craft.PantsColor,
 		HairStyle = "VegetaFlameUp",
 		OutfitStyle = "GiInvertedBlue",
 		BackAccessory = "None",
@@ -381,11 +383,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	-- ---------------- MAP 2: ONE PIECE ----------------
 	OP_Usopp = {
 		SkinColor = SKIN_TAN,
-		HairColor = Color3.fromRGB(24, 24, 30),
-		EyeColor = Color3.fromRGB(28, 32, 42),
-		OutfitPrimary = Color3.fromRGB(146, 118, 72),
-		OutfitAccent = Color3.fromRGB(78, 138, 76),
-		PantsColor = Color3.fromRGB(116, 86, 52),
+		HairColor = UnitColors.OP_Usopp.HairColor,
+		EyeColor = UnitColors.OP_Usopp.EyeColor,
+		OutfitPrimary = UnitColors.OP_Usopp.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Usopp.OutfitAccent,
+		PantsColor = UnitColors.OP_Usopp.PantsColor,
 		HairStyle = "UsoppCurlyGoggles",
 		OutfitStyle = "UsoppOveralls",
 		BackAccessory = "None",
@@ -393,13 +395,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = false,
 		HasGrin = true,
 	},
-	OP_Chopper = {
-		SkinColor = Color3.fromRGB(186, 138, 92),
-		HairColor = Color3.fromRGB(238, 124, 166),
-		EyeColor = Color3.fromRGB(24, 26, 36),
-		OutfitPrimary = Color3.fromRGB(238, 124, 166),
-		OutfitAccent = Color3.fromRGB(110, 198, 255),
-		PantsColor = Color3.fromRGB(132, 42, 48),
+	Chopper = {
+		SkinColor = UnitColors.Chopper.SkinColor,
+		HairColor = UnitColors.Chopper.HairColor,
+		EyeColor = UnitColors.Chopper.EyeColor,
+		OutfitPrimary = UnitColors.Chopper.OutfitPrimary,
+		OutfitAccent = UnitColors.Chopper.OutfitAccent,
+		PantsColor = UnitColors.Chopper.PantsColor,
 		HairStyle = "ChopperPinkHat",
 		OutfitStyle = "ChopperOutfit",
 		BackAccessory = "None",
@@ -410,11 +412,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Nami = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(245, 138, 52),
-		EyeColor = Color3.fromRGB(120, 74, 42),
-		OutfitPrimary = Color3.fromRGB(56, 168, 224),
-		OutfitAccent = Color3.fromRGB(245, 248, 255),
-		PantsColor = Color3.fromRGB(48, 86, 168),
+		HairColor = UnitColors.OP_Nami.HairColor,
+		EyeColor = UnitColors.OP_Nami.EyeColor,
+		OutfitPrimary = UnitColors.OP_Nami.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Nami.OutfitAccent,
+		PantsColor = UnitColors.OP_Nami.PantsColor,
 		HairStyle = "NamiLongWavy",
 		OutfitStyle = "NamiHalter",
 		BackAccessory = "NamiClimaTact",
@@ -422,27 +424,27 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = false,
 		HasGrin = true,
 	},
-	OP_Sanji = {
+	Sanji = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(245, 212, 78),
-		EyeColor = Color3.fromRGB(42, 86, 152),
-		OutfitPrimary = Color3.fromRGB(34, 38, 52),
-		OutfitAccent = Color3.fromRGB(110, 178, 245),
-		PantsColor = Color3.fromRGB(26, 30, 42),
+		HairColor = UnitColors.Sanji.HairColor,
+		EyeColor = UnitColors.Sanji.EyeColor,
+		OutfitPrimary = UnitColors.Sanji.OutfitPrimary,
+		OutfitAccent = UnitColors.Sanji.OutfitAccent,
+		PantsColor = UnitColors.Sanji.PantsColor,
 		HairStyle = "SanjiBlondeSide",
 		OutfitStyle = "SanjiBlackSuit",
 		BackAccessory = "None",
 		FaceFeature = "SanjiSwirlBrow",
 		FierceBrows = true,
-		BrowColor = Color3.fromRGB(204, 168, 48),
+		BrowColor = UnitColors.Sanji.BrowColor,
 	},
 	OP_Law = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(24, 28, 38),
-		EyeColor = Color3.fromRGB(235, 196, 56),
-		OutfitPrimary = Color3.fromRGB(232, 198, 58),
-		OutfitAccent = Color3.fromRGB(32, 36, 48),
-		PantsColor = Color3.fromRGB(36, 62, 118),
+		HairColor = UnitColors.OP_Law.HairColor,
+		EyeColor = UnitColors.OP_Law.EyeColor,
+		OutfitPrimary = UnitColors.OP_Law.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Law.OutfitAccent,
+		PantsColor = UnitColors.OP_Law.PantsColor,
 		HairStyle = "LawSpottedHat",
 		OutfitStyle = "LawHoodie",
 		BackAccessory = "LawKikoku",
@@ -453,12 +455,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Law_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(24, 28, 38),
-		EyeColor = Color3.fromRGB(92, 232, 255),
+		HairColor = UnitColors.OP_Law_Evo.HairColor,
+		EyeColor = UnitColors.OP_Law_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(32, 34, 48),
-		OutfitAccent = Color3.fromRGB(242, 206, 64),
-		PantsColor = Color3.fromRGB(30, 48, 98),
+		OutfitPrimary = UnitColors.OP_Law_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Law_Evo.OutfitAccent,
+		PantsColor = UnitColors.OP_Law_Evo.PantsColor,
 		HairStyle = "LawSpottedHat",
 		OutfitStyle = "LawHoodie",
 		BackAccessory = "LawKikoku",
@@ -467,13 +469,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FramingDistMult = 1.05,
 		FierceBrows = true,
 	},
-	OP_Zoro = {
+	Zoro = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(64, 178, 86),
-		EyeColor = Color3.fromRGB(36, 42, 54),
-		OutfitPrimary = Color3.fromRGB(36, 118, 62),
-		OutfitAccent = Color3.fromRGB(168, 42, 56),
-		PantsColor = Color3.fromRGB(28, 36, 42),
+		HairColor = UnitColors.Zoro.HairColor,
+		EyeColor = UnitColors.Zoro.EyeColor,
+		OutfitPrimary = UnitColors.Zoro.OutfitPrimary,
+		OutfitAccent = UnitColors.Zoro.OutfitAccent,
+		PantsColor = UnitColors.Zoro.PantsColor,
 		HairStyle = "ZoroMossSpikes",
 		OutfitStyle = "ZoroCoatSash",
 		BackAccessory = "ZoroThreeSwords",
@@ -482,12 +484,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Zoro_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(34, 42, 40),
-		EyeColor = Color3.fromRGB(92, 248, 128),
+		HairColor = UnitColors.OP_Zoro_Evo.HairColor,
+		EyeColor = UnitColors.OP_Zoro_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(26, 86, 48),
-		OutfitAccent = Color3.fromRGB(186, 72, 245),
-		PantsColor = Color3.fromRGB(24, 28, 34),
+		OutfitPrimary = UnitColors.OP_Zoro_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Zoro_Evo.OutfitAccent,
+		PantsColor = UnitColors.OP_Zoro_Evo.PantsColor,
 		HairStyle = "ZoroBandana",
 		OutfitStyle = "ZoroCoatSash",
 		BackAccessory = "ZoroThreeSwords",
@@ -496,11 +498,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Shanks = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(198, 42, 52),
-		EyeColor = Color3.fromRGB(32, 36, 48),
-		OutfitPrimary = Color3.fromRGB(24, 28, 38),
-		OutfitAccent = Color3.fromRGB(240, 242, 248),
-		PantsColor = Color3.fromRGB(68, 56, 44),
+		HairColor = UnitColors.OP_Shanks.HairColor,
+		EyeColor = UnitColors.OP_Shanks.EyeColor,
+		OutfitPrimary = UnitColors.OP_Shanks.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Shanks.OutfitAccent,
+		PantsColor = UnitColors.OP_Shanks.PantsColor,
 		HairStyle = "ShanksPartedWavy",
 		OutfitStyle = "PirateCloakOpen",
 		BackAccessory = "ShanksGryphon",
@@ -509,25 +511,25 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Shanks_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(224, 34, 44),
-		EyeColor = Color3.fromRGB(255, 68, 78),
+		HairColor = UnitColors.OP_Shanks_Evo.HairColor,
+		EyeColor = UnitColors.OP_Shanks_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(20, 22, 32),
-		OutfitAccent = Color3.fromRGB(250, 204, 72),
-		PantsColor = Color3.fromRGB(54, 42, 36),
+		OutfitPrimary = UnitColors.OP_Shanks_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Shanks_Evo.OutfitAccent,
+		PantsColor = UnitColors.OP_Shanks_Evo.PantsColor,
 		HairStyle = "ShanksPartedWavy",
 		OutfitStyle = "PirateCloakOpen",
 		BackAccessory = "ShanksGryphon",
 		FaceFeature = "ShanksTripleScar",
 		FierceBrows = true,
 	},
-	OP_Luffy = {
+	Luffy = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(20, 22, 30),
-		EyeColor = Color3.fromRGB(24, 26, 34),
-		OutfitPrimary = Color3.fromRGB(228, 48, 48),
-		OutfitAccent = Color3.fromRGB(250, 204, 62),
-		PantsColor = Color3.fromRGB(48, 92, 186),
+		HairColor = UnitColors.Luffy.HairColor,
+		EyeColor = UnitColors.Luffy.EyeColor,
+		OutfitPrimary = UnitColors.Luffy.OutfitPrimary,
+		OutfitAccent = UnitColors.Luffy.OutfitAccent,
+		PantsColor = UnitColors.Luffy.PantsColor,
 		HairStyle = "StrawHatMessy",
 		OutfitStyle = "LuffyOpenRed",
 		BackAccessory = "None",
@@ -539,13 +541,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Luffy_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(248, 248, 255),
+		HairColor = UnitColors.OP_Luffy_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(244, 72, 118),
+		EyeColor = UnitColors.OP_Luffy_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(244, 246, 252),
-		OutfitAccent = Color3.fromRGB(168, 92, 224),
-		PantsColor = Color3.fromRGB(244, 246, 252),
+		OutfitPrimary = UnitColors.OP_Luffy_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Luffy_Evo.OutfitAccent,
+		PantsColor = UnitColors.OP_Luffy_Evo.PantsColor,
 		HairStyle = "LuffyNikaCloud",
 		OutfitStyle = "LuffyNikaWhite",
 		BackAccessory = "None",
@@ -556,12 +558,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		HasGrin = true,
 	},
 	OP_Kaido = {
-		SkinColor = Color3.fromRGB(214, 168, 146),
-		HairColor = Color3.fromRGB(24, 26, 34),
-		EyeColor = Color3.fromRGB(238, 168, 48),
-		OutfitPrimary = Color3.fromRGB(108, 62, 168),
-		OutfitAccent = Color3.fromRGB(250, 142, 48),
-		PantsColor = Color3.fromRGB(48, 36, 62),
+		SkinColor = UnitColors.OP_Kaido.SkinColor,
+		HairColor = UnitColors.OP_Kaido.HairColor,
+		EyeColor = UnitColors.OP_Kaido.EyeColor,
+		OutfitPrimary = UnitColors.OP_Kaido.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Kaido.OutfitAccent,
+		PantsColor = UnitColors.OP_Kaido.PantsColor,
 		HairStyle = "KaidoHornsMane",
 		OutfitStyle = "KaidoFurs",
 		BackAccessory = "KaidoKanabo",
@@ -572,14 +574,14 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = true,
 	},
 	OP_Kaido_Evo = {
-		SkinColor = Color3.fromRGB(224, 138, 102),
-		HairColor = Color3.fromRGB(255, 92, 36),
+		SkinColor = UnitColors.OP_Kaido_Evo.SkinColor,
+		HairColor = UnitColors.OP_Kaido_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(255, 224, 68),
+		EyeColor = UnitColors.OP_Kaido_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(224, 64, 34),
-		OutfitAccent = Color3.fromRGB(255, 212, 64),
-		PantsColor = Color3.fromRGB(68, 24, 24),
+		OutfitPrimary = UnitColors.OP_Kaido_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Kaido_Evo.OutfitAccent,
+		PantsColor = UnitColors.OP_Kaido_Evo.PantsColor,
 		HairStyle = "KaidoHornsMane",
 		OutfitStyle = "KaidoFurs",
 		BackAccessory = "KaidoKanabo",
@@ -591,11 +593,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	OP_Roger_Craft = {
 		SkinColor = SKIN_TAN,
-		HairColor = Color3.fromRGB(22, 24, 32),
-		EyeColor = Color3.fromRGB(28, 32, 42),
-		OutfitPrimary = Color3.fromRGB(204, 42, 46),
-		OutfitAccent = Color3.fromRGB(250, 204, 64),
-		PantsColor = Color3.fromRGB(32, 54, 118),
+		HairColor = UnitColors.OP_Roger_Craft.HairColor,
+		EyeColor = UnitColors.OP_Roger_Craft.EyeColor,
+		OutfitPrimary = UnitColors.OP_Roger_Craft.OutfitPrimary,
+		OutfitAccent = UnitColors.OP_Roger_Craft.OutfitAccent,
+		PantsColor = UnitColors.OP_Roger_Craft.PantsColor,
 		HairStyle = "RogerCaptainHat",
 		OutfitStyle = "PirateCloakOpen",
 		BackAccessory = "RogerAceCutlass",
@@ -610,11 +612,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	-- ---------------- MAP 3: JUJUTSU KAISEN ----------------
 	JJK_Miwa = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(82, 174, 228),
-		EyeColor = Color3.fromRGB(56, 132, 204),
-		OutfitPrimary = Color3.fromRGB(32, 42, 68),
-		OutfitAccent = Color3.fromRGB(242, 246, 252),
-		PantsColor = Color3.fromRGB(32, 42, 68),
+		HairColor = UnitColors.JJK_Miwa.HairColor,
+		EyeColor = UnitColors.JJK_Miwa.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Miwa.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Miwa.OutfitAccent,
+		PantsColor = UnitColors.JJK_Miwa.PantsColor,
 		HairStyle = "MiwaStraightBlue",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "MiwaKatana",
@@ -623,12 +625,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Miwa_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(98, 186, 245),
-		EyeColor = Color3.fromRGB(118, 212, 255),
+		HairColor = UnitColors.JJK_Miwa_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Miwa_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(26, 36, 62),
-		OutfitAccent = Color3.fromRGB(235, 245, 255),
-		PantsColor = Color3.fromRGB(22, 30, 52),
+		OutfitPrimary = UnitColors.JJK_Miwa_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Miwa_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Miwa_Evo.PantsColor,
 		HairStyle = "MiwaStraightBlue",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "MiwaKatana",
@@ -636,12 +638,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = true,
 	},
 	JJK_Panda = {
-		SkinColor = Color3.fromRGB(240, 240, 245),
-		HairColor = Color3.fromRGB(30, 32, 40),
-		EyeColor = Color3.fromRGB(32, 36, 46),
-		OutfitPrimary = Color3.fromRGB(240, 240, 245),
-		OutfitAccent = Color3.fromRGB(30, 32, 40),
-		PantsColor = Color3.fromRGB(30, 32, 40),
+		SkinColor = UnitColors.JJK_Panda.SkinColor,
+		HairColor = UnitColors.JJK_Panda.HairColor,
+		EyeColor = UnitColors.JJK_Panda.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Panda.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Panda.OutfitAccent,
+		PantsColor = UnitColors.JJK_Panda.PantsColor,
 		HairStyle = "PandaHead",
 		OutfitStyle = "PandaTorso",
 		BackAccessory = "None",
@@ -652,11 +654,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Nobara = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(168, 86, 54),
-		EyeColor = Color3.fromRGB(168, 92, 48),
-		OutfitPrimary = Color3.fromRGB(30, 36, 56),
-		OutfitAccent = Color3.fromRGB(245, 204, 72),
-		PantsColor = Color3.fromRGB(30, 36, 56),
+		HairColor = UnitColors.JJK_Nobara.HairColor,
+		EyeColor = UnitColors.JJK_Nobara.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Nobara.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Nobara.OutfitAccent,
+		PantsColor = UnitColors.JJK_Nobara.PantsColor,
 		HairStyle = "NobaraBob",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "None",
@@ -665,12 +667,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Nobara_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(186, 102, 72),
-		EyeColor = Color3.fromRGB(255, 138, 186),
+		HairColor = UnitColors.JJK_Nobara_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Nobara_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(42, 32, 58),
-		OutfitAccent = Color3.fromRGB(255, 138, 186),
-		PantsColor = Color3.fromRGB(36, 28, 52),
+		OutfitPrimary = UnitColors.JJK_Nobara_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Nobara_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Nobara_Evo.PantsColor,
 		HairStyle = "NobaraBob",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "None",
@@ -679,25 +681,25 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Nanami = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(224, 196, 102),
-		EyeColor = Color3.fromRGB(48, 128, 92),
-		OutfitPrimary = Color3.fromRGB(206, 184, 118),
-		OutfitAccent = Color3.fromRGB(78, 152, 224),
-		PantsColor = Color3.fromRGB(186, 164, 98),
+		HairColor = UnitColors.JJK_Nanami.HairColor,
+		EyeColor = UnitColors.JJK_Nanami.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Nanami.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Nanami.OutfitAccent,
+		PantsColor = UnitColors.JJK_Nanami.PantsColor,
 		HairStyle = "NanamiBlondePart",
 		OutfitStyle = "NanamiTanSuit",
 		BackAccessory = "NanamiCleaver",
 		FaceFeature = "NanamiSunglasses",
 		FierceBrows = true,
-		BrowColor = Color3.fromRGB(178, 148, 62),
+		BrowColor = UnitColors.JJK_Nanami.BrowColor,
 	},
 	JJK_Inumaki = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(228, 232, 245),
-		EyeColor = Color3.fromRGB(168, 92, 235),
-		OutfitPrimary = Color3.fromRGB(32, 38, 60),
-		OutfitAccent = Color3.fromRGB(228, 232, 245),
-		PantsColor = Color3.fromRGB(28, 32, 50),
+		HairColor = UnitColors.JJK_Inumaki.HairColor,
+		EyeColor = UnitColors.JJK_Inumaki.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Inumaki.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Inumaki.OutfitAccent,
+		PantsColor = UnitColors.JJK_Inumaki.PantsColor,
 		HairStyle = "YutaMessyParted",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "None",
@@ -706,11 +708,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Megumi = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(24, 28, 44),
-		EyeColor = Color3.fromRGB(34, 132, 168),
-		OutfitPrimary = Color3.fromRGB(30, 36, 58),
-		OutfitAccent = Color3.fromRGB(245, 204, 72),
-		PantsColor = Color3.fromRGB(26, 30, 48),
+		HairColor = UnitColors.JJK_Megumi.HairColor,
+		EyeColor = UnitColors.JJK_Megumi.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Megumi.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Megumi.OutfitAccent,
+		PantsColor = UnitColors.JJK_Megumi.PantsColor,
 		HairStyle = "MegumiUrchinSpikes",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "None",
@@ -721,12 +723,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Megumi_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(36, 30, 68),
-		EyeColor = Color3.fromRGB(168, 110, 255),
+		HairColor = UnitColors.JJK_Megumi_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Megumi_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(22, 24, 44),
-		OutfitAccent = Color3.fromRGB(142, 86, 245),
-		PantsColor = Color3.fromRGB(20, 22, 38),
+		OutfitPrimary = UnitColors.JJK_Megumi_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Megumi_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Megumi_Evo.PantsColor,
 		HairStyle = "MegumiUrchinSpikes",
 		OutfitStyle = "JujutsuDark",
 		BackAccessory = "ShadowHalo",
@@ -737,11 +739,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Yuji = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(240, 128, 152),
-		EyeColor = Color3.fromRGB(146, 98, 68),
-		OutfitPrimary = Color3.fromRGB(30, 36, 56),
-		OutfitAccent = Color3.fromRGB(224, 68, 82),
-		PantsColor = Color3.fromRGB(30, 36, 56),
+		HairColor = UnitColors.JJK_Yuji.HairColor,
+		EyeColor = UnitColors.JJK_Yuji.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Yuji.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Yuji.OutfitAccent,
+		PantsColor = UnitColors.JJK_Yuji.PantsColor,
 		HairStyle = "YujiPinkUndercut",
 		OutfitStyle = "JujutsuRedHood",
 		BackAccessory = "None",
@@ -750,12 +752,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Yuji_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(245, 118, 146),
-		EyeColor = Color3.fromRGB(255, 86, 108),
+		HairColor = UnitColors.JJK_Yuji_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Yuji_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(26, 24, 38),
-		OutfitAccent = Color3.fromRGB(242, 54, 72),
-		PantsColor = Color3.fromRGB(26, 24, 38),
+		OutfitPrimary = UnitColors.JJK_Yuji_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Yuji_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Yuji_Evo.PantsColor,
 		HairStyle = "YujiPinkUndercut",
 		OutfitStyle = "JujutsuRedHood",
 		BackAccessory = "None",
@@ -764,13 +766,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Yuji_Evo2 = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(255, 168, 188),
+		HairColor = UnitColors.JJK_Yuji_Evo2.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(255, 224, 148),
+		EyeColor = UnitColors.JJK_Yuji_Evo2.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(30, 22, 42),
-		OutfitAccent = Color3.fromRGB(255, 58, 92),
-		PantsColor = Color3.fromRGB(24, 18, 34),
+		OutfitPrimary = UnitColors.JJK_Yuji_Evo2.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Yuji_Evo2.OutfitAccent,
+		PantsColor = UnitColors.JJK_Yuji_Evo2.PantsColor,
 		HairStyle = "YujiPinkUndercut",
 		OutfitStyle = "JujutsuRedHood",
 		BackAccessory = "None",
@@ -779,11 +781,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Yuta = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(22, 24, 34),
-		EyeColor = Color3.fromRGB(38, 46, 68),
-		OutfitPrimary = Color3.fromRGB(238, 242, 248),
-		OutfitAccent = Color3.fromRGB(32, 36, 48),
-		PantsColor = Color3.fromRGB(28, 32, 44),
+		HairColor = UnitColors.JJK_Yuta.HairColor,
+		EyeColor = UnitColors.JJK_Yuta.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Yuta.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Yuta.OutfitAccent,
+		PantsColor = UnitColors.JJK_Yuta.PantsColor,
 		HairStyle = "YutaMessyParted",
 		OutfitStyle = "JujutsuWhite",
 		BackAccessory = "YutaKatana",
@@ -792,12 +794,12 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Yuta_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(22, 24, 36),
-		EyeColor = Color3.fromRGB(192, 108, 255),
+		HairColor = UnitColors.JJK_Yuta_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Yuta_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(248, 248, 255),
-		OutfitAccent = Color3.fromRGB(168, 78, 245),
-		PantsColor = Color3.fromRGB(28, 30, 44),
+		OutfitPrimary = UnitColors.JJK_Yuta_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Yuta_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Yuta_Evo.PantsColor,
 		HairStyle = "YutaMessyParted",
 		OutfitStyle = "JujutsuWhite",
 		BackAccessory = "RikaHalo",
@@ -805,13 +807,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FramingDistMult = 1.08,
 		FierceBrows = true,
 	},
-	JJK_Gojo = {
+	Gojo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(236, 242, 252),
-		EyeColor = Color3.fromRGB(110, 214, 255),
-		OutfitPrimary = Color3.fromRGB(26, 32, 48),
-		OutfitAccent = Color3.fromRGB(245, 204, 72),
-		PantsColor = Color3.fromRGB(22, 26, 40),
+		HairColor = UnitColors.Gojo.HairColor,
+		EyeColor = UnitColors.Gojo.EyeColor,
+		OutfitPrimary = UnitColors.Gojo.OutfitPrimary,
+		OutfitAccent = UnitColors.Gojo.OutfitAccent,
+		PantsColor = UnitColors.Gojo.PantsColor,
 		HairStyle = "GojoWhiteSpikes",
 		OutfitStyle = "JujutsuTeacher",
 		BackAccessory = "None",
@@ -823,13 +825,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Gojo_Evo = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(242, 248, 255),
+		HairColor = UnitColors.JJK_Gojo_Evo.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(92, 224, 255),
+		EyeColor = UnitColors.JJK_Gojo_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(28, 38, 62),
-		OutfitAccent = Color3.fromRGB(168, 92, 255),
-		PantsColor = Color3.fromRGB(24, 30, 48),
+		OutfitPrimary = UnitColors.JJK_Gojo_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Gojo_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Gojo_Evo.PantsColor,
 		HairStyle = "GojoWhiteSpikes",
 		OutfitStyle = "JujutsuTeacher",
 		BackAccessory = "None",
@@ -841,13 +843,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Gojo_Evo2 = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(250, 252, 255),
+		HairColor = UnitColors.JJK_Gojo_Evo2.HairColor,
 		HairNeon = true,
-		EyeColor = Color3.fromRGB(145, 224, 255),
+		EyeColor = UnitColors.JJK_Gojo_Evo2.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(32, 42, 72),
-		OutfitAccent = Color3.fromRGB(238, 168, 255),
-		PantsColor = Color3.fromRGB(24, 30, 52),
+		OutfitPrimary = UnitColors.JJK_Gojo_Evo2.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Gojo_Evo2.OutfitAccent,
+		PantsColor = UnitColors.JJK_Gojo_Evo2.PantsColor,
 		HairStyle = "GojoWhiteSpikes",
 		OutfitStyle = "JujutsuTeacher",
 		BackAccessory = "None",
@@ -857,14 +859,14 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		FierceBrows = false,
 		HasGrin = true,
 	},
-	JJK_Sukuna = {
+	Sukuna = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(235, 118, 138),
-		EyeColor = Color3.fromRGB(228, 42, 58),
+		HairColor = UnitColors.Sukuna.HairColor,
+		EyeColor = UnitColors.Sukuna.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(242, 238, 235),
-		OutfitAccent = Color3.fromRGB(28, 26, 36),
-		PantsColor = Color3.fromRGB(28, 26, 36),
+		OutfitPrimary = UnitColors.Sukuna.OutfitPrimary,
+		OutfitAccent = UnitColors.Sukuna.OutfitAccent,
+		PantsColor = UnitColors.Sukuna.PantsColor,
 		HairStyle = "SukunaSweptSpikes",
 		OutfitStyle = "SukunaKimono",
 		BackAccessory = "None",
@@ -876,13 +878,13 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 		HasGrin = true,
 	},
 	JJK_Sukuna_Evo = {
-		SkinColor = Color3.fromRGB(245, 206, 182),
-		HairColor = Color3.fromRGB(245, 108, 128),
-		EyeColor = Color3.fromRGB(255, 58, 72),
+		SkinColor = UnitColors.JJK_Sukuna_Evo.SkinColor,
+		HairColor = UnitColors.JJK_Sukuna_Evo.HairColor,
+		EyeColor = UnitColors.JJK_Sukuna_Evo.EyeColor,
 		EyeNeon = true,
-		OutfitPrimary = Color3.fromRGB(32, 24, 34),
-		OutfitAccent = Color3.fromRGB(220, 48, 62),
-		PantsColor = Color3.fromRGB(24, 20, 28),
+		OutfitPrimary = UnitColors.JJK_Sukuna_Evo.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Sukuna_Evo.OutfitAccent,
+		PantsColor = UnitColors.JJK_Sukuna_Evo.PantsColor,
 		HairStyle = "SukunaSweptSpikes",
 		OutfitStyle = "SukunaKimono",
 		BackAccessory = "None",
@@ -895,11 +897,11 @@ local UNIT_VISUAL_SPECS: { [string]: UnitVisualSpec } = {
 	},
 	JJK_Toji_Craft = {
 		SkinColor = SKIN_DEFAULT,
-		HairColor = Color3.fromRGB(20, 22, 28),
-		EyeColor = Color3.fromRGB(38, 108, 86),
-		OutfitPrimary = Color3.fromRGB(36, 40, 50),
-		OutfitAccent = Color3.fromRGB(168, 224, 255),
-		PantsColor = Color3.fromRGB(238, 240, 245),
+		HairColor = UnitColors.JJK_Toji_Craft.HairColor,
+		EyeColor = UnitColors.JJK_Toji_Craft.EyeColor,
+		OutfitPrimary = UnitColors.JJK_Toji_Craft.OutfitPrimary,
+		OutfitAccent = UnitColors.JJK_Toji_Craft.OutfitAccent,
+		PantsColor = UnitColors.JJK_Toji_Craft.PantsColor,
 		HairStyle = "TojiStraightBangs",
 		OutfitStyle = "TojiTightShirt",
 		BackAccessory = "TojiWormSpear",
@@ -1060,15 +1062,15 @@ local function getFallbackSpec(unitId: string): UnitVisualSpec
 		return existing
 	end
 	local def = GameConfig.Units[unitId]
-	local primary = if def then def.PrimaryColor else Color3.fromRGB(92, 148, 224)
-	local accent = if def then def.AccentColor else Color3.fromRGB(250, 204, 72)
+	local primary = if def then def.PrimaryColor else Portrait.Primary
+	local accent = if def then def.AccentColor else Portrait.Accent
 	return {
 		SkinColor = SKIN_DEFAULT,
 		HairColor = accent,
-		EyeColor = Color3.fromRGB(28, 34, 48),
+		EyeColor = Portrait.Eyes,
 		OutfitPrimary = primary,
 		OutfitAccent = accent,
-		PantsColor = Color3.fromRGB(36, 40, 52),
+		PantsColor = Portrait.Pants,
 		HairStyle = "GohanSweptBang",
 		OutfitStyle = "GiOrangeBlue",
 		BackAccessory = "None",
@@ -1106,10 +1108,10 @@ local function createViewport(targetFrame: GuiObject, name: string, fov: number,
 	vf.Size = UDim2.fromScale(1, 1)
 	vf.BackgroundTransparency = 1
 	vf.BorderSizePixel = 0
-	vf.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	vf.ImageColor3 = Portrait.White
 	vf.ImageTransparency = 0
-	vf.Ambient = Color3.fromRGB(168, 176, 198)
-	vf.LightColor = Color3.fromRGB(255, 248, 234)
+	vf.Ambient = Portrait.Ambient
+	vf.LightColor = Portrait.Light
 	vf.LightDirection = Vector3.new(-0.32, -0.45, 0.83)
 	vf.ZIndex = targetFrame.ZIndex
 	vf:SetAttribute(MANAGED_ATTR, true)
@@ -1147,11 +1149,11 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 	local eyeMat = if spec.EyeNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic
 	local browColor = spec.BrowColor or spec.HairColor
 	if spec.HairStyle == "Bald" or spec.HairStyle == "LawSpottedHat" or spec.HairStyle == "StrawHatMessy" then
-		browColor = Color3.fromRGB(24, 24, 30)
+		browColor = Portrait.BrowDark
 	elseif spec.HairStyle == "TrunksCenterPart" then
-		browColor = Color3.fromRGB(122, 92, 168)
+		browColor = Portrait.BrowViolet
 	elseif spec.HairStyle == "YujiPinkUndercut" or spec.HairStyle == "SukunaSweptSpikes" then
-		browColor = Color3.fromRGB(120, 48, 62)
+		browColor = Portrait.BrowCrimson
 	end
 
 	-- Special cases: Gojo Blindfold hides eyes & eyebrows
@@ -1161,14 +1163,14 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 			"BlindfoldFront",
 			Vector3.new(headSize.X + 0.08, 0.44 * sy, headSize.Z + 0.08),
 			headCF * CFrame.new(0, 0.06 * sy, 0),
-			Color3.fromRGB(18, 20, 26)
+			Portrait.Blindfold
 		)
 		makePart(
 			folder,
 			"BlindfoldRidge",
 			Vector3.new(headSize.X + 0.11, 0.07 * sy, 0.04),
 			onFace(0, 0.24, 0.045),
-			Color3.fromRGB(36, 40, 52)
+			Portrait.Pants
 		)
 	else
 		-- Left eye (character right = +X, viewer left) & Right eye (-X, viewer right)
@@ -1212,7 +1214,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 					"Sclera",
 					Vector3.new(0.28 * sx, 0.18 * sy, 0.02),
 					onFace(eyeX, eyeY, 0.012),
-					Color3.fromRGB(250, 252, 255)
+					Portrait.Sclera
 				)
 				-- Iris
 				makePart(
@@ -1224,7 +1226,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 					eyeMat
 				)
 				-- Pupil
-				if not (spec.EyeColor == Color3.fromRGB(240, 255, 240)) then
+				if not (spec.EyeColor == Portrait.PaleIris) then
 					makePart(
 						folder,
 						"Pupil",
@@ -1239,7 +1241,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 					"Catchlight",
 					Vector3.new(0.045 * sx, 0.045 * sy, 0.032),
 					onFace(eyeX + 0.04, eyeY + 0.045, 0.026),
-					Color3.fromRGB(255, 255, 255),
+					Portrait.White,
 					Enum.Material.Neon
 				)
 				-- Lower lash accent
@@ -1248,7 +1250,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 					"LowerLash",
 					Vector3.new(0.20 * sx, 0.022 * sy, 0.02),
 					onFace(eyeX, eyeY - 0.095, 0.014),
-					Color3.fromRGB(80, 66, 62)
+					Portrait.FaceShadow
 				)
 			end
 		end
@@ -1269,14 +1271,14 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 			"Snout",
 			Vector3.new(0.46 * sx, 0.28 * sy, 0.18),
 			onFace(0, -0.24, 0.06),
-			Color3.fromRGB(238, 206, 174)
+			Portrait.SkinHighlight
 		)
 		makeSphereMeshPart(
 			folder,
 			"BlueNose",
 			Vector3.new(0.22 * sx, 0.17 * sy, 0.16),
 			onFace(0, -0.16, 0.14),
-			Color3.fromRGB(56, 152, 232)
+			Portrait.Azure
 		)
 	elseif spec.FaceFeature == "PandaFace" then
 		for _, side in ipairs({ -1, 1 }) do
@@ -1285,7 +1287,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"PandaPatch",
 				Vector3.new(0.40 * sx, 0.34 * sy, 0.02),
 				onFace(0.29 * side, -0.01, 0.008, 8 * side),
-				Color3.fromRGB(28, 30, 38)
+				Portrait.Ink
 			)
 		end
 		makePart(
@@ -1293,7 +1295,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 			"PandaNose",
 			Vector3.new(0.24 * sx, 0.16 * sy, 0.10),
 			onFace(0, -0.19, 0.04),
-			Color3.fromRGB(28, 30, 38)
+			Portrait.Ink
 		)
 	else
 		makePart(
@@ -1301,7 +1303,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 			"NoseShadow",
 			Vector3.new(0.065 * sx, 0.11 * sy, 0.045),
 			onFace(0.015, -0.18, 0.018),
-			spec.SkinColor:Lerp(Color3.fromRGB(120, 72, 54), 0.32)
+			spec.SkinColor:Lerp(Portrait.SkinShade, 0.32)
 		)
 	end
 
@@ -1312,7 +1314,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 			"GrinFill",
 			Vector3.new(0.36 * sx, 0.10 * sy, 0.025),
 			onFace(0, -0.37, 0.016, 4),
-			Color3.fromRGB(248, 250, 255)
+			Portrait.Ivory
 		)
 		makePart(
 			folder,
@@ -1350,18 +1352,18 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 					0.065 * sx,
 					0.025,
 					onFace(0.08 * col, 0.31 + row * 0.11, 0.014),
-					Color3.fromRGB(92, 46, 28)
+					Portrait.MarkBrown
 				)
 			end
 		end
 	elseif feat == "TienThirdEye" then
 		makePart(folder, "ThirdEyeBorder", Vector3.new(0.16 * sx, 0.24 * sy, 0.02), onFace(0, 0.38, 0.012), OUTLINE_DARK)
-		makePart(folder, "ThirdEyeSclera", Vector3.new(0.12 * sx, 0.18 * sy, 0.024), onFace(0, 0.38, 0.016), Color3.fromRGB(252, 252, 255))
+		makePart(folder, "ThirdEyeSclera", Vector3.new(0.12 * sx, 0.18 * sy, 0.024), onFace(0, 0.38, 0.016), Portrait.PureWhite)
 		makePart(folder, "ThirdEyePupil", Vector3.new(0.07 * sx, 0.10 * sy, 0.028), onFace(0, 0.38, 0.020), OUTLINE_DARK)
 	elseif feat == "YamchaScars" then
-		makePart(folder, "CheekScar", Vector3.new(0.20 * sx, 0.03 * sy, 0.02), onFace(-0.34, -0.24, 0.015, -35), Color3.fromRGB(168, 78, 72))
-		makePart(folder, "CheekScar2", Vector3.new(0.18 * sx, 0.03 * sy, 0.02), onFace(-0.34, -0.24, 0.015, 55), Color3.fromRGB(168, 78, 72))
-		makePart(folder, "BrowScar", Vector3.new(0.16 * sx, 0.03 * sy, 0.02), onFace(0.28, 0.32, 0.015, 28), Color3.fromRGB(168, 78, 72))
+		makePart(folder, "CheekScar", Vector3.new(0.20 * sx, 0.03 * sy, 0.02), onFace(-0.34, -0.24, 0.015, -35), Portrait.Scar)
+		makePart(folder, "CheekScar2", Vector3.new(0.18 * sx, 0.03 * sy, 0.02), onFace(-0.34, -0.24, 0.015, 55), Portrait.Scar)
+		makePart(folder, "BrowScar", Vector3.new(0.16 * sx, 0.03 * sy, 0.02), onFace(0.28, 0.32, 0.015, 28), Portrait.Scar)
 	elseif feat == "PiccoloFeatures" then
 		for _, side in ipairs({ -1, 1 }) do
 			-- Pointed Namekian ears
@@ -1387,7 +1389,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 		makePart(folder, "Stitch1", Vector3.new(0.025 * sx, 0.08 * sy, 0.02), onFace(-0.34, -0.17, 0.016, 15), OUTLINE_DARK)
 		makePart(folder, "Stitch2", Vector3.new(0.025 * sx, 0.08 * sy, 0.02), onFace(-0.26, -0.17, 0.016, 15), OUTLINE_DARK)
 	elseif feat == "ZoroEyeScar" then
-		makePart(folder, "ZoroScar", Vector3.new(0.04 * sx, 0.56 * sy, 0.024), onFace(-0.29, -0.02, 0.02, -8), Color3.fromRGB(162, 68, 62))
+		makePart(folder, "ZoroScar", Vector3.new(0.04 * sx, 0.56 * sy, 0.024), onFace(-0.29, -0.02, 0.02, -8), Portrait.CheekScar)
 		-- 3 gold earrings on left ear (-X)
 		for i = 0, 2 do
 			makePart(
@@ -1395,7 +1397,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"Earring",
 				Vector3.new(0.04, 0.14, 0.04),
 				headCF * CFrame.new(-0.74 * sx, (-0.12 - i * 0.07) * sy, -0.05 + i * 0.06),
-				Color3.fromRGB(250, 204, 52)
+				Portrait.EarringGold
 			)
 		end
 	elseif feat == "ShanksTripleScar" then
@@ -1405,7 +1407,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"ShanksScar",
 				Vector3.new(0.032 * sx, 0.48 * sy, 0.022),
 				onFace(-0.29 + i * 0.08, 0.02, 0.018, 12),
-				Color3.fromRGB(168, 52, 52)
+				Portrait.Crimson
 			)
 		end
 	elseif feat == "SanjiSwirlBrow" then
@@ -1419,7 +1421,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"SixEyesGlow",
 				Vector3.new(0.22 * sx, 0.20 * sy, 0.015),
 				onFace(0.29 * side, -0.02, 0.016),
-				Color3.fromRGB(186, 240, 255),
+				Portrait.Frost,
 				Enum.Material.Neon,
 				0.35
 			)
@@ -1432,7 +1434,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 		for _, side in ipairs({ -1, 1 }) do
 			-- Second lower eye slits
 			makePart(folder, "SubEyeLine", Vector3.new(0.22 * sx, 0.036 * sy, 0.022), onFace(0.30 * side, -0.19, 0.018, 10 * side), OUTLINE_DARK)
-			makePart(folder, "SubEyeIris", Vector3.new(0.08 * sx, 0.045 * sy, 0.025), onFace(0.30 * side, -0.19, 0.022), Color3.fromRGB(235, 42, 58), Enum.Material.Neon)
+			makePart(folder, "SubEyeIris", Vector3.new(0.08 * sx, 0.045 * sy, 0.025), onFace(0.30 * side, -0.19, 0.022), Portrait.SubEye, Enum.Material.Neon)
 			-- Side cheek markings
 			makePart(folder, "CheekMark", Vector3.new(0.08 * sx, 0.22 * sy, 0.02), onFace(0.55 * side, -0.26, 0.014, -14 * side), OUTLINE_DARK)
 		end
@@ -1443,7 +1445,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"HeianPlate",
 				Vector3.new(0.58 * sx, 0.92 * sy, 0.20),
 				headCF * CFrame.new(-0.46 * sx, 0.08 * sy, frontZ + 0.06),
-				Color3.fromRGB(224, 214, 198)
+				Portrait.Bone
 			)
 		end
 	elseif feat == "YujiCheekSlits" then
@@ -1457,7 +1459,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"Lens",
 				Vector3.new(0.34 * sx, 0.22 * sy, 0.05),
 				onFace(0.28 * side, 0.01, 0.045),
-				Color3.fromRGB(52, 168, 128),
+				Portrait.Jade,
 				Enum.Material.Glass,
 				0.15
 			)
@@ -1466,12 +1468,12 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"FrameRim",
 				Vector3.new(0.36 * sx, 0.04 * sy, 0.055),
 				onFace(0.28 * side, 0.11, 0.046),
-				Color3.fromRGB(224, 196, 98)
+				Portrait.Brass
 			)
 		end
-		makePart(folder, "Bridge", Vector3.new(0.22 * sx, 0.04 * sy, 0.05), onFace(0, 0.04, 0.046), Color3.fromRGB(224, 196, 98))
+		makePart(folder, "Bridge", Vector3.new(0.22 * sx, 0.04 * sy, 0.05), onFace(0, 0.04, 0.046), Portrait.Brass)
 	elseif feat == "TojiLipScar" then
-		makePart(folder, "LipScar", Vector3.new(0.03 * sx, 0.14 * sy, 0.02), onFace(0.15, -0.40, 0.018, -14), Color3.fromRGB(168, 72, 72))
+		makePart(folder, "LipScar", Vector3.new(0.03 * sx, 0.14 * sy, 0.02), onFace(0.15, -0.40, 0.018, -14), Portrait.LipScar)
 	elseif feat == "VegitoPotara" then
 		for _, side in ipairs({ -1, 1 }) do
 			makeSphereMeshPart(
@@ -1479,7 +1481,7 @@ local function buildAnimeFace(parent: Instance, headCF: CFrame, headSize: Vector
 				"Potara",
 				Vector3.new(0.18, 0.22, 0.18),
 				headCF * CFrame.new(0.74 * side * sx, -0.22 * sy, -0.02),
-				Color3.fromRGB(255, 212, 48),
+				Portrait.Yellow,
 				Enum.Material.Neon
 			)
 		end
@@ -1588,9 +1590,9 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 		addTriangularSpike(folder, atHead(-0.22, 0.50, -0.68, -166, 0, 16), 0.34, 0.44, 0.16, c, mat)
 		addTriangularSpike(folder, atHead(0.22, 0.50, -0.68, -166, 0, -18), 0.34, 0.44, 0.16, c, mat)
 		local hatCF = atHead(0, 0.56, 0.06, -12, 0, 0)
-		local strawGold = Color3.fromRGB(245, 206, 82)
+		local strawGold = Portrait.Straw
 		makeCylinderY(folder, "HatBrim", 2.75 * sx, 0.12, hatCF, strawGold)
-		makeCylinderY(folder, "HatBand", 1.70 * sx, 0.24, hatCF * CFrame.new(0, 0.16, 0), Color3.fromRGB(224, 42, 48))
+		makeCylinderY(folder, "HatBand", 1.70 * sx, 0.24, hatCF * CFrame.new(0, 0.16, 0), Portrait.HatBand)
 		makeSphereMeshPart(folder, "HatDome", Vector3.new(1.62 * sx, 0.78 * sy, 1.62 * sz), hatCF * CFrame.new(0, 0.32, 0), strawGold)
 	elseif style == "LuffyNikaCloud" then
 		addBaseCap(0.46, 0.96)
@@ -1613,7 +1615,7 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 				"Hagoromo",
 				Vector3.new(0.62, 0.48, 0.48),
 				headCF * CFrame.new(i * 0.46 * sx, -0.62 * sy + math.abs(i) * 0.12, 0.25),
-				Color3.fromRGB(248, 250, 255),
+				Portrait.Ivory,
 				Enum.Material.Neon,
 				0.12
 			)
@@ -1621,8 +1623,8 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 	elseif style == "ZoroMossSpikes" or style == "ZoroBandana" then
 		addBaseCap(0.46, 0.88)
 		if style == "ZoroBandana" then
-			makePart(folder, "Bandana", Vector3.new(1.52 * sx, 0.68 * sy, 1.48 * sz), atHead(0, 0.56, 0), Color3.fromRGB(26, 36, 32))
-			addTriangularSpike(folder, atHead(-0.72, 0.48, 0.58, 20, 0, 65), 0.36, 0.62, 0.20, Color3.fromRGB(26, 36, 32))
+			makePart(folder, "Bandana", Vector3.new(1.52 * sx, 0.68 * sy, 1.48 * sz), atHead(0, 0.56, 0), Portrait.Bandana)
+			addTriangularSpike(folder, atHead(-0.72, 0.48, 0.58, 20, 0, 65), 0.36, 0.62, 0.20, Portrait.Bandana)
 		else
 			for i = -2, 2 do
 				addTriangularSpike(folder, atHead(i * 0.32, 0.72 - math.abs(i) * 0.05, -0.06, 6, 0, -i * 16), 0.46, 0.68, 0.42, c, mat)
@@ -1635,8 +1637,8 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 		addTriangularSpike(folder, atHead(0.24, 0.58, -0.68, -166, 0, -18), 0.34, 0.52, 0.18, c, mat)
 	elseif style == "LawSpottedHat" then
 		addBaseCap(0.32, 0.86)
-		local hatWhite = Color3.fromRGB(246, 248, 252)
-		local hatDark = Color3.fromRGB(28, 32, 42)
+		local hatWhite = Portrait.HatWhite
+		local hatDark = Portrait.HatDark
 		makeCylinderY(folder, "FluffyBrim", 2.04 * sx, 0.46 * sy, atHead(0, 0.50, -0.02), hatWhite)
 		makeSphereMeshPart(folder, "HatCrown", Vector3.new(1.88 * sx, 0.92 * sy, 1.88 * sz), atHead(0, 0.78, 0.02), hatWhite)
 		-- Spotted leopard/cow pattern dots on hat
@@ -1652,7 +1654,7 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 	elseif style == "KaidoHornsMane" then
 		addBaseCap(0.48, 1.56)
 		-- Giant curved pale-grey dragon horns sweeping outward & upward
-		local hornColor = if spec.HairNeon then Color3.fromRGB(255, 224, 128) else Color3.fromRGB(224, 226, 232)
+		local hornColor = if spec.HairNeon then Portrait.HornGold else Portrait.HornSilver
 		for _, side in ipairs({ -1, 1 }) do
 			makePart(folder, "HornBase", Vector3.new(0.34, 0.74, 0.34), atHead(0.76 * side, 0.64, -0.08, -10, 0, -56 * side), hornColor, mat)
 			addTriangularSpike(folder, atHead(1.18 * side, 0.94, -0.22, -16, 0, -14 * side), 0.32, 0.88, 0.32, hornColor, mat)
@@ -1668,19 +1670,19 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 			makeSphereMeshPart(folder, "Curl", Vector3.new(0.62, 0.56, 0.56), atHead(i * 0.32, 0.72, 0.04), c)
 		end
 		-- Sniper goggles on forehead
-		makePart(folder, "GoggleStrap", Vector3.new(1.56 * sx, 0.16 * sy, 1.46 * sz), atHead(0, 0.42, 0), Color3.fromRGB(58, 128, 62))
+		makePart(folder, "GoggleStrap", Vector3.new(1.56 * sx, 0.16 * sy, 1.46 * sz), atHead(0, 0.42, 0), Portrait.GoggleStrap)
 		for _, side in ipairs({ -1, 1 }) do
-			makeCylinderZ(folder, "GoggleRim", 0.38, 0.14, atHead(0.30 * side, 0.46, -0.72), Color3.fromRGB(48, 56, 68))
-			makeCylinderZ(folder, "GoggleGlass", 0.28, 0.16, atHead(0.30 * side, 0.46, -0.74), Color3.fromRGB(168, 228, 255))
+			makeCylinderZ(folder, "GoggleRim", 0.38, 0.14, atHead(0.30 * side, 0.46, -0.72), Portrait.GoggleRim)
+			makeCylinderZ(folder, "GoggleGlass", 0.28, 0.16, atHead(0.30 * side, 0.46, -0.74), Portrait.Lens)
 		end
 	elseif style == "ChopperPinkHat" then
-		local hatPink = Color3.fromRGB(238, 124, 166)
-		local antlerCol = Color3.fromRGB(132, 86, 54)
+		local hatPink = Portrait.HatPink
+		local antlerCol = Portrait.Antler
 		makeCylinderY(folder, "ChopperBrim", 2.24 * sx, 0.18, atHead(0, 0.48, 0), hatPink)
 		makeCylinderY(folder, "ChopperCrown", 1.56 * sx, 1.06, atHead(0, 1.02, 0), hatPink)
 		-- White X emblem on hat front
-		makePart(folder, "HatX1", Vector3.new(0.52, 0.12, 0.08), atHead(0, 0.92, -0.78, 0, 0, 42), Color3.fromRGB(252, 252, 255))
-		makePart(folder, "HatX2", Vector3.new(0.52, 0.12, 0.08), atHead(0, 0.92, -0.78, 0, 0, -42), Color3.fromRGB(252, 252, 255))
+		makePart(folder, "HatX1", Vector3.new(0.52, 0.12, 0.08), atHead(0, 0.92, -0.78, 0, 0, 42), Portrait.PureWhite)
+		makePart(folder, "HatX2", Vector3.new(0.52, 0.12, 0.08), atHead(0, 0.92, -0.78, 0, 0, -42), Portrait.PureWhite)
 		-- Antlers on left & right
 		for _, side in ipairs({ -1, 1 }) do
 			makePart(folder, "AntlerMain", Vector3.new(0.14, 0.72, 0.14), atHead(0.92 * side, 0.44, 0, 0, 0, -42 * side), antlerCol)
@@ -1700,8 +1702,8 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 	elseif style == "RogerCaptainHat" then
 		addBaseCap(0.38, 1.02)
 		-- Iconic Pirate King Bicorne hat (black & gold trim)
-		local hatBlack = Color3.fromRGB(26, 28, 38)
-		local hatGold = Color3.fromRGB(250, 204, 64)
+		local hatBlack = Portrait.HatBlack
+		local hatGold = Portrait.HatGold
 		makePart(folder, "BicorneBase", Vector3.new(2.58 * sx, 0.64 * sy, 1.46 * sz), atHead(0, 0.68, -0.04, -8, 0, 0), hatBlack)
 		makePart(folder, "BicorneTrim", Vector3.new(2.64 * sx, 0.12 * sy, 1.50 * sz), atHead(0, 0.98, -0.04, -8, 0, 0), hatGold)
 		makeCylinderZ(folder, "SkullEmblem", 0.36, 0.12, atHead(0, 0.68, -0.78), hatGold)
@@ -1725,7 +1727,7 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 		end
 		-- Dark shaved undercut side accents
 		for _, side in ipairs({ -1, 1 }) do
-			makePart(folder, "Undercut", Vector3.new(0.14, 0.42, 0.44), atHead(0.71 * side, 0.08, 0.14), Color3.fromRGB(32, 26, 36))
+			makePart(folder, "Undercut", Vector3.new(0.14, 0.42, 0.44), atHead(0.71 * side, 0.08, 0.14), Portrait.UndercutBrown)
 		end
 	elseif style == "YujiPinkUndercut" then
 		addBaseCap(0.44, 0.88)
@@ -1734,7 +1736,7 @@ local function buildAnimeHair(parent: Instance, headCF: CFrame, headSize: Vector
 		end
 		addTriangularSpike(folder, atHead(0.12, 0.60, -0.68, -154, 0, -10), 0.38, 0.48, 0.20, c, mat)
 		for _, side in ipairs({ -1, 1 }) do
-			makePart(folder, "Undercut", Vector3.new(0.14, 0.42, 0.44), atHead(0.71 * side, 0.08, 0.14), Color3.fromRGB(32, 24, 38))
+			makePart(folder, "Undercut", Vector3.new(0.14, 0.42, 0.44), atHead(0.71 * side, 0.08, 0.14), Portrait.UndercutPurple)
 		end
 	elseif style == "MegumiUrchinSpikes" then
 		addBaseCap(0.46, 0.96)
@@ -1813,7 +1815,7 @@ local function buildAnimeOutfit(
 
 	if style == "GiOrangeBlue" or style == "GiInvertedBlue" or style == "GiPurpleDemon" or style == "GiBlueTornUI" then
 		-- V-neck undershirt + crisp martial arts gi lapels + sash belt + sleeve trims!
-		local underCol = if style == "GiPurpleDemon" then Color3.fromRGB(28, 30, 44) else a
+		local underCol = if style == "GiPurpleDemon" then Portrait.Tunic else a
 		addTriangularSpike(folder, onChest(0, 1.00, 0.02) * CFrame.Angles(0, 0, math.rad(180)), 0.88 * sx, 0.78 * sy, 0.10, underCol)
 		-- Skin chest triangle above undershirt
 		addTriangularSpike(folder, onChest(0, 1.01, 0.04) * CFrame.Angles(0, 0, math.rad(180)), 0.58 * sx, 0.36 * sy, 0.10, spec.SkinColor)
@@ -1830,7 +1832,7 @@ local function buildAnimeOutfit(
 		makePart(folder, "GoldBelt", Vector3.new(2.08 * sx, 0.28 * sy, torsoSize.Z + 0.08), torsoCF * CFrame.new(0, -0.68 * sy, 0), a)
 	elseif style == "SaiyanArmor" or style == "SaiyanArmorEgo" then
 		-- Ribbed chestplate + gold shoulder straps + flared shoulder pauldrons
-		local strapCol = Color3.fromRGB(245, 198, 52)
+		local strapCol = Portrait.StrapGold
 		makePart(folder, "ArmorPlate", Vector3.new(1.86 * sx, 1.48 * sy, torsoSize.Z + 0.12), torsoCF * CFrame.new(0, 0.14 * sy, 0), p)
 		for _, side in ipairs({ -1, 1 }) do
 			makePart(folder, "GoldStrap", Vector3.new(0.32 * sx, 1.24 * sy, torsoSize.Z + 0.16), torsoCF * CFrame.new(0.46 * side * sx, 0.44 * sy, 0), strapCol)
@@ -1843,7 +1845,7 @@ local function buildAnimeOutfit(
 		makePart(folder, "DarkShirt", Vector3.new(0.62 * sx, 1.65 * sy, 0.10), onChest(0, 0.15, 0.03), a)
 		makePart(folder, "CollarL", Vector3.new(0.42 * sx, 0.42 * sy, 0.32), torsoCF * CFrame.new(0.58 * sx, 0.96 * sy, -0.26) * CFrame.Angles(0, 0, math.rad(-14)), p)
 		makePart(folder, "CollarR", Vector3.new(0.42 * sx, 0.42 * sy, 0.32), torsoCF * CFrame.new(-0.58 * sx, 0.96 * sy, -0.26) * CFrame.Angles(0, 0, math.rad(14)), p)
-		makePart(folder, "SwordStrap", Vector3.new(0.24 * sx, 2.20 * sy, torsoSize.Z + 0.10), torsoCF * CFrame.Angles(0, 0, math.rad(-38)), Color3.fromRGB(168, 72, 48))
+		makePart(folder, "SwordStrap", Vector3.new(0.24 * sx, 2.20 * sy, torsoSize.Z + 0.10), torsoCF * CFrame.Angles(0, 0, math.rad(-38)), Portrait.SwordStrap)
 	elseif style == "PiccoloCape" then
 		-- Signature wide stiff white Namekian cape + high white collar over purple gi!
 		makePart(folder, "CapeShoulders", Vector3.new(3.45 * sx, 0.62 * sy, 1.38), torsoCF * CFrame.new(0, 0.78 * sy, 0.08), p)
@@ -1854,42 +1856,42 @@ local function buildAnimeOutfit(
 		makePart(folder, "PurpleChest", Vector3.new(0.84 * sx, 1.48 * sy, 0.14), onChest(0, 0.10, 0.04), a)
 	elseif style == "BrolyPeltChest" then
 		-- Bare muscular chest with diagonal scar + green pelt waist + collar
-		makePart(folder, "ChestScar", Vector3.new(1.18 * sx, 0.08 * sy, 0.04), onChest(0.05, 0.36, 0.03, -24), Color3.fromRGB(178, 86, 82))
+		makePart(folder, "ChestScar", Vector3.new(1.18 * sx, 0.08 * sy, 0.04), onChest(0.05, 0.36, 0.03, -24), Portrait.ChestScar)
 		makePart(folder, "GreenPelt", Vector3.new(2.14 * sx, 0.68 * sy, torsoSize.Z + 0.14), torsoCF * CFrame.new(0, -0.68 * sy, 0), p)
 	elseif style == "LuffyOpenRed" or style == "LuffyNikaWhite" then
 		-- Open vest revealing skin chest + iconic X scar + waist sash!
 		makePart(folder, "OpenChest", Vector3.new(0.82 * sx, 1.42 * sy, 0.08), onChest(0, 0.22, 0.02), spec.SkinColor)
-		makePart(folder, "XScar1", Vector3.new(0.68 * sx, 0.08 * sy, 0.04), onChest(0, 0.26, 0.06, 42), Color3.fromRGB(168, 72, 72))
-		makePart(folder, "XScar2", Vector3.new(0.68 * sx, 0.08 * sy, 0.04), onChest(0, 0.26, 0.06, -42), Color3.fromRGB(168, 72, 72))
+		makePart(folder, "XScar1", Vector3.new(0.68 * sx, 0.08 * sy, 0.04), onChest(0, 0.26, 0.06, 42), Portrait.LipScar)
+		makePart(folder, "XScar2", Vector3.new(0.68 * sx, 0.08 * sy, 0.04), onChest(0, 0.26, 0.06, -42), Portrait.LipScar)
 		makePart(folder, "WaistSash", Vector3.new(2.08 * sx, 0.36 * sy, torsoSize.Z + 0.08), torsoCF * CFrame.new(0, -0.70 * sy, 0), a)
 		for row = 0, 1 do
-			makeCylinderZ(folder, "Btn", 0.14, 0.06, onChest(-0.48, 0.40 - row * 0.44, 0.04), Color3.fromRGB(250, 204, 62))
+			makeCylinderZ(folder, "Btn", 0.14, 0.06, onChest(-0.48, 0.40 - row * 0.44, 0.04), Portrait.Button)
 		end
 	elseif style == "ZoroCoatSash" then
 		makePart(folder, "ZoroChest", Vector3.new(0.74 * sx, 1.32 * sy, 0.08), onChest(0, 0.24, 0.02), spec.SkinColor)
-		makePart(folder, "ZoroChestScar", Vector3.new(0.88 * sx, 0.07 * sy, 0.04), onChest(0, 0.26, 0.06, -38), Color3.fromRGB(168, 72, 72))
+		makePart(folder, "ZoroChestScar", Vector3.new(0.88 * sx, 0.07 * sy, 0.04), onChest(0, 0.26, 0.06, -38), Portrait.LipScar)
 		makePart(folder, "RedSash", Vector3.new(2.10 * sx, 0.42 * sy, torsoSize.Z + 0.08), torsoCF * CFrame.new(0, -0.72 * sy, 0), a)
 	elseif style == "PirateCloakOpen" then
 		makePart(folder, "OpenShirt", Vector3.new(0.76 * sx, 1.56 * sy, 0.08), onChest(0, 0.18, 0.02), a)
 		makePart(folder, "CloakBack", Vector3.new(2.90 * sx, 2.15 * sy, 0.30), torsoCF * CFrame.new(0, 0.05 * sy, 0.56), p)
 		for _, side in ipairs({ -1, 1 }) do
-			makePart(folder, "Epaulet", Vector3.new(0.88 * sx, 0.22 * sy, 0.96), torsoCF * CFrame.new(1.24 * side * sx, 0.98 * sy, 0), Color3.fromRGB(250, 204, 64))
+			makePart(folder, "Epaulet", Vector3.new(0.88 * sx, 0.22 * sy, 0.96), torsoCF * CFrame.new(1.24 * side * sx, 0.98 * sy, 0), Portrait.HatGold)
 		end
 	elseif style == "LawHoodie" then
 		makePart(folder, "HoodCollar", Vector3.new(1.88 * sx, 0.36 * sy, 1.24), torsoCF * CFrame.new(0, 0.88 * sy, 0.04), a)
 		makePart(folder, "HeartEmblem", Vector3.new(0.56 * sx, 0.56 * sy, 0.06), onChest(0, 0.14, 0.04), a)
 	elseif style == "KaidoFurs" then
 		makePart(folder, "PurpleSash", Vector3.new(2.14 * sx, 0.52 * sy, torsoSize.Z + 0.12), torsoCF * CFrame.new(0, -0.66 * sy, 0), p)
-		makePart(folder, "RopeBelt", Vector3.new(2.22 * sx, 0.24 * sy, torsoSize.Z + 0.18), torsoCF * CFrame.new(0, -0.44 * sy, 0), Color3.fromRGB(236, 224, 186))
-		makePart(folder, "FeatherMantle", Vector3.new(2.90 * sx, 0.72 * sy, 1.32), torsoCF * CFrame.new(0, 0.74 * sy, 0.22), Color3.fromRGB(92, 48, 128))
+		makePart(folder, "RopeBelt", Vector3.new(2.22 * sx, 0.24 * sy, torsoSize.Z + 0.18), torsoCF * CFrame.new(0, -0.44 * sy, 0), Portrait.RopeBelt)
+		makePart(folder, "FeatherMantle", Vector3.new(2.90 * sx, 0.72 * sy, 1.32), torsoCF * CFrame.new(0, 0.74 * sy, 0.22), Portrait.FeatherMantle)
 	elseif style == "SanjiBlackSuit" or style == "NanamiTanSuit" then
 		addTriangularSpike(folder, onChest(0, 0.98, 0.02) * CFrame.Angles(0, 0, math.rad(180)), 0.64 * sx, 0.88 * sy, 0.08, a)
-		makePart(folder, "NeckTie", Vector3.new(0.18 * sx, 0.92 * sy, 0.06), onChest(0, 0.36, 0.05), if style == "NanamiTanSuit" then Color3.fromRGB(238, 212, 72) else Color3.fromRGB(22, 24, 34))
+		makePart(folder, "NeckTie", Vector3.new(0.18 * sx, 0.92 * sy, 0.06), onChest(0, 0.36, 0.05), if style == "NanamiTanSuit" then Portrait.TieGold else Portrait.TieBlack)
 	elseif style == "JujutsuDark" or style == "JujutsuWhite" or style == "JujutsuTeacher" or style == "JujutsuRedHood" then
 		-- High Jujutsu collar + gold button + optional red hood (Yuji)
 		local colColor = if style == "JujutsuRedHood" then a else p
 		makePart(folder, "HighCollar", Vector3.new(1.42 * sx, 0.34 * sy, 1.08), torsoCF * CFrame.new(0, 0.94 * sy, 0.02), colColor)
-		makeCylinderZ(folder, "JJKBtn", 0.16, 0.06, onChest(-0.22, 0.62, 0.04), Color3.fromRGB(250, 204, 72))
+		makeCylinderZ(folder, "JJKBtn", 0.16, 0.06, onChest(-0.22, 0.62, 0.04), Portrait.Accent)
 		makePart(folder, "ZipLine", Vector3.new(0.06 * sx, 1.68 * sy, 0.04), onChest(0, 0.02, 0.03), OUTLINE_DARK)
 	elseif style == "SukunaKimono" then
 		makePart(folder, "KimonoLapelL", Vector3.new(0.32 * sx, 1.56 * sy, 0.10), onChest(0.24, 0.16, 0.03, -24), a)
@@ -1913,38 +1915,38 @@ local function buildBackAccessory(parent: Instance, torsoCF: CFrame, spec: UnitV
 	if acc == "TrunksSword" or acc == "YutaKatana" or acc == "MiwaKatana" or acc == "LawKikoku" or acc == "ShanksGryphon" or acc == "RogerAceCutlass" or acc == "NanamiCleaver" then
 		-- Diagonal sword hilt rising behind right shoulder (+X, viewer top-left like Trunks in Image 2!)
 		local swordCF = torsoCF * CFrame.new(0.25, 0.15, 0.66) * CFrame.Angles(0, 0, math.rad(-34))
-		local scabbardCol = if acc == "LawKikoku" then Color3.fromRGB(122, 34, 48)
-			elseif acc == "NanamiCleaver" then Color3.fromRGB(238, 232, 214)
-			else Color3.fromRGB(48, 62, 118)
-		local guardCol = if acc == "LawKikoku" then Color3.fromRGB(246, 246, 250)
-			elseif acc == "TrunksSword" then Color3.fromRGB(245, 198, 56)
-			else Color3.fromRGB(224, 186, 68)
-		local hiltCol = if acc == "TrunksSword" then Color3.fromRGB(204, 48, 52) else Color3.fromRGB(32, 34, 44)
+		local scabbardCol = if acc == "LawKikoku" then Portrait.Kikoku
+			elseif acc == "NanamiCleaver" then Portrait.Cleaver
+			else Portrait.Scabbard
+		local guardCol = if acc == "LawKikoku" then Portrait.GuardWhite
+			elseif acc == "TrunksSword" then Portrait.GuardGold
+			else Portrait.GuardBrass
+		local hiltCol = if acc == "TrunksSword" then Portrait.HiltRed else Portrait.HiltBlack
 
 		makePart(folder, "Scabbard", Vector3.new(0.28, 3.6, 0.16), swordCF * CFrame.new(0, -0.5, 0), scabbardCol)
 		makePart(folder, "Crossguard", Vector3.new(0.88, 0.16, 0.26), swordCF * CFrame.new(0, 1.32, 0), guardCol)
 		makePart(folder, "Grip", Vector3.new(0.18, 0.78, 0.18), swordCF * CFrame.new(0, 1.76, 0), hiltCol)
 		makeSphereMeshPart(folder, "Pommel", Vector3.new(0.26, 0.26, 0.26), swordCF * CFrame.new(0, 2.20, 0), guardCol)
 	elseif acc == "ZoroThreeSwords" then
-		for i, col in ipairs({ Color3.fromRGB(245, 248, 255), Color3.fromRGB(168, 72, 232), Color3.fromRGB(214, 48, 56) }) do
+		for i, col in ipairs({ Portrait.KatanaWhite, Portrait.KatanaPurple, Portrait.KatanaRed }) do
 			local swordCF = torsoCF * CFrame.new(-0.85, -0.45 + (i - 2) * 0.22, 0.62) * CFrame.Angles(0, 0, math.rad(48 + i * 7))
-			makePart(folder, "KatanaScabbard", Vector3.new(0.18, 3.3, 0.14), swordCF, Color3.fromRGB(24, 28, 36))
+			makePart(folder, "KatanaScabbard", Vector3.new(0.18, 3.3, 0.14), swordCF, Portrait.KatanaSheath)
 			makePart(folder, "KatanaHilt", Vector3.new(0.14, 0.72, 0.14), swordCF * CFrame.new(0, 1.95, 0), col)
-			makeCylinderY(folder, "Tsuba", 0.36, 0.08, swordCF * CFrame.new(0, 1.62, 0), Color3.fromRGB(245, 204, 62))
+			makeCylinderY(folder, "Tsuba", 0.36, 0.08, swordCF * CFrame.new(0, 1.62, 0), Portrait.Tsuba)
 		end
 	elseif acc == "KaidoKanabo" then
 		local clubCF = torsoCF * CFrame.new(0.35, 0.35, 0.78) * CFrame.Angles(0, 0, math.rad(-28))
-		makeCylinderY(folder, "KanaboShaft", 0.56, 4.4, clubCF, Color3.fromRGB(52, 58, 72))
+		makeCylinderY(folder, "KanaboShaft", 0.56, 4.4, clubCF, Portrait.Kanabo)
 		for k = 1, 5 do
-			makePart(folder, "Spike", Vector3.new(0.76, 0.14, 0.14), clubCF * CFrame.new(0, 0.4 + k * 0.36, 0), Color3.fromRGB(203, 213, 225))
+			makePart(folder, "Spike", Vector3.new(0.76, 0.14, 0.14), clubCF * CFrame.new(0, 0.4 + k * 0.36, 0), Portrait.Spike)
 		end
 	elseif acc == "NamiClimaTact" then
 		local staffCF = torsoCF * CFrame.new(0.25, 0.15, 0.66) * CFrame.Angles(0, 0, math.rad(-32))
-		makeCylinderY(folder, "Staff", 0.16, 4.2, staffCF, Color3.fromRGB(56, 178, 245))
-		makeSphereMeshPart(folder, "StaffOrb", Vector3.new(0.42, 0.42, 0.42), staffCF * CFrame.new(0, 2.0, 0), Color3.fromRGB(250, 204, 62))
+		makeCylinderY(folder, "Staff", 0.16, 4.2, staffCF, Portrait.Staff)
+		makeSphereMeshPart(folder, "StaffOrb", Vector3.new(0.42, 0.42, 0.42), staffCF * CFrame.new(0, 2.0, 0), Portrait.Button)
 	elseif acc == "TojiWormSpear" then
 		-- Inventory Curse worm coiled diagonally across shoulder + Inverted Spear!
-		local wormCol = Color3.fromRGB(168, 128, 186)
+		local wormCol = Portrait.Worm
 		for i = -3, 3 do
 			makeSphereMeshPart(
 				folder,
@@ -1955,10 +1957,10 @@ local function buildBackAccessory(parent: Instance, torsoCF: CFrame, spec: UnitV
 			)
 		end
 		local spearCF = torsoCF * CFrame.new(0.35, 0.25, 0.68) * CFrame.Angles(0, 0, math.rad(-34))
-		makePart(folder, "SpearBlade", Vector3.new(0.34, 1.4, 0.12), spearCF * CFrame.new(0, 1.5, 0), Color3.fromRGB(218, 238, 255))
-		makePart(folder, "SpearHilt", Vector3.new(0.16, 1.1, 0.16), spearCF * CFrame.new(0, 0.4, 0), Color3.fromRGB(48, 52, 68))
+		makePart(folder, "SpearBlade", Vector3.new(0.34, 1.4, 0.12), spearCF * CFrame.new(0, 1.5, 0), Portrait.SpearBlade)
+		makePart(folder, "SpearHilt", Vector3.new(0.16, 1.1, 0.16), spearCF * CFrame.new(0, 0.4, 0), Portrait.SpearHilt)
 	elseif acc == "ShadowHalo" or acc == "RikaHalo" then
-		local haloCol = if acc == "ShadowHalo" then Color3.fromRGB(142, 86, 245) else Color3.fromRGB(216, 108, 255)
+		local haloCol = if acc == "ShadowHalo" then Portrait.ShadowHalo else Portrait.VioletHalo
 		makeCylinderZ(folder, "AuraRing", 3.6, 0.10, torsoCF * CFrame.new(0, 1.1, 0.95), haloCol, Enum.Material.Neon, 0.35)
 	end
 end
@@ -2053,8 +2055,8 @@ local function buildProceduralUnitTemplate(unitId: string, isBustOnly: boolean):
 
 	if not isBustOnly then
 		local bootCol = if spec.OutfitStyle == "SaiyanArmor" or spec.OutfitStyle == "SaiyanArmorEgo"
-			then Color3.fromRGB(244, 246, 252)
-			else Color3.fromRGB(28, 30, 40)
+			then Portrait.HairLight
+			else Portrait.HairDark
 		for _, legDef in ipairs({ { Prefix = "Left", Side = -1 }, { Prefix = "Right", Side = 1 } }) do
 			local xPos = 0.50 * legDef.Side * scale
 			makePart(model, legDef.Prefix .. "UpperLeg", Vector3.new(0.88, 0.92, 0.88) * scale, CFrame.new(xPos, 1.54 * scale, 0), spec.PantsColor)
@@ -2100,10 +2102,10 @@ local function sanitizeViewportParts(model: Model, defaultSkinColor: Color3)
 			if sa then
 				-- Preserve AlphaMode.Overlay base colors (e.g. Panda dark fur/limbs), brightening only near-black/Default PBR base tints
 				if sa.AlphaMode ~= Enum.AlphaMode.Overlay or (desc.Color.R + desc.Color.G + desc.Color.B) < 0.08 then
-					desc.Color = Color3.new(1, 1, 1)
+					desc.Color = Portrait.White
 				end
 			elseif desc.TextureID ~= "" and (desc.Color.R + desc.Color.G + desc.Color.B) < 0.08 then
-				desc.Color = Color3.new(1, 1, 1)
+				desc.Color = Portrait.White
 			end
 		elseif desc:IsA("SpecialMesh") then
 			if desc.TextureId ~= "" and desc.VertexColor.Magnitude < 0.05 then
@@ -2397,7 +2399,7 @@ local function attachInspectorPedestal(model: Model, scale: number)
 		5.0 * scale,
 		0.025,
 		CFrame.new(0, baseY - 0.03, 0),
-		Color3.fromRGB(14, 18, 28),
+		Portrait.Silhouette,
 		Enum.Material.SmoothPlastic,
 		0.56
 	)
@@ -2428,9 +2430,9 @@ local function attachInspectorPedestal(model: Model, scale: number)
 		end
 	end
 
-	local amberGold = Color3.fromRGB(204, 146, 52)
-	local softAmber = Color3.fromRGB(224, 174, 86)
-	local warmSparkle = Color3.fromRGB(236, 194, 114)
+	local amberGold = Portrait.AmberGold
+	local softAmber = Portrait.SoftAmber
+	local warmSparkle = Portrait.WarmSparkle
 
 	local outerR = 2.40 * scale
 	local innerR = 1.58 * scale
@@ -2542,8 +2544,8 @@ local ICON_ALIASES: { [string]: string } = {
 
 local function buildPotionFlask(parent: Instance, liquidColor: Color3, glintColor: Color3)
 	local rot = CFrame.Angles(math.rad(6), math.rad(-10), math.rad(-12))
-	local glass = Color3.fromRGB(224, 242, 254)
-	local cork = Color3.fromRGB(168, 108, 56)
+	local glass = Portrait.Glass
+	local cork = Portrait.Cork
 	-- Dark outline backing
 	makeSphereMeshPart(parent, "FlaskOutline", Vector3.new(2.26, 2.16, 1.50), rot * CFrame.new(0, -0.38, 0.14), OUTLINE_DARK)
 	-- Outer glass bulb + inner glowing elixir
@@ -2559,7 +2561,7 @@ end
 
 local function build3DStarGeometry(parent: Instance, radius: number, thickness: number, colors: { Color3 }, isNeon: boolean?)
 	local mat = if isNeon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	local centerCol = colors[1] or Color3.fromRGB(254, 240, 138)
+	local centerCol = colors[1] or Portrait.StarCenter
 	makeCylinderZ(parent, "StarCore", radius * 0.92, thickness * 1.15, CFrame.new(0, 0, 0), centerCol, mat)
 	makeCylinderZ(parent, "StarOutline", radius * 1.10, thickness * 0.60, CFrame.new(0, 0, 0.16), OUTLINE_DARK)
 
@@ -2580,9 +2582,9 @@ local function buildIconModel(canonicalType: string): Model
 	local m = Instance.new("Model")
 	m.Name = "Icon_" .. canonicalType
 
-	local goldBright = Color3.fromRGB(253, 224, 71)
-	local goldWarm = Color3.fromRGB(245, 158, 11)
-	local goldDeep = Color3.fromRGB(180, 83, 9)
+	local goldBright = Portrait.GoldBright
+	local goldWarm = Portrait.GoldWarm
+	local goldDeep = Portrait.GoldDeep
 
 	if canonicalType == "GoldCoin" then
 		local rot = CFrame.Angles(math.rad(6), math.rad(14), 0)
@@ -2595,10 +2597,10 @@ local function buildIconModel(canonicalType: string): Model
 		makePart(m, "C_Bot", Vector3.new(0.84, 0.30, 0.14), rot * CFrame.new(-0.04, -0.52, -0.34), goldDeep)
 	elseif canonicalType == "BlueDiamond" then
 		local rot = CFrame.Angles(math.rad(6), math.rad(12), 0)
-		local ice = Color3.fromRGB(186, 230, 253)
-		local sky = Color3.fromRGB(56, 189, 248)
-		local blue = Color3.fromRGB(14, 165, 233)
-		local deep = Color3.fromRGB(29, 78, 216)
+		local ice = Portrait.Ice
+		local sky = Portrait.Sky
+		local blue = Portrait.Blue
+		local deep = Portrait.DeepBlue
 		-- Top crown
 		makePart(m, "CrownCenter", Vector3.new(1.55, 0.85, 0.85), rot * CFrame.new(0, 0.72, 0), ice)
 		makeWedge(m, "CrownL", Vector3.new(0.85, 0.85, 0.65), rot * CFrame.new(-1.10, 0.72, 0) * CFrame.Angles(0, math.rad(90), 0), sky)
@@ -2607,11 +2609,11 @@ local function buildIconModel(canonicalType: string): Model
 		addTriangularSpike(m, rot * CFrame.new(0, 0.30, 0) * CFrame.Angles(0, 0, math.rad(180)), 2.84, 1.92, 0.82, deep)
 		addTriangularSpike(m, rot * CFrame.new(0, 0.30, -0.10) * CFrame.Angles(0, 0, math.rad(180)), 1.56, 1.92, 0.72, blue)
 		-- Glint at upper-left (+X)
-		makePart(m, "Glint", Vector3.new(0.28, 0.28, 0.16), rot * CFrame.new(0.55, 0.88, -0.44) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(255, 255, 255), Enum.Material.Neon)
+		makePart(m, "Glint", Vector3.new(0.28, 0.28, 0.16), rot * CFrame.new(0.55, 0.88, -0.44) * CFrame.Angles(0, 0, math.rad(45)), Portrait.White, Enum.Material.Neon)
 	elseif canonicalType == "FlameShard" then
-		local red = Color3.fromRGB(220, 38, 38)
-		local orange = Color3.fromRGB(249, 115, 22)
-		local core = Color3.fromRGB(253, 224, 71)
+		local red = Portrait.Red
+		local orange = Portrait.Orange
+		local core = Portrait.GoldBright
 		makeSphereMeshPart(m, "BaseOuter", Vector3.new(2.2, 2.0, 0.9), CFrame.new(0, -0.55, 0), red)
 		addTriangularSpike(m, CFrame.new(0, -0.25, 0) * CFrame.Angles(0, 0, math.rad(-8)), 2.1, 2.35, 0.85, orange)
 		addTriangularSpike(m, CFrame.new(-0.48, -0.35, 0.04) * CFrame.Angles(0, 0, math.rad(22)), 1.0, 1.55, 0.65, red)
@@ -2619,9 +2621,9 @@ local function buildIconModel(canonicalType: string): Model
 		makeSphereMeshPart(m, "CoreBall", Vector3.new(1.15, 1.15, 0.65), CFrame.new(0, -0.62, -0.24), core, Enum.Material.Neon)
 		addTriangularSpike(m, CFrame.new(0, -0.40, -0.24), 1.05, 1.35, 0.55, core, Enum.Material.Neon)
 	elseif canonicalType == "CrossedSwords" then
-		local steel = Color3.fromRGB(226, 232, 240)
-		local ridge = Color3.fromRGB(100, 116, 139)
-		local grip = Color3.fromRGB(68, 42, 28)
+		local steel = Portrait.Silver
+		local ridge = Portrait.Slate
+		local grip = Portrait.GripBrown
 		for idx, ang in ipairs({ 42, -42 }) do
 			local zOff = if idx == 1 then -0.14 else 0.14
 			local sCF = CFrame.new(0, 0, zOff) * CFrame.Angles(0, 0, math.rad(ang))
@@ -2635,27 +2637,27 @@ local function buildIconModel(canonicalType: string): Model
 	elseif canonicalType == "StoreBag" then
 		local rot = CFrame.Angles(math.rad(6), math.rad(-10), 0)
 		makeSphereMeshPart(m, "PouchBody", Vector3.new(2.55, 2.25, 1.95), rot * CFrame.new(0, -0.38, 0), goldWarm)
-		makePart(m, "RopeTie", Vector3.new(1.38, 0.26, 1.24), rot * CFrame.new(0, 0.68, 0), Color3.fromRGB(120, 53, 15))
+		makePart(m, "RopeTie", Vector3.new(1.38, 0.26, 1.24), rot * CFrame.new(0, 0.68, 0), Portrait.RopeTie)
 		for i = -1, 1 do
 			addTriangularSpike(m, rot * CFrame.new(i * 0.34, 1.38, 0) * CFrame.Angles(0, 0, math.rad(180 - i * 24)), 0.72, 0.68, 0.56, goldBright)
 		end
 		-- Faceted emerald gem on center front
-		local emeraldBright = Color3.fromRGB(52, 211, 153)
-		local emeraldDeep = Color3.fromRGB(5, 150, 105)
+		local emeraldBright = Portrait.EmeraldBright
+		local emeraldDeep = Portrait.EmeraldDeep
 		makePart(m, "GemCrown", Vector3.new(0.82, 0.42, 0.38), rot * CFrame.new(0, -0.15, -0.96), emeraldBright, Enum.Material.Neon)
 		addTriangularSpike(m, rot * CFrame.new(0, -0.35, -0.96) * CFrame.Angles(0, 0, math.rad(180)), 0.82, 0.65, 0.38, emeraldDeep)
 	elseif canonicalType == "MagicBook" then
 		local rot = CFrame.Angles(math.rad(22), math.rad(-8), 0)
-		local purp = Color3.fromRGB(126, 34, 206)
-		local pages = Color3.fromRGB(254, 243, 199)
+		local purp = Portrait.BookPurple
+		local pages = Portrait.Pages
 		makePart(m, "CoverL", Vector3.new(1.48, 2.15, 0.16), rot * CFrame.new(-0.74, -0.15, 0.18) * CFrame.Angles(0, math.rad(18), 0), purp)
 		makePart(m, "CoverR", Vector3.new(1.48, 2.15, 0.16), rot * CFrame.new(0.74, -0.15, 0.18) * CFrame.Angles(0, math.rad(-18), 0), purp)
 		makePart(m, "PagesL", Vector3.new(1.32, 1.94, 0.24), rot * CFrame.new(-0.68, -0.15, 0.02) * CFrame.Angles(0, math.rad(18), 0), pages)
 		makePart(m, "PagesR", Vector3.new(1.32, 1.94, 0.24), rot * CFrame.new(0.68, -0.15, 0.02) * CFrame.Angles(0, math.rad(-18), 0), pages)
 		makePart(m, "GoldSpine", Vector3.new(0.28, 2.15, 0.28), rot * CFrame.new(0, -0.15, 0.32), goldBright)
 		-- Glowing floating arcane diamond
-		makePart(m, "MagicGem", Vector3.new(0.72, 0.72, 0.24), rot * CFrame.new(0, 0.68, -0.35) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(253, 224, 71), Enum.Material.Neon)
-		makePart(m, "MagicSpark", Vector3.new(0.26, 0.26, 0.26), rot * CFrame.new(0.55, 1.18, -0.38) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(232, 121, 249), Enum.Material.Neon)
+		makePart(m, "MagicGem", Vector3.new(0.72, 0.72, 0.24), rot * CFrame.new(0, 0.68, -0.35) * CFrame.Angles(0, 0, math.rad(45)), Portrait.GoldBright, Enum.Material.Neon)
+		makePart(m, "MagicSpark", Vector3.new(0.26, 0.26, 0.26), rot * CFrame.new(0.55, 1.18, -0.38) * CFrame.Angles(0, 0, math.rad(45)), Portrait.MagicSpark, Enum.Material.Neon)
 	elseif canonicalType == "GoldTrophy" then
 		local rot = CFrame.Angles(math.rad(6), math.rad(8), 0)
 		makeCylinderY(m, "CupTop", 2.05, 1.15, rot * CFrame.new(0, 0.68, 0), goldBright)
@@ -2670,12 +2672,12 @@ local function buildIconModel(canonicalType: string): Model
 			makePart(m, "HandleBot", Vector3.new(0.58, 0.18, 0.18), rot * CFrame.new(1.14 * side, 0.14, 0), goldWarm)
 		end
 	elseif canonicalType == "GoldStar" then
-		build3DStarGeometry(m, 1.45, 0.56, { goldBright, goldWarm, Color3.fromRGB(254, 240, 138) }, false)
+		build3DStarGeometry(m, 1.45, 0.56, { goldBright, goldWarm, Portrait.StarCenter }, false)
 	elseif canonicalType == "GoldenEgg" then
 		local rot = CFrame.Angles(math.rad(6), math.rad(14), math.rad(6))
 		makeSphereMeshPart(m, "EggOutline", Vector3.new(2.26, 2.98, 2.20), rot * CFrame.new(0, 0, 0.12), OUTLINE_DARK)
 		makeSphereMeshPart(m, "EggBody", Vector3.new(2.06, 2.74, 2.04), rot, goldWarm)
-		makeSphereMeshPart(m, "EggGloss", Vector3.new(0.58, 1.15, 0.30), rot * CFrame.new(0.46, 0.45, -0.84) * CFrame.Angles(0, 0, math.rad(-16)), Color3.fromRGB(254, 249, 195), Enum.Material.Neon, 0.25)
+		makeSphereMeshPart(m, "EggGloss", Vector3.new(0.58, 1.15, 0.30), rot * CFrame.new(0.46, 0.45, -0.84) * CFrame.Angles(0, 0, math.rad(-16)), Portrait.EggGloss, Enum.Material.Neon, 0.25)
 	elseif canonicalType == "RaidCrest" then
 		-- Winged golden emblem behind central star!
 		for _, side in ipairs({ -1, 1 }) do
@@ -2689,14 +2691,14 @@ local function buildIconModel(canonicalType: string): Model
 				)
 			end
 		end
-		build3DStarGeometry(m, 1.15, 0.48, { Color3.fromRGB(254, 240, 138), goldBright }, false)
+		build3DStarGeometry(m, 1.15, 0.48, { Portrait.StarCenter, goldBright }, false)
 	elseif canonicalType == "GearCog" then
 		local rot = CFrame.Angles(math.rad(8), math.rad(-12), 0)
-		local silverLight = Color3.fromRGB(226, 232, 240)
-		local silverDark = Color3.fromRGB(100, 116, 139)
+		local silverLight = Portrait.Silver
+		local silverDark = Portrait.Slate
 		makeCylinderZ(m, "GearOuter", 2.38, 0.48, rot, silverLight)
 		makeCylinderZ(m, "GearInnerLip", 1.75, 0.56, rot, silverDark)
-		makeCylinderZ(m, "GearBore", 1.15, 0.62, rot, Color3.fromRGB(30, 41, 59))
+		makeCylinderZ(m, "GearBore", 1.15, 0.62, rot, Portrait.GearBore)
 		for i = 0, 7 do
 			local ang = math.rad(i * 45)
 			makePart(
@@ -2710,9 +2712,9 @@ local function buildIconModel(canonicalType: string): Model
 	elseif canonicalType == "SquadPlusTwo" then
 		-- 3 stylized anime mini-chibis (center black-spiky, left blonde-spiky, right dark-spiky)!
 		local trio = {
-			{ X = -0.96, Y = 0.08, Z = 0.55, Hair = Color3.fromRGB(250, 204, 72), Suit = Color3.fromRGB(238, 114, 36), Eye = Color3.fromRGB(56, 138, 224) },
-			{ X = 0.96, Y = 0.08, Z = 0.55, Hair = Color3.fromRGB(34, 42, 62), Suit = Color3.fromRGB(38, 48, 72), Eye = Color3.fromRGB(38, 42, 54) },
-			{ X = 0, Y = -0.14, Z = -0.20, Hair = Color3.fromRGB(24, 26, 36), Suit = Color3.fromRGB(28, 34, 48), Eye = Color3.fromRGB(24, 28, 38) },
+			{ X = -0.96, Y = 0.08, Z = 0.55, Hair = Portrait.Accent, Suit = Portrait.SquadOrange, Eye = Portrait.SquadBlue },
+			{ X = 0.96, Y = 0.08, Z = 0.55, Hair = Portrait.SquadHairBlue, Suit = Portrait.SquadSuitBlue, Eye = Portrait.SquadBootBlue },
+			{ X = 0, Y = -0.14, Z = -0.20, Hair = Portrait.SquadHairDark, Suit = Portrait.Eyes, Eye = Portrait.SquadBootDark },
 		}
 		for idx, ch in ipairs(trio) do
 			local baseCF = CFrame.new(ch.X, ch.Y, ch.Z)
@@ -2729,10 +2731,10 @@ local function buildIconModel(canonicalType: string): Model
 	elseif canonicalType == "CapsuleSummon" then
 		-- Gold tip points top-right (-X, +Y), purple bottom-left (+X, -Y) matching STORE screenshot!
 		local rot = CFrame.Angles(0, 0, math.rad(42))
-		local capPurple = Color3.fromRGB(168, 85, 247)
+		local capPurple = Portrait.CapPurple
 		makeSphereMeshPart(m, "TopHalf", Vector3.new(1.48, 1.56, 1.48), rot * CFrame.new(0, 0.48, 0), goldBright)
 		makeSphereMeshPart(m, "BotHalf", Vector3.new(1.48, 1.56, 1.48), rot * CFrame.new(0, -0.48, 0), capPurple)
-		makeCylinderY(m, "MidBand", 1.54, 0.26, rot, Color3.fromRGB(248, 250, 252))
+		makeCylinderY(m, "MidBand", 1.54, 0.26, rot, Portrait.MidBand)
 		-- Radio wave arcs at upper-right (-X, +Y)
 		for i = 1, 2 do
 			makePart(
@@ -2740,16 +2742,16 @@ local function buildIconModel(canonicalType: string): Model
 				"WaveArc_" .. tostring(i),
 				Vector3.new(0.18, 0.65 + i * 0.42, 0.18),
 				CFrame.new(-0.98 - i * 0.30, 0.98 + i * 0.22, -0.1) * CFrame.Angles(0, 0, math.rad(42)),
-				Color3.fromRGB(56, 189, 248),
+				Portrait.Sky,
 				Enum.Material.Neon
 			)
 		end
 	elseif canonicalType == "VortexPortal" then
 		local cyanColors = {
-			Color3.fromRGB(30, 58, 138),
-			Color3.fromRGB(37, 99, 235),
-			Color3.fromRGB(34, 211, 238),
-			Color3.fromRGB(224, 242, 254),
+			Portrait.NavySteel,
+			Portrait.ElectricBlue,
+			Portrait.Cyan,
+			Portrait.Glass,
 		}
 		makeCylinderZ(m, "PortalCore", 0.95, 0.35, CFrame.new(0, 0, -0.15), cyanColors[4], Enum.Material.Neon)
 		for ring = 1, 3 do
@@ -2769,24 +2771,24 @@ local function buildIconModel(canonicalType: string): Model
 		end
 	elseif canonicalType == "GoldPickaxe" then
 		local pickCF = CFrame.new(0.1, 0.35, 0.1) * CFrame.Angles(0, 0, math.rad(36))
-		makePart(m, "Handle", Vector3.new(0.24, 2.35, 0.24), pickCF * CFrame.new(0, -0.25, 0), Color3.fromRGB(146, 64, 14))
+		makePart(m, "Handle", Vector3.new(0.24, 2.35, 0.24), pickCF * CFrame.new(0, -0.25, 0), Portrait.HandleBrown)
 		makePart(m, "PickHead", Vector3.new(1.45, 0.36, 0.32), pickCF * CFrame.new(0, 0.85, 0), goldBright)
 		addTriangularSpike(m, pickCF * CFrame.new(-0.78, 0.72, 0) * CFrame.Angles(0, 0, math.rad(106)), 0.36, 0.76, 0.28, goldWarm)
 		addTriangularSpike(m, pickCF * CFrame.new(0.78, 0.72, 0) * CFrame.Angles(0, 0, math.rad(-106)), 0.36, 0.76, 0.28, goldWarm)
 		-- Ore crystal cluster at bottom
-		makePart(m, "OreGold", Vector3.new(0.76, 0.92, 0.68), CFrame.new(0.45, -0.95, -0.30) * CFrame.Angles(0, 0, math.rad(14)), Color3.fromRGB(251, 146, 60), Enum.Material.Neon)
-		makePart(m, "OreCyan", Vector3.new(0.66, 0.84, 0.62), CFrame.new(-0.48, -0.98, -0.34) * CFrame.Angles(0, 0, math.rad(-18)), Color3.fromRGB(56, 189, 248), Enum.Material.Neon)
+		makePart(m, "OreGold", Vector3.new(0.76, 0.92, 0.68), CFrame.new(0.45, -0.95, -0.30) * CFrame.Angles(0, 0, math.rad(14)), Portrait.OreGold, Enum.Material.Neon)
+		makePart(m, "OreCyan", Vector3.new(0.66, 0.84, 0.62), CFrame.new(-0.48, -0.98, -0.34) * CFrame.Angles(0, 0, math.rad(-18)), Portrait.Sky, Enum.Material.Neon)
 	elseif canonicalType == "SwordGear" then
 		-- Blade tip points top-right (-X, +Y) matching UNITS equipment slot screenshot
 		local sCF = CFrame.Angles(0, 0, math.rad(42))
-		makePart(m, "Blade", Vector3.new(0.56, 2.35, 0.14), sCF * CFrame.new(0, 0.48, 0), Color3.fromRGB(241, 245, 249))
+		makePart(m, "Blade", Vector3.new(0.56, 2.35, 0.14), sCF * CFrame.new(0, 0.48, 0), Portrait.Blade)
 		makePart(m, "EdgeGlow", Vector3.new(0.14, 2.15, 0.18), sCF * CFrame.new(0, 0.45, 0), goldBright, Enum.Material.Neon)
-		addTriangularSpike(m, sCF * CFrame.new(0, 1.64, 0), 0.56, 0.68, 0.14, Color3.fromRGB(241, 245, 249))
+		addTriangularSpike(m, sCF * CFrame.new(0, 1.64, 0), 0.56, 0.68, 0.14, Portrait.Blade)
 		makePart(m, "Crossguard", Vector3.new(1.38, 0.24, 0.28), sCF * CFrame.new(0, -0.68, 0), goldWarm)
-		makePart(m, "Grip", Vector3.new(0.24, 0.78, 0.22), sCF * CFrame.new(0, -1.14, 0), Color3.fromRGB(78, 46, 30))
+		makePart(m, "Grip", Vector3.new(0.24, 0.78, 0.22), sCF * CFrame.new(0, -1.14, 0), Portrait.GripLeather)
 		makeSphereMeshPart(m, "Pommel", Vector3.new(0.38, 0.38, 0.38), sCF * CFrame.new(0, -1.58, 0), goldBright)
 	elseif canonicalType == "ArmorGear" then
-		local steel = Color3.fromRGB(51, 65, 85)
+		local steel = Portrait.Steel
 		local trim = goldBright
 		makePart(m, "Chest", Vector3.new(1.85, 2.05, 0.92), CFrame.new(0, -0.1, 0), steel)
 		makePart(m, "ChestTrim", Vector3.new(1.38, 0.22, 0.98), CFrame.new(0, 0.45, 0), trim)
@@ -2796,12 +2798,12 @@ local function buildIconModel(canonicalType: string): Model
 			makePart(m, "PauldronRim", Vector3.new(0.96, 0.18, 1.10), CFrame.new(1.16 * side, 0.44, 0) * CFrame.Angles(0, 0, math.rad(-20 * side)), trim)
 		end
 	elseif canonicalType == "BootsGear" then
-		local bootCol = Color3.fromRGB(64, 54, 96)
+		local bootCol = Portrait.Boot
 		for _, side in ipairs({ -1, 1 }) do
 			local bCF = CFrame.new(0.68 * side, -0.1, 0) * CFrame.Angles(0, math.rad(14 * side), 0)
 			makePart(m, "Shaft", Vector3.new(0.88, 1.56, 0.88), bCF * CFrame.new(0, 0.28, 0), bootCol)
-			makePart(m, "Cuff", Vector3.new(0.98, 0.32, 0.98), bCF * CFrame.new(0, 0.96, 0), Color3.fromRGB(148, 163, 184))
-			makePart(m, "Toe", Vector3.new(0.92, 0.52, 1.32), bCF * CFrame.new(0, -0.62, -0.22), Color3.fromRGB(30, 32, 46))
+			makePart(m, "Cuff", Vector3.new(0.98, 0.32, 0.98), bCF * CFrame.new(0, 0.96, 0), Portrait.Cuff)
+			makePart(m, "Toe", Vector3.new(0.92, 0.52, 1.32), bCF * CFrame.new(0, -0.62, -0.22), Portrait.Toe)
 		end
 	elseif canonicalType == "NecklaceGear" then
 		for i = -3, 3 do
@@ -2815,23 +2817,23 @@ local function buildIconModel(canonicalType: string): Model
 			)
 		end
 		makeCylinderZ(m, "Bezel", 1.10, 0.32, CFrame.new(0, -0.65, 0), goldWarm)
-		makePart(m, "Ruby", Vector3.new(0.62, 0.62, 0.38), CFrame.new(0, -0.65, -0.06) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(244, 63, 94), Enum.Material.Neon)
+		makePart(m, "Ruby", Vector3.new(0.62, 0.62, 0.38), CFrame.new(0, -0.65, -0.06) * CFrame.Angles(0, 0, math.rad(45)), Portrait.Ruby, Enum.Material.Neon)
 	elseif canonicalType == "SStarBadge" then
 		build3DStarGeometry(
 			m,
 			1.48,
 			0.54,
 			{
-				Color3.fromRGB(103, 232, 249),
-				Color3.fromRGB(249, 168, 212),
-				Color3.fromRGB(253, 224, 71),
-				Color3.fromRGB(196, 181, 253),
-				Color3.fromRGB(147, 197, 253),
+				Portrait.ShardCyan,
+				Portrait.ShardPink,
+				Portrait.GoldBright,
+				Portrait.ShardViolet,
+				Portrait.ShardBlue,
 			},
 			true
 		)
 	elseif canonicalType == "Padlock" then
-		local silver = Color3.fromRGB(226, 232, 240)
+		local silver = Portrait.Silver
 		-- Shackle arch
 		makePart(m, "ShackleL", Vector3.new(0.34, 1.05, 0.34), CFrame.new(-0.62, 0.85, 0), silver)
 		makePart(m, "ShackleR", Vector3.new(0.34, 1.05, 0.34), CFrame.new(0.62, 0.85, 0), silver)
@@ -2843,12 +2845,12 @@ local function buildIconModel(canonicalType: string): Model
 		makeCylinderZ(m, "KeyTop", 0.44, 0.14, CFrame.new(0, -0.28, -0.45), OUTLINE_DARK)
 		makePart(m, "KeySlot", Vector3.new(0.22, 0.56, 0.14), CFrame.new(0, -0.62, -0.45), OUTLINE_DARK)
 	elseif canonicalType == "LuckPotion" then
-		buildPotionFlask(m, Color3.fromRGB(34, 211, 102), Color3.fromRGB(187, 247, 208))
+		buildPotionFlask(m, Portrait.PotionGreen, Portrait.PotionMint)
 	elseif canonicalType == "DamagePotion" then
-		buildPotionFlask(m, Color3.fromRGB(249, 115, 22), Color3.fromRGB(254, 215, 170))
+		buildPotionFlask(m, Portrait.Orange, Portrait.PotionPeach)
 	elseif canonicalType == "ReviveHeart" then
-		local pinkRed = Color3.fromRGB(244, 63, 94)
-		local lightGlint = Color3.fromRGB(254, 205, 211)
+		local pinkRed = Portrait.Ruby
+		local lightGlint = Portrait.LightGlint
 		-- Two upper heart lobes + downward triangular tip + dark outline
 		makeSphereMeshPart(m, "LobeL", Vector3.new(1.48, 1.48, 0.90), CFrame.new(0.58, 0.46, 0), pinkRed)
 		makeSphereMeshPart(m, "LobeR", Vector3.new(1.48, 1.48, 0.90), CFrame.new(-0.58, 0.46, 0), pinkRed)
@@ -2858,8 +2860,8 @@ local function buildIconModel(canonicalType: string): Model
 		makePart(m, "RevCrossV", Vector3.new(0.24, 0.84, 0.16), CFrame.new(0, 0.12, -0.48), goldBright, Enum.Material.Neon)
 		makePart(m, "RevCrossH", Vector3.new(0.84, 0.24, 0.16), CFrame.new(0, 0.12, -0.48), goldBright, Enum.Material.Neon)
 	elseif canonicalType == "ServerBuff" then
-		local purp = Color3.fromRGB(168, 85, 247)
-		local cyan = Color3.fromRGB(56, 189, 248)
+		local purp = Portrait.CapPurple
+		local cyan = Portrait.Sky
 		makeSphereMeshPart(m, "Globe", Vector3.new(2.05, 2.05, 2.05), CFrame.new(0, -0.1, 0), purp)
 		-- Orbiting golden boost ring
 		makeCylinderY(m, "OrbitRing", 2.90, 0.16, CFrame.new(0, -0.1, 0) * CFrame.Angles(math.rad(22), 0, math.rad(-18)), goldBright, Enum.Material.Neon)
@@ -2878,12 +2880,12 @@ local function buildIconModel(canonicalType: string): Model
 			makeCylinderZ(m, "CoinRim_" .. tostring(idx), 2.15, 0.42, cf, goldWarm)
 			makeCylinderZ(m, "CoinFace_" .. tostring(idx), 1.66, 0.48, cf, goldBright)
 		end
-		makePart(m, "GemTop", Vector3.new(0.64, 0.64, 0.44), CFrame.new(-0.32, 0.62, -0.44) * CFrame.Angles(0, 0, math.rad(45)), Color3.fromRGB(56, 189, 248), Enum.Material.Neon)
+		makePart(m, "GemTop", Vector3.new(0.64, 0.64, 0.44), CFrame.new(-0.32, 0.62, -0.44) * CFrame.Angles(0, 0, math.rad(45)), Portrait.Sky, Enum.Material.Neon)
 	elseif canonicalType == "ProtectionHammer" then
 		local rot = CFrame.Angles(0, 0, math.rad(34))
-		local blueSteel = Color3.fromRGB(59, 130, 246)
-		local navySteel = Color3.fromRGB(30, 58, 138)
-		makePart(m, "Handle", Vector3.new(0.28, 2.35, 0.28), rot * CFrame.new(0, -0.35, 0), Color3.fromRGB(146, 64, 14))
+		local blueSteel = Portrait.BlueSteel
+		local navySteel = Portrait.NavySteel
+		makePart(m, "Handle", Vector3.new(0.28, 2.35, 0.28), rot * CFrame.new(0, -0.35, 0), Portrait.HandleBrown)
 		makePart(m, "Pommel", Vector3.new(0.44, 0.28, 0.44), rot * CFrame.new(0, -1.52, 0), goldWarm)
 		-- Heavy blue-gold hammer head
 		makePart(m, "HeadCore", Vector3.new(1.88, 0.96, 1.04), rot * CFrame.new(0, 0.85, 0), navySteel)
@@ -3007,8 +3009,8 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 	mountRigInViewport(vf, rig)
 
 	if sil then
-		vf.Ambient = Color3.fromRGB(0, 0, 0)
-		vf.LightColor = Color3.fromRGB(0, 0, 0)
+		vf.Ambient = Portrait.Black
+		vf.LightColor = Portrait.Black
 		applySilhouetteLook(rig)
 
 		local qLabel = Instance.new("TextLabel")
@@ -3020,20 +3022,20 @@ function PortraitAndIconRenderer.AttachUnitBustPortrait(
 		qLabel.Font = UITheme.Fonts.Primary
 		qLabel.Text = "?"
 		qLabel.TextScaled = true
-		qLabel.TextColor3 = Color3.fromRGB(220, 226, 238)
+		qLabel.TextColor3 = Portrait.MysteryText
 		qLabel.ZIndex = vf.ZIndex + 3
 		qLabel.Parent = vf
 
 		local qStroke = Instance.new("UIStroke")
 		qStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 		qStroke.LineJoinMode = Enum.LineJoinMode.Round
-		qStroke.Color = Color3.fromRGB(10, 12, 18)
+		qStroke.Color = Portrait.MysteryOutline
 		qStroke.Thickness = 3.2
 		qStroke.Parent = qLabel
 	else
 		-- Bright front-lit Studio lighting so PBR SurfaceAppearance & UGC meshes stay vivid in ViewportFrame
-		vf.Ambient = Color3.fromRGB(220, 224, 236)
-		vf.LightColor = Color3.fromRGB(255, 252, 245)
+		vf.Ambient = Portrait.BustAmbient
+		vf.LightColor = Portrait.BustLight
 		vf.LightDirection = Vector3.new(-0.15, -0.25, 0.95)
 	end
 
@@ -3249,8 +3251,8 @@ function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	end
 
 	local vf = createViewport(targetFrame, "InspectorFullRigViewport", 28, renderKey)
-	vf.Ambient = Color3.fromRGB(220, 224, 236)
-	vf.LightColor = Color3.fromRGB(255, 252, 245)
+	vf.Ambient = Portrait.BustAmbient
+	vf.LightColor = Portrait.BustLight
 	vf.LightDirection = Vector3.new(-0.15, -0.25, 0.95)
 
 	local rig, isExternalAsset = acquireRigModel(unitId, false)
@@ -3394,8 +3396,8 @@ function PortraitAndIconRenderer.Attach3DIcon(targetFrame: GuiObject, iconType: 
 	end
 
 	local vf = createViewport(targetFrame, "Icon3D_" .. canonical, 30, renderKey)
-	vf.Ambient = Color3.fromRGB(186, 194, 214)
-	vf.LightColor = Color3.fromRGB(255, 250, 236)
+	vf.Ambient = Portrait.IconAmbient
+	vf.LightColor = Portrait.IconLight
 	vf.LightDirection = Vector3.new(-0.34, -0.46, 0.82)
 
 	local iconModel = buildIconModel(canonical):Clone()
@@ -3429,14 +3431,14 @@ function PortraitAndIconRenderer.Attach3DIcon(targetFrame: GuiObject, iconType: 
 		plusLbl.Font = UITheme.Fonts.Primary
 		plusLbl.Text = "+2"
 		plusLbl.TextScaled = true
-		plusLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		plusLbl.TextColor3 = Portrait.White
 		plusLbl.ZIndex = vf.ZIndex + 3
 		plusLbl.Parent = vf
 
 		local st = Instance.new("UIStroke")
 		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 		st.LineJoinMode = Enum.LineJoinMode.Round
-		st.Color = Color3.fromRGB(12, 15, 24)
+		st.Color = Portrait.BadgeOutline
 		st.Thickness = 2.6
 		st.Parent = plusLbl
 	elseif canonical == "SStarBadge" then
@@ -3449,14 +3451,14 @@ function PortraitAndIconRenderer.Attach3DIcon(targetFrame: GuiObject, iconType: 
 		sLbl.Font = UITheme.Fonts.Primary
 		sLbl.Text = "S"
 		sLbl.TextScaled = true
-		sLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		sLbl.TextColor3 = Portrait.White
 		sLbl.ZIndex = vf.ZIndex + 3
 		sLbl.Parent = vf
 
 		local st = Instance.new("UIStroke")
 		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 		st.LineJoinMode = Enum.LineJoinMode.Round
-		st.Color = Color3.fromRGB(30, 41, 59)
+		st.Color = Portrait.GearBore
 		st.Thickness = 2.6
 		st.Parent = sLbl
 	end
@@ -3465,4 +3467,3 @@ function PortraitAndIconRenderer.Attach3DIcon(targetFrame: GuiObject, iconType: 
 end
 
 return PortraitAndIconRenderer
-

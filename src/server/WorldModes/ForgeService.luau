@@ -8,11 +8,16 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
+local EquipmentCatalog = require(ReplicatedStorage.Shared.EquipmentCatalog)
+local GameplayAnalytics = require(script.Parent.Parent.Data.GameplayAnalytics)
 
 export type ForgeResult = {
 	Success: boolean,
 	Message: string,
 	Equipment: Types.EquipmentInstance?,
+	ForgeLevel: number?,
+	ForgeXP: number?,
+	SoulTowerWarning: string?,
 }
 
 export type EnhanceResult = {
@@ -21,39 +26,35 @@ export type EnhanceResult = {
 	Outcome: Types.EnhanceOutcome?,
 	NewLevel: number?,
 	Equipment: Types.EquipmentInstance?,
-	UpgradedRarity: boolean?,
-	UpgradedFrom: Types.EquipmentRarity?,
-	UpgradedTo: Types.EquipmentRarity?,
-}
-
-type EquipmentTemplateEntry = {
-	EquipId: string,
-	Name: string,
-	BaseStat: number,
-}
-
-type EnhanceCostEntry = {
-	Gold: number,
-	OreId: string,
-	OreCount: number,
+	Protected: boolean?,
 }
 
 type HammerEntry = {
 	Id: string,
 	Name: string,
 	SuccessBonus: number,
-	RankUpBonus: number?,
 }
 
 local VALID_SLOTS: { [string]: Types.EquipmentSlot } = {
 	Weapon = "Weapon",
-	Armor = "Armor",
+	Necklace = "Necklace",
+	Relic = "Relic",
 }
 
 local VALID_ENHANCE_HAMMERS: { [string]: boolean } = {
 	IronHammer = true,
 	MasterHammer = true,
+	AstralHammer = true,
 }
+
+type EnhanceIdemEntry = {
+	Fingerprint: string,
+	Result: EnhanceResult,
+	StoredAt: number,
+}
+local enhanceIdemCache: { [Player]: { Entries: { EnhanceIdemEntry }, ById: { [string]: EnhanceIdemEntry? } } } = {}
+local IDEM_MAX = 32
+local IDEM_TTL = 120
 
 local ForgeService = {}
 
@@ -67,42 +68,11 @@ local function isValidNumber(v: any): boolean
 	return type(v) == "number" and v == v and v > -math.huge and v < math.huge
 end
 
-local function rollEquipmentRarity(): Types.EquipmentRarity
-	local weights = GameConfig.Forge.RarityWeights
-	local totalWeight = 0
-	for _, entry in ipairs(weights) do
-		if entry.Weight > 0 then
-			totalWeight += entry.Weight
-		end
-	end
-
-	if totalWeight <= 0 then
-		return "Rare"
-	end
-
-	local roll = rng:NextNumber(0, totalWeight)
-	local cumulative = 0
-	local lastPositive: Types.EquipmentRarity = "Rare"
-	for _, entry in ipairs(weights) do
-		if entry.Weight > 0 then
-			lastPositive = entry.Rarity
-			cumulative += entry.Weight
-			if roll < cumulative then
-				return entry.Rarity
-			end
-		end
-	end
-
-	return lastPositive
-end
-
 local function rollEnhanceOutcome(odds: StatCalculator.EnhanceOdds): Types.EnhanceOutcome
 	local entries: { { Outcome: Types.EnhanceOutcome, Weight: number } } = {
-		{ Outcome = "RankUp" :: Types.EnhanceOutcome, Weight = odds.RankUp },
 		{ Outcome = "Success" :: Types.EnhanceOutcome, Weight = odds.Success },
 		{ Outcome = "Maintain" :: Types.EnhanceOutcome, Weight = odds.Maintain },
-		{ Outcome = "MinusOne" :: Types.EnhanceOutcome, Weight = odds.MinusOne },
-		{ Outcome = "Destroyed" :: Types.EnhanceOutcome, Weight = odds.Destroyed },
+		{ Outcome = "Fail" :: Types.EnhanceOutcome, Weight = odds.Fail },
 	}
 
 	local totalWeight = 0
@@ -111,7 +81,6 @@ local function rollEnhanceOutcome(odds: StatCalculator.EnhanceOdds): Types.Enhan
 			totalWeight += entry.Weight
 		end
 	end
-
 	if totalWeight <= 0 then
 		return "Maintain"
 	end
@@ -128,168 +97,259 @@ local function rollEnhanceOutcome(odds: StatCalculator.EnhanceOdds): Types.Enhan
 			end
 		end
 	end
-
 	return lastPositive
 end
 
-local function refundForgeCost(reg: Types.ServiceRegistry, player: Player)
-	local forgeCost = GameConfig.Forge.ForgeCost
-	local materialsCost = forgeCost.Materials :: { [string]: number }
-	reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		data.Currencies.Gold += forgeCost.Gold
-		for matId, amount in pairs(materialsCost) do
-			data.Materials[matId] = (data.Materials[matId] or 0) + amount
-		end
-		return true
-	end, "Equipments")
-end
+local function executeForgeEquipment(reg: Types.ServiceRegistry, player: Player, payload: any): ForgeResult
+	local rawSlot: any = nil
+	local rawTier: any = 1
+	local rawEquipId: any = nil
+	if type(payload) == "string" then
+		rawSlot = payload
+	elseif type(payload) == "table" then
+		rawSlot = payload.Slot
+		rawTier = payload.Tier or 1
+		rawEquipId = payload.EquipId
+	end
 
-local function executeForgeEquipment(reg: Types.ServiceRegistry, player: Player, targetSlot: any): ForgeResult
 	local chosenSlot: Types.EquipmentSlot
-	if targetSlot == nil then
+	if rawSlot == nil then
 		local slots = GameConfig.Forge.Slots
-		if #slots == 0 then
-			return { Success = false, Message = "No equipment slots configured.", Equipment = nil }
-		end
 		chosenSlot = slots[rng:NextInteger(1, #slots)]
-	elseif type(targetSlot) == "string" then
-		local mappedSlot = VALID_SLOTS[targetSlot]
-		if not mappedSlot then
-			return { Success = false, Message = "Invalid equipment slot.", Equipment = nil }
-		end
-		chosenSlot = mappedSlot
+	elseif type(rawSlot) == "string" and VALID_SLOTS[rawSlot] then
+		chosenSlot = VALID_SLOTS[rawSlot]
 	else
-		return { Success = false, Message = "Invalid equipment slot.", Equipment = nil }
+		return { Success = false, Message = "Invalid equipment slot (must be Weapon, Necklace, or Relic).", Equipment = nil }
 	end
 
-	if not reg.ProfileManager.GetProfileData(player) then
-		return { Success = false, Message = "Player profile is not loaded.", Equipment = nil }
+	local tier = if type(rawTier) == "number" then math.floor(rawTier) else 1
+	local tierCfg = GameConfig.Forge.MaterialTiers[tier]
+	if not tierCfg then
+		return { Success = false, Message = "Invalid material tier.", Equipment = nil }
 	end
+
+	local chosenTemplate: { EquipId: string, Name: string, BaseStat: number }
+	if rawEquipId ~= nil then
+		if type(rawEquipId) ~= "string" then
+			return { Success = false, Message = "Invalid EquipId.", Equipment = nil }
+		end
+		local catItem = EquipmentCatalog.GetItem(rawEquipId)
+		if not catItem or catItem.Tier ~= tier or catItem.Slot ~= chosenSlot then
+			return { Success = false, Message = "EquipId does not match requested tier or slot.", Equipment = nil }
+		end
+		chosenTemplate = { EquipId = catItem.EquipId, Name = catItem.Name, BaseStat = catItem.BaseStat }
+	else
+		local fallback = tierCfg.Templates[chosenSlot]
+		if not fallback then
+			return { Success = false, Message = "Equipment template missing.", Equipment = nil }
+		end
+		chosenTemplate = fallback
+	end
+	local template = chosenTemplate
+
+	local relicExtra = if chosenSlot == "Relic" then EquipmentCatalog.GetRelicExtraMaterial(tier) else nil
 
 	if not reg.InventoryService.CanAddEquipments(player, 1) then
 		return { Success = false, Message = "Equipment inventory is full.", Equipment = nil }
 	end
 
-	local maxEquipCap = reg.InventoryService.GetMaxEquipCapacity(player)
-	local forgeCost = GameConfig.Forge.ForgeCost
-	local materialsCost = forgeCost.Materials :: { [string]: number }
-	local failMessage = "Player profile is not loaded."
+	local failMessage = "Forge failed."
+	local craftedEquip: Types.EquipmentInstance? = nil
+	local nextForgeLevel = 1
+	local nextForgeXP = 0
+	local soulTowerWarning: string? = nil
 
-	local deducted = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
+	local mutated = reg.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
 		local equipCount = 0
 		for _ in pairs(data.Equipments) do
 			equipCount += 1
 		end
-		if equipCount >= maxEquipCap then
+		if equipCount >= reg.InventoryService.GetMaxEquipCapacity(player) then
 			failMessage = "Equipment inventory is full."
 			return false
 		end
 
-		local currentGold = data.Currencies.Gold
-		if type(currentGold) ~= "number" or not isValidNumber(currentGold) or currentGold < forgeCost.Gold then
-			failMessage = string.format("Not enough Gold (requires %d).", forgeCost.Gold)
+		local forgeLevel = math.max(1, math.floor(data.ForgeLevel or 1))
+		if forgeLevel < tierCfg.RequiredForgeLevel then
+			failMessage = string.format("Requires Forge Level %d to craft %s.", tierCfg.RequiredForgeLevel, tierCfg.Name)
+			return false
+		end
+		if (data.HighestTowerFloor or 0) < (tierCfg.RequiredTowerFloor - 1) and tierCfg.RequiredTowerFloor > 1 then
+			failMessage = string.format("Reach Tower Floor %d to unlock %s crafting.", tierCfg.RequiredTowerFloor - 1, tierCfg.Name)
 			return false
 		end
 
-		for matId, reqAmount in pairs(materialsCost) do
-			local owned = data.Materials[matId]
-			if type(owned) ~= "number" or not isValidNumber(owned) or owned < reqAmount then
+		if (data.Currencies.TowerCoin or 0) < tierCfg.TowerCoinCost then
+			failMessage = string.format("Not enough TowerCoin (requires %d).", tierCfg.TowerCoinCost)
+			return false
+		end
+
+		for matId, reqAmount in pairs(tierCfg.CraftMaterials) do
+			local owned = data.Materials[matId] or 0
+			if owned < reqAmount then
 				failMessage = string.format("Not enough %s (requires %d).", matId, reqAmount)
 				return false
 			end
 		end
 
-		data.Currencies.Gold = currentGold - forgeCost.Gold
-		for matId, reqAmount in pairs(materialsCost) do
-			data.Materials[matId] = (data.Materials[matId] or 0) - reqAmount
+		if relicExtra then
+			local ownedExtra = data.Materials[relicExtra.MaterialId] or 0
+			if ownedExtra < relicExtra.Count then
+				failMessage = string.format("Not enough %s (requires %d).", relicExtra.MaterialId, relicExtra.Count)
+				return false
+			end
+			-- Warn if spending a material needed for the next SoulTower milestone (15, 30, 45)
+			local soulLv = data.SoulTowerLevel or 1
+			for _, gate in { 15, 30, 45 } do
+				if soulLv <= gate then
+					local _, reqMat, reqAmt = GameConfig.SoulTower.GetUpgradeCost(gate)
+					if reqMat ~= nil and reqMat == relicExtra.MaterialId and reqAmt and (ownedExtra - relicExtra.Count) < reqAmt then
+						soulTowerWarning = string.format("Warning: %s is needed for SoulTower Lv.%d -> %d (%d required).", reqMat, gate, gate + 1, reqAmt)
+					end
+					break
+				end
+			end
 		end
 
-		return true
-	end, "Equipments")
+		data.Currencies.TowerCoin -= tierCfg.TowerCoinCost
+		for matId, reqAmount in pairs(tierCfg.CraftMaterials) do
+			data.Materials[matId] = (data.Materials[matId] or 0) - reqAmount
+		end
+		if relicExtra then
+			data.Materials[relicExtra.MaterialId] = (data.Materials[relicExtra.MaterialId] or 0) - relicExtra.Count
+		end
 
-	if not deducted then
+		local forgeMult = 1 + GameConfig.Forge.ForgeLevelStatBonusPerLevel * (forgeLevel - 1)
+		local finalBaseStat = math.max(1, math.floor(template.BaseStat * forgeMult + 0.5))
+
+		local specialEffectId: string? = nil
+		if chosenSlot == "Necklace" then
+			local effects = GameConfig.Forge.NecklaceEffects
+			if #effects > 0 then
+				specialEffectId = effects[rng:NextInteger(1, #effects)].Id
+			end
+		end
+
+		local equipment: Types.EquipmentInstance = {
+			GUID = HttpService:GenerateGUID(false),
+			EquipId = template.EquipId,
+			Slot = chosenSlot,
+			Tier = tier,
+			EnhanceLevel = 0,
+			BonusStatValue = finalBaseStat,
+			SpecialEffectId = specialEffectId,
+			IsLocked = false,
+			EquippedByUnitGUID = nil,
+		}
+		data.Equipments[equipment.GUID] = equipment
+		craftedEquip = equipment
+
+		-- Grant Forge XP -> Level Up ForgeLevel
+		if forgeLevel < GameConfig.ServerLimits.MaxForgeLevel then
+			local xp = (data.ForgeXP or 0) + tierCfg.ForgeXP
+			while forgeLevel < GameConfig.ServerLimits.MaxForgeLevel do
+				local reqXP = GameConfig.Forge.GetRequiredForgeXP(forgeLevel)
+				if xp >= reqXP then
+					xp -= reqXP
+					forgeLevel += 1
+				else
+					break
+				end
+			end
+			if forgeLevel >= GameConfig.ServerLimits.MaxForgeLevel then
+				forgeLevel = GameConfig.ServerLimits.MaxForgeLevel
+				xp = 0
+			end
+			data.ForgeLevel = forgeLevel
+			data.ForgeXP = xp
+		end
+
+		nextForgeLevel = data.ForgeLevel
+		nextForgeXP = data.ForgeXP
+		return true
+	end, nil)
+
+	if not mutated or not craftedEquip then
 		return { Success = false, Message = failMessage, Equipment = nil }
 	end
 
-	local chosenRarity: Types.EquipmentRarity = "Standard"
-	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-		[Types.EquipmentSlot]: { [string]: EquipmentTemplateEntry },
-	}
-	local slotTemplates = templatesBySlot[chosenSlot]
-	local template = if slotTemplates then slotTemplates.Standard else nil
-	if not template then
-		refundForgeCost(reg, player)
-		return { Success = false, Message = "Equipment template not found.", Equipment = nil }
-	end
-
-	local equipment: Types.EquipmentInstance = {
-		GUID = HttpService:GenerateGUID(false),
-		EquipId = template.EquipId,
-		Slot = chosenSlot,
-		Rarity = chosenRarity,
-		EnhanceLevel = 0,
-		BonusStatValue = template.BaseStat,
-		SpecialEffectId = nil,
-		IsLocked = false,
-		EquippedByUnitGUID = nil,
-	}
-
-	local granted = reg.InventoryService.GrantEquipment(player, equipment)
-	if not granted then
-		refundForgeCost(reg, player)
-		return { Success = false, Message = "Equipment inventory is full.", Equipment = nil }
+	local postProfile = reg.ProfileManager.GetProfileData(player)
+	GameplayAnalytics.ForgeResult(player, "Craft", tier, 0, "Success")
+	if postProfile then
+		GameplayAnalytics.EconomySink(player, "TowerCoin", tierCfg.TowerCoinCost, postProfile.Currencies.TowerCoin or 0, "ForgeCraft", chosenSlot)
 	end
 
 	return {
 		Success = true,
-		Message = string.format("Forged %s %s!", chosenRarity, template.Name),
-		Equipment = equipment,
+		Message = string.format("Forged %s (Base +%d | Forge Lv.%d)!", template.Name, craftedEquip.BonusStatValue, nextForgeLevel),
+		Equipment = craftedEquip,
+		ForgeLevel = nextForgeLevel,
+		ForgeXP = nextForgeXP,
+		SoulTowerWarning = soulTowerWarning,
 	}
 end
 
 local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Player, payload: any): EnhanceResult
 	if not Remotes.Validators.IsTable(payload) then
-		return { Success = false, Message = "Invalid enhance request payload.", Outcome = nil, NewLevel = nil }
+		return { Success = false, Message = "Invalid enhance request payload." }
 	end
 
 	local rawEquipGUID = payload.EquipGUID
 	if not Remotes.Validators.IsNonEmptyString(rawEquipGUID, 128) then
-		return { Success = false, Message = "Invalid equipment GUID.", Outcome = nil, NewLevel = nil }
+		return { Success = false, Message = "Invalid equipment GUID." }
 	end
 	local equipGUID = rawEquipGUID :: string
 
 	local rawHammerId = payload.HammerId
 	local hammerId: string? = nil
 	local hammerBonus = 0
-	local rankUpBonus = 0
 	if rawHammerId ~= nil then
 		if type(rawHammerId) ~= "string" or not VALID_ENHANCE_HAMMERS[rawHammerId] then
-			return { Success = false, Message = "Invalid hammer ID.", Outcome = nil, NewLevel = nil }
+			return { Success = false, Message = "Invalid hammer ID." }
 		end
 		local hammersMap = GameConfig.Forge.Hammers :: { [string]: HammerEntry }
 		local hammerCfg = hammersMap[rawHammerId]
 		if not hammerCfg then
-			return { Success = false, Message = "Hammer configuration missing.", Outcome = nil, NewLevel = nil }
+			return { Success = false, Message = "Hammer configuration missing." }
 		end
 		hammerId = rawHammerId
 		hammerBonus = hammerCfg.SuccessBonus
-		rankUpBonus = hammerCfg.RankUpBonus or (if rawHammerId == "MasterHammer" then 2 elseif rawHammerId == "IronHammer" then 1 else 0)
 	end
 
-	local rawUseProtection = payload.UseProtectionHammer
-	if rawUseProtection ~= nil and not Remotes.Validators.IsBoolean(rawUseProtection) then
-		return { Success = false, Message = "Invalid UseProtectionHammer flag.", Outcome = nil, NewLevel = nil }
+	local rawUseProtection = payload.UseProtection
+	local useProtection = rawUseProtection == true
+	if rawUseProtection ~= nil and type(rawUseProtection) ~= "boolean" then
+		return { Success = false, Message = "Invalid UseProtection flag." }
 	end
-	local useProtection = (rawUseProtection == true)
 
-	local maxEnhanceLevel = GameConfig.ServerLimits.MaxEnhanceLevel
+	local rawRequestId = payload.RequestId
+	local requestId: string? = nil
+	local now = os.time()
+	if rawRequestId ~= nil then
+		if type(rawRequestId) ~= "string" or #rawRequestId == 0 or #rawRequestId > 64 then
+			return { Success = false, Message = "Invalid RequestId." }
+		end
+		requestId = rawRequestId
+		local fingerprint = requestId .. "|" .. equipGUID .. "|" .. (hammerId or "") .. "|" .. tostring(useProtection)
+		local bucket = enhanceIdemCache[player]
+		if bucket then
+			local entry = bucket.ById[requestId]
+			if entry and (now - entry.StoredAt) <= IDEM_TTL then
+				if entry.Fingerprint ~= fingerprint then
+					return { Success = false, Message = "RequestId already used with different parameters." }
+				end
+				return table.clone(entry.Result)
+			end
+		end
+	end
+
+	local maxEnhanceLevel = GameConfig.ServerLimits.MaxEnhanceLevel -- +7
 	local failMessage = "Player profile is not loaded."
 	local finalOutcome: Types.EnhanceOutcome = "Maintain"
 	local finalNewLevel = 0
-	local shouldDestroy = false
-	local upgradedRarity = false
-	local upgradedFrom: Types.EquipmentRarity? = nil
-	local upgradedTo: Types.EquipmentRarity? = nil
+	local finalProtected = false
+	local finalTier = 1
+	local finalCostCoin = 0
 	local itemDisplayName = "Equipment"
 	local updatedEquipSnapshot: Types.EquipmentInstance? = nil
 
@@ -300,139 +360,145 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 			return false
 		end
 
-		local currentLevel = math.floor(equip.EnhanceLevel)
+		local currentLevel = math.floor(equip.EnhanceLevel or 0)
 		if currentLevel < 0 or currentLevel >= maxEnhanceLevel then
 			failMessage = string.format("Equipment is already at maximum level (+%d).", maxEnhanceLevel)
 			return false
 		end
 
-		local enhanceCosts = GameConfig.Forge.EnhanceCosts :: { [number]: EnhanceCostEntry }
-		local costInfo = enhanceCosts[currentLevel]
+		local tier = math.clamp(math.floor(equip.Tier or 1), 1, 3)
+		local costInfo = GameConfig.Forge.GetEnhanceCost(tier, currentLevel)
 		if not costInfo then
 			failMessage = "Enhance cost configuration missing."
 			return false
 		end
 
-		local currentGold = data.Currencies.Gold
-		if type(currentGold) ~= "number" or not isValidNumber(currentGold) or currentGold < costInfo.Gold then
-			failMessage = string.format("Not enough Gold (requires %d).", costInfo.Gold)
+		local currentCoin = data.Currencies.TowerCoin or 0
+		if not isValidNumber(currentCoin) or currentCoin < costInfo.TowerCoin then
+			failMessage = string.format("Not enough TowerCoin (requires %d).", costInfo.TowerCoin)
 			return false
 		end
 
-		local currentOre = data.Materials[costInfo.OreId]
-		if type(currentOre) ~= "number" or not isValidNumber(currentOre) or currentOre < costInfo.OreCount then
-			failMessage = string.format("Not enough %s (requires %d).", costInfo.OreId, costInfo.OreCount)
+		local ownedPrimary = data.Materials[costInfo.PrimaryOreId] or 0
+		if ownedPrimary < costInfo.PrimaryOreCount then
+			failMessage = string.format("Not enough %s (requires %d).", costInfo.PrimaryOreId, costInfo.PrimaryOreCount)
+			return false
+		end
+
+		local ownedSecondary = data.Materials[costInfo.SecondaryOreId] or 0
+		if ownedSecondary < costInfo.SecondaryOreCount then
+			failMessage = string.format("Not enough %s (requires %d).", costInfo.SecondaryOreId, costInfo.SecondaryOreCount)
 			return false
 		end
 
 		local ownedHammer = 0
 		if hammerId ~= nil then
-			local rawOwnedHammer = data.Materials[hammerId]
-			if type(rawOwnedHammer) ~= "number" or not isValidNumber(rawOwnedHammer) or rawOwnedHammer < 1 then
+			ownedHammer = data.Materials[hammerId] or 0
+			if ownedHammer < 1 then
 				failMessage = string.format("Not enough %s (requires 1).", hammerId)
 				return false
 			end
-			ownedHammer = rawOwnedHammer
 		end
 
-		local ownedProt = 0
+		local ownedScroll = 0
 		if useProtection then
-			local rawOwnedProt = data.Materials["ProtectionHammer"]
-			if type(rawOwnedProt) ~= "number" or not isValidNumber(rawOwnedProt) or rawOwnedProt < 1 then
-				failMessage = "Not enough ProtectionHammer (requires 1)."
+			if currentLevel < 4 or currentLevel > 6 then
+				failMessage = "Forge Protection Scroll can only be used on +4, +5, or +6 equipment."
 				return false
 			end
-			ownedProt = rawOwnedProt
+			ownedScroll = data.Materials.ForgeProtectionScroll or 0
+			if ownedScroll < 1 then
+				failMessage = "Not enough ForgeProtectionScroll (requires 1)."
+				return false
+			end
 		end
 
-		-- Deduct Gold, Ore, Forge Hammer, and ProtectionHammer atomically
-		data.Currencies.Gold = currentGold - costInfo.Gold
-		data.Materials[costInfo.OreId] = currentOre - costInfo.OreCount
+		-- Deduct TowerCoin, item-tier Ores, optional Hammer, and optional Protection Scroll
+		data.Currencies.TowerCoin = currentCoin - costInfo.TowerCoin
+		data.Materials[costInfo.PrimaryOreId] = ownedPrimary - costInfo.PrimaryOreCount
+		data.Materials[costInfo.SecondaryOreId] = ownedSecondary - costInfo.SecondaryOreCount
 		if hammerId ~= nil then
 			data.Materials[hammerId] = ownedHammer - 1
 		end
 		if useProtection then
-			data.Materials["ProtectionHammer"] = ownedProt - 1
+			data.Materials.ForgeProtectionScroll = ownedScroll - 1
 		end
 
-		local odds = StatCalculator.GetEnhanceOddsWithCap(currentLevel, hammerBonus, 0, useProtection)
+		finalTier = tier
+		finalCostCoin = costInfo.TowerCoin
+
+		local odds = StatCalculator.GetEnhanceOdds(currentLevel, hammerBonus)
 		local outcome = rollEnhanceOutcome(odds)
-		if outcome == "Destroyed" or outcome == "RankUp" then
+		if useProtection and outcome == "Fail" then
 			outcome = "Maintain"
+			finalProtected = true
 		end
-		if useProtection and outcome == "MinusOne" then
-			outcome = "Maintain"
-		end
-
 		finalOutcome = outcome
-		local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-			[Types.EquipmentSlot]: { [string]: EquipmentTemplateEntry },
-		}
-		local slotTemplates = templatesBySlot[equip.Slot]
-		local curTemplate = if slotTemplates then slotTemplates.Standard else nil
-		itemDisplayName = if curTemplate then curTemplate.Name else equip.Slot
 
-		local delta = 0
-		if outcome == "Success" then
-			delta = 1
-		elseif outcome == "Maintain" then
-			delta = 0
-		elseif outcome == "MinusOne" or outcome == "Fail" then
-			delta = -1
-		end
+		local tierCfg = GameConfig.Forge.MaterialTiers[tier]
+		local tpl = if tierCfg then tierCfg.Templates[equip.Slot] else nil
+		itemDisplayName = if tpl then tpl.Name else equip.Slot
+
+		local delta = if outcome == "Success" then 1 elseif outcome == "Fail" then -1 else 0
 		local newLevel = math.clamp(currentLevel + delta, 0, maxEnhanceLevel)
 		equip.EnhanceLevel = newLevel
 		finalNewLevel = newLevel
 		updatedEquipSnapshot = table.clone(equip)
-		data.Currencies.TowerCoin = data.Currencies.Gold
 
 		return true
-	end, "Equipments")
+	end, nil)
 
 	if not mutated then
-		return { Success = false, Message = failMessage, Outcome = nil, NewLevel = nil }
-	end
-
-	if shouldDestroy then
-		local destroyedOk = reg.InventoryService.DestroyEquipmentForce(player, equipGUID)
-		if not destroyedOk then
-			warn(string.format("[ForgeService] DestroyEquipmentForce returned false for %s (%s)", player.Name, equipGUID))
-		end
+		return { Success = false, Message = failMessage }
 	end
 
 	reg.InventoryService.RefreshActiveSquadStats(player)
 
 	local message: string
-	if finalOutcome == "RankUp" then
-		if upgradedRarity and upgradedFrom and upgradedTo then
-			message = string.format("RANK UP! %s evolved to %s %s (+%d)!", upgradedFrom, upgradedTo, itemDisplayName, finalNewLevel)
-		else
-			message = string.format("GREAT SUCCESS! %s surged to +%d!", itemDisplayName, finalNewLevel)
-		end
-	elseif finalOutcome == "Success" then
-		message = string.format("SUCCESS! %s is now +%d!", itemDisplayName, finalNewLevel)
+	if finalOutcome == "Success" then
+		message = string.format("SUCCESS! %s enhanced to +%d!", itemDisplayName, finalNewLevel)
 	elseif finalOutcome == "Maintain" then
-		if useProtection then
-			message = string.format("PROTECTED! %s maintained at +%d.", itemDisplayName, finalNewLevel)
-		else
-			message = string.format("MAINTAINED! %s held at +%d.", itemDisplayName, finalNewLevel)
-		end
-	elseif finalOutcome == "MinusOne" then
-		message = string.format("FAILED! %s dropped to +%d.", itemDisplayName, finalNewLevel)
+		message = string.format("MAINTAINED! %s stayed at +%d.", itemDisplayName, finalNewLevel)
 	else
-		message = string.format("SHATTERED! %s was destroyed!", itemDisplayName)
+		message = string.format("FAILED! %s dropped to +%d.", itemDisplayName, finalNewLevel)
 	end
 
-	return {
+	local postProfile = reg.ProfileManager.GetProfileData(player)
+	GameplayAnalytics.ForgeResult(player, "Enhance", finalTier, finalNewLevel, finalOutcome)
+	if postProfile and finalCostCoin > 0 then
+		GameplayAnalytics.EconomySink(player, "TowerCoin", finalCostCoin, postProfile.Currencies.TowerCoin or 0, "ForgeEnhance", "Equipment")
+	end
+
+	local result: EnhanceResult = {
 		Success = true,
 		Message = message,
 		Outcome = finalOutcome,
 		NewLevel = finalNewLevel,
 		Equipment = updatedEquipSnapshot,
-		UpgradedRarity = upgradedRarity,
-		UpgradedFrom = upgradedFrom,
-		UpgradedTo = upgradedTo,
+		Protected = finalProtected,
 	}
+
+	if requestId then
+		local fingerprint = requestId .. "|" .. equipGUID .. "|" .. (hammerId or "") .. "|" .. tostring(useProtection)
+		local bucket = enhanceIdemCache[player]
+		if not bucket then
+			bucket = { Entries = {}, ById = {} }
+			enhanceIdemCache[player] = bucket
+		end
+		if #bucket.Entries >= IDEM_MAX then
+			local oldest = table.remove(bucket.Entries, 1)
+			if oldest ~= nil then
+				local sep = string.find(oldest.Fingerprint, "|", 1, true)
+				local oldId = if sep then string.sub(oldest.Fingerprint, 1, sep - 1) else oldest.Fingerprint
+				bucket.ById[oldId] = nil
+			end
+		end
+		local entry: EnhanceIdemEntry = { Fingerprint = fingerprint, Result = table.clone(result), StoredAt = now }
+		table.insert(bucket.Entries, entry)
+		bucket.ById[requestId] = entry
+	end
+
+	return result
 end
 
 local function tryAcquirePlayerLock(player: Player): (Types.ServiceRegistry?, string?)
@@ -450,18 +516,18 @@ local function tryAcquirePlayerLock(player: Player): (Types.ServiceRegistry?, st
 	return reg, nil
 end
 
-function ForgeService.ForgeEquipment(player: Player, targetSlot: any): ForgeResult
+function ForgeService.ForgeEquipment(player: Player, payload: any): ForgeResult
 	local reg, lockErr = tryAcquirePlayerLock(player)
 	if not reg then
-		return { Success = false, Message = lockErr or "Forge unavailable.", Equipment = nil }
+		return { Success = false, Message = lockErr or "Forge unavailable." }
 	end
 
-	local ok, result = pcall(executeForgeEquipment, reg, player, targetSlot)
+	local ok, result = pcall(executeForgeEquipment, reg, player, payload)
 	inFlightPlayers[player] = nil
 
 	if not ok then
 		warn("[ForgeService] ForgeEquipment error:", result)
-		return { Success = false, Message = "Internal forge error.", Equipment = nil }
+		return { Success = false, Message = "Internal forge error." }
 	end
 	return (result :: any) :: ForgeResult
 end
@@ -469,7 +535,7 @@ end
 function ForgeService.EnhanceEquipment(player: Player, payload: any): EnhanceResult
 	local reg, lockErr = tryAcquirePlayerLock(player)
 	if not reg then
-		return { Success = false, Message = lockErr or "Enhance unavailable.", Outcome = nil, NewLevel = nil }
+		return { Success = false, Message = lockErr or "Enhance unavailable." }
 	end
 
 	local ok, result = pcall(executeEnhanceEquipment, reg, player, payload)
@@ -477,7 +543,7 @@ function ForgeService.EnhanceEquipment(player: Player, payload: any): EnhanceRes
 
 	if not ok then
 		warn("[ForgeService] EnhanceEquipment error:", result)
-		return { Success = false, Message = "Internal enhance error.", Outcome = nil, NewLevel = nil }
+		return { Success = false, Message = "Internal enhance error." }
 	end
 	return (result :: any) :: EnhanceResult
 end
@@ -500,15 +566,14 @@ function ForgeService.Start()
 	end
 	playerRemovingConn = Players.PlayerRemoving:Connect(function(player: Player)
 		inFlightPlayers[player] = nil
+		enhanceIdemCache[player] = nil
 	end)
 
-	local forgeRemote = Remotes.GetFunction(Remotes.FunctionNames.ForgeEquipment)
-	forgeRemote.OnServerInvoke = function(player: Player, targetSlot: any): ForgeResult
-		return ForgeService.ForgeEquipment(player, targetSlot)
+	Remotes.GetFunction(Remotes.FunctionNames.ForgeEquipment).OnServerInvoke = function(player: Player, payload: any): ForgeResult
+		return ForgeService.ForgeEquipment(player, payload)
 	end
 
-	local enhanceRemote = Remotes.GetFunction(Remotes.FunctionNames.EnhanceEquipment)
-	enhanceRemote.OnServerInvoke = function(player: Player, payload: any): EnhanceResult
+	Remotes.GetFunction(Remotes.FunctionNames.EnhanceEquipment).OnServerInvoke = function(player: Player, payload: any): EnhanceResult
 		return ForgeService.EnhanceEquipment(player, payload)
 	end
 end

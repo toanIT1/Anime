@@ -7,6 +7,8 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local AnimeTheme = require(script.Parent.Parent.AnimeTheme)
+local UITheme = require(script.Parent.Parent.UITheme)
+local Palette = UITheme.Palette
 local AnimeIcons = require(script.Parent.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.Parent.LivingUIMotion)
 local UIComponents = require(script.Parent.Parent.UIComponents)
@@ -45,9 +47,20 @@ type CachedIndexCard = {
 }
 
 local SERIES_TABS: { SeriesTabInfo } = {
-	{ Series = "DragonBall", DisplayLabel = "Dragon Ball", Accent = Color3.fromHex("#FACC15"), ActiveBg = Color3.fromHex("#261907") },
-	{ Series = "OnePiece", DisplayLabel = "One Piece", Accent = Color3.fromHex("#38BDF8"), ActiveBg = Color3.fromHex("#081D2E") },
-	{ Series = "JujutsuKaisen", DisplayLabel = "Jujutsu Kaisen", Accent = Color3.fromHex("#C084FC"), ActiveBg = Color3.fromHex("#1E0E32") },
+	{ Series = "DragonBall", DisplayLabel = "Dragon Ball", Accent = Palette.Accents.Gold.Base, ActiveBg = UITheme.TintedSurface(Palette.Accents.Gold, 0.45) },
+	{ Series = "OnePiece", DisplayLabel = "One Piece", Accent = Palette.Accents.Cyan.Base, ActiveBg = UITheme.TintedSurface(Palette.Accents.Cyan, 0.45) },
+	{ Series = "JujutsuKaisen", DisplayLabel = "Jujutsu Kaisen", Accent = Palette.Accents.Purple.Base, ActiveBg = UITheme.TintedSurface(Palette.Accents.Purple, 0.45) },
+}
+
+local RARITY_ORDER: { string } = {
+	"Common",
+	"Uncommon",
+	"Rare",
+	"Epic",
+	"Legendary",
+	"Mythical",
+	"Secret",
+	"Craft",
 }
 
 local RARITY_PRIORITY: { [string]: number } = {
@@ -61,7 +74,7 @@ local RARITY_PRIORITY: { [string]: number } = {
 	Craft = 8,
 }
 
-local MAX_INDEX_VIEWPORTS = 14
+local MAX_INDEX_VIEWPORTS = 26
 
 local IndexTabPanel = {}
 
@@ -79,11 +92,18 @@ local function clearViewportChildren(container: Instance)
 	end
 end
 
-local function getBaseUnitsForSeries(series: Types.AnimeSeries): { Types.UnitDefinition }
+-- Star Rail rarity accent (docs/UI_STYLE_BIBLE.md §1.4): one accent per rarity,
+-- sourced from UITheme.Palette.AccentByRarity.
+local function getRarityAccent(rarity: string): Color3
+	local accent = Palette.AccentByRarity[rarity]
+	return if accent then accent.Base else Palette.Accents.Silver.Base
+end
+
+local function getAllBaseIndexUnits(): { Types.UnitDefinition }
 	local list: { Types.UnitDefinition } = {}
 	local seenIds: { [string]: boolean } = {}
 	for _, def in pairs(GameConfig.Units) do
-		if def.Series == series and def.IsBaseIndexUnit == true and not seenIds[def.Id] then
+		if def.IsBaseIndexUnit == true and not seenIds[def.Id] then
 			seenIds[def.Id] = true
 			table.insert(list, def)
 		end
@@ -100,6 +120,10 @@ local function getBaseUnitsForSeries(series: Types.AnimeSeries): { Types.UnitDef
 end
 
 local function formatPassiveSummary(def: Types.UnitDefinition): string
+	local anyDef = def :: { Passive: { Name: string?, Description: string? }?, Role: string?, AttackRangeType: string?, AttackRangeStuds: number?, TargetPriority: string? }
+	if anyDef.Passive and type(anyDef.Passive.Description) == "string" and anyDef.Passive.Description ~= "" then
+		return anyDef.Passive.Description
+	end
 	local pct = math.floor((def.PassiveValue or 0) * 100 + 0.5)
 	if def.PassiveType == "DamagePct" then
 		return string.format("+%d%% Damage", pct)
@@ -114,11 +138,14 @@ local function formatPassiveSummary(def: Types.UnitDefinition): string
 	elseif def.PassiveType == "TowerCoinPct" then
 		return string.format("+%d%% TowerCoin", pct)
 	end
+	if pct == 0 then
+		return def.PassiveName or "Tactical Passive"
+	end
 	return string.format("+%d%% %s", pct, def.PassiveType)
 end
 
-local function countDiscoveredInSeries(series: Types.AnimeSeries, profile: Types.PlayerProfileData?): (number, number)
-	local units = getBaseUnitsForSeries(series)
+local function countAllDiscovered(profile: Types.PlayerProfileData?): (number, number)
+	local units = getAllBaseIndexUnits()
 	local total = #units
 	local discovered = 0
 	local discoveredMap = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
@@ -142,70 +169,43 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 	local isPanelVisible = false
 	local selectedSeries: Types.AnimeSeries = "DragonBall"
 	local isClaiming = false
-	local renderedSeries: Types.AnimeSeries? = nil
+	local renderedUnified = false
 	local lastRenderedKey = ""
 	local activeCardsByUnitId: { [string]: CachedIndexCard } = {}
 	local orderedCards: { CachedIndexCard } = {}
-	local tabButtons: { [Types.AnimeSeries]: GlassPrimitives.GlassButtonHandle } = {}
+	local sectionGrids: { UIGridLayout } = {}
+	local rarityCountLabels: { [string]: TextLabel } = {}
+	local currentCellSize = UDim2.fromOffset(142, 164)
 
-	-- Top Series Filter Bar (14px clean margins)
-	local topBar = GlassPrimitives.CreateGlassPanel(root, {
-		Name = "IndexSeriesBar",
-		Position = UDim2.fromOffset(14, 8),
-		Size = UDim2.new(1, -28, 0, 48),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
-		ClipsDescendants = true,
-		ZIndex = 45,
-	})
-
-	local tabContainer = Instance.new("Frame")
-	tabContainer.Position = UDim2.fromOffset(14, 7)
-	tabContainer.Size = UDim2.new(1, -28, 1, -14)
-	tabContainer.BackgroundTransparency = 1
-	tabContainer.ZIndex = 46
-	tabContainer.Parent = topBar.Frame
-
-	local topLayout = Instance.new("UIListLayout")
-	topLayout.FillDirection = Enum.FillDirection.Horizontal
-	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	topLayout.Padding = UDim.new(0, 10)
-	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	topLayout.Parent = tabContainer
-
-	-- Center 4-5 Column Vertical Portrait Grid Panel (Anime Vanguards style)
+	-- Centered Unified Single Grid Panel + Progress Footer
 	local gridPanel = GlassPrimitives.CreateGlassPanel(root, {
 		Name = "IndexGridPanel",
-		Position = UDim2.fromOffset(14, 64),
-		Size = UDim2.new(1, -28, 1, -142),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		Position = UDim2.new(0.08, 0, 0, 10),
+		Size = UDim2.new(0.84, 0, 1, -82),
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.22,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position = UDim2.fromOffset(14, 14)
-	scroll.Size = UDim2.new(1, -28, 1, -28)
+	scroll.Position = UDim2.fromOffset(12, 12)
+	scroll.Size = UDim2.new(1, -24, 1, -24)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.ZIndex = 46
 	scroll.Parent = gridPanel.Frame
 	GlassPrimitives.StyleScrollFrame(scroll)
 
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(220, 240)
-	grid.CellPadding = UDim2.fromOffset(10, 10)
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = scroll
+	local sectionsLayout = Instance.new("UIListLayout")
+	sectionsLayout.FillDirection = Enum.FillDirection.Vertical
+	sectionsLayout.Padding = UDim.new(0, 14)
+	sectionsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	sectionsLayout.Parent = scroll
 
 	local function updateIndexGridCellSize()
 		local rawW = scroll.AbsoluteSize.X
@@ -224,13 +224,18 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			end
 			anc = anc.Parent
 		end
-		local availW = (rawW / uiScaleVal) - 18
-		local cols = 5
+		local availW = (rawW / uiScaleVal) - 16
+		local cols = 6
 		local padX = 10
 		local cellW = math.floor((availW - padX * (cols - 1)) / cols)
-		cellW = math.clamp(cellW, 150, 290)
-		local cellH = math.floor(cellW * 1.12)
-		grid.CellSize = UDim2.fromOffset(cellW, cellH)
+		cellW = math.clamp(cellW, 124, 186)
+		local cellH = math.floor(cellW * 1.14)
+		currentCellSize = UDim2.fromOffset(cellW, cellH)
+		for _, g in ipairs(sectionGrids) do
+			if g.Parent then
+				g.CellSize = currentCellSize
+			end
+		end
 	end
 	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateIndexGridCellSize)
 	task.defer(updateIndexGridCellSize)
@@ -242,38 +247,38 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 	gPad.PaddingRight = UDim.new(0, 4)
 	gPad.Parent = scroll
 
-	-- Bottom Series Bonus Progress & Claim Footer
+	-- Index completion progress & rewards live in Achievements ("Unit Index" branch)
 	local footerPanel = GlassPrimitives.CreateGlassPanel(root, {
 		Name = "IndexFooterPanel",
-		Position = UDim2.new(0, 14, 1, -70),
-		Size = UDim2.new(1, -28, 0, 56),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.5,
-		StrokeTransparency = 0.35,
+		Position = UDim2.new(0.08, 0, 1, -62),
+		Size = UDim2.new(0.84, 0, 0, 52),
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.22,
+		CornerRadius = UITheme.Radii.Row,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
+	footerPanel.Frame.Visible = true
 
-	-- Milestone Series Reward Slot (iridescent rotating border + radial spotlight + tooltip)
+	-- Milestone Series Reward Slot (radial spotlight + tooltip)
 	local seriesRewardSlot = GlassPrimitives.CreateGlassPanel(footerPanel.Frame, {
 		Name = "SeriesMilestoneRewardSlot",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 12, 0.5, 0),
 		Size = UDim2.fromOffset(38, 38),
-		BackgroundColor = Color3.fromHex("#08080D"),
+		BackgroundColor = Palette.Surfaces.Inset,
 		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = Color3.new(1, 1, 1),
-		StrokeThickness = 2.0,
-		StrokeTransparency = 0,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 47,
 	})
-	LivingUIMotion.AttachRotatingGradient(seriesRewardSlot.Stroke, LivingUIMotion.Palettes.IridescentSlot, 50, 0)
-	local seriesRewardSpotlight = GlassPrimitives.CreateRadialSpotlight(seriesRewardSlot.Frame, AnimeTheme.Colors.Index.Neon, 48, 0.90, 0.50)
+	local seriesRewardSpotlight = GlassPrimitives.CreateRadialSpotlight(seriesRewardSlot.Frame, Palette.Accents.Gold.Base, 48, 0.90, 0.50)
 	AnimeIcons.CreateImage(seriesRewardSlot.Frame, "Summon_ShopSquad", {
 		Name = "SeriesRewardIcon",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -287,37 +292,36 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 	bonusLabel.Position = UDim2.fromOffset(60, 7)
 	bonusLabel.Size = UDim2.new(1, -254, 0, 20)
 	bonusLabel.BackgroundTransparency = 1
-	bonusLabel.Font = Enum.Font.BuilderSansExtraBold
-	bonusLabel.TextSize = 17
+	bonusLabel.Font = UITheme.Fonts.Primary
+	bonusLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	bonusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	bonusLabel.TextColor3 = AnimeTheme.Colors.TextGold
+	-- Text audit: dark-surface footer label = clean Secondary, no black text stroke.
+	bonusLabel.TextColor3 = Palette.Text.Secondary
+	bonusLabel.TextStrokeTransparency = 1
 	bonusLabel.Text = "+15% Total Squad Damage Series Bonus (0/9)"
 	bonusLabel.ZIndex = 47
 	bonusLabel.Parent = footerPanel.Frame
 	GlassPrimitives.ApplyTextConstraint(bonusLabel, 12, 18)
-	GlassPrimitives.ApplyTextStroke(bonusLabel, 1.8)
 
 	local progBar = GlassPrimitives.CreateProgressBar(
 		footerPanel.Frame,
 		UDim2.new(1, -254, 0, 16),
 		UDim2.fromOffset(60, 32),
-		AnimeTheme.Colors.Index.Neon,
+		Palette.Accents.Gold.Base,
 		47
 	)
 
 	UIComponents.BindHoverTooltip(seriesRewardSlot.Frame, function(): UIComponents.HoverTooltipSpec?
-		local seriesCfg = (GameConfig.SeriesInfo :: { [string]: any })[selectedSeries]
-		local disc, tot = countDiscoveredInSeries(selectedSeries, UIComponents.GetProfile())
-		local displayName = if seriesCfg then seriesCfg.DisplayName else selectedSeries
+		local disc, tot = countAllDiscovered(UIComponents.GetProfile())
 		return {
 			Owner = seriesRewardSlot.Frame,
-			Title = displayName .. " Series Milestone",
+			Title = "Unit Index Milestone",
 			Subtitle = string.format("Codex Completion: %d / %d", disc, math.max(1, tot)),
-			SubtitleColor = AnimeTheme.Colors.TextGold,
-			AccentColor = AnimeTheme.Colors.Index.Neon,
+			SubtitleColor = Palette.Text.Gold,
+			AccentColor = Palette.Accents.Gold.Base,
 			IconKey = AnimeIcons.NavigationKeys.Index,
 			Description = bonusLabel.Text,
-			FooterText = if disc >= math.max(1, tot) then "Milestone Complete — Claim permanent squad buff!" else "Discover all base units in this series to claim.",
+			FooterText = if disc >= math.max(1, tot) then "All units discovered!" else "Discover all units to complete the Index.",
 		}
 	end)
 
@@ -328,10 +332,10 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 		Position = UDim2.new(1, -14, 0.5, 0),
 		Size = UDim2.fromOffset(184, 40),
 		Text = "0/9 Unlocked",
-		TextSize = 16,
-		Preset = "Green",
+		TextSize = UITheme.Typography.Scale.Body.Size,
+		Preset = "Gold",
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 10),
+		CornerRadius = UITheme.Radii.Button,
 		ZIndex = 48,
 		OnClick = function()
 			if isClaiming then
@@ -356,8 +360,12 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			end)
 		end,
 	})
-	local claimSheen = LivingUIMotion.AttachSpecularSheen(claimBtn.Button, 3.2, 0.28)
+	local claimSheen = LivingUIMotion.AttachSpecularSheen(claimBtn.Button, UITheme.Effects.Motion.Sheen, 0.28)
 	claimSheen.Visible = false
+	-- Text audit: gold primary CTA text = OnAccent ink on the light gold fill,
+	-- stroke fully transparent, no contextual UIStroke on text (Bible §1.4/§2.6).
+	claimBtn.Button.TextColor3 = Palette.Text.OnAccent
+	claimBtn.Button.TextStrokeTransparency = 1
 
 	local function updateVisibleIndexViewports()
 		if not isPanelVisible or scroll.AbsoluteSize.Y <= 1 then
@@ -412,14 +420,12 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 	end
 
 	local function applyIndexCardState(cached: CachedIndexCard, def: Types.UnitDefinition, isUnlocked: boolean)
-		local rPal = GlassPrimitives.GetRarityColors(def.Rarity)
 		local isMythicOrCraft = isUnlocked and (def.Rarity == "Mythical" or def.Rarity == "Craft")
-		local isSecret = isUnlocked and (def.Rarity == "Secret")
 		cached.IsUnlocked = isUnlocked
-		cached.CardPanel.Frame.BackgroundColor3 = if isUnlocked then rPal.CardBg else Color3.fromHex("#08080D")
+		cached.CardPanel.Frame.BackgroundColor3 = if isUnlocked then Palette.Surfaces.Card else Palette.Surfaces.InsetDeep
 		cached.RarityStroke.Stroke.Enabled = true
-		cached.RarityStroke.SetRarity(if isUnlocked then def.Rarity else Color3.fromHex("#2D2D3A"), false, cached.PhaseDeg)
-		GlassPrimitives.SetRadialSpotlightColor(cached.Spotlight, if isUnlocked then rPal.Main else Color3.fromHex("#2D2D3A"))
+		cached.RarityStroke.SetRarity(if isUnlocked then def.Rarity else Palette.Surfaces.Divider, false, cached.PhaseDeg)
+		GlassPrimitives.SetRadialSpotlightColor(cached.Spotlight, if isUnlocked then getRarityAccent(def.Rarity) else Palette.Surfaces.Divider)
 
 		cached.Attached = false
 		clearViewportChildren(cached.PortraitHolder)
@@ -429,21 +435,18 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
 				Size = UDim2.fromScale(0.72, 0.72),
-				Tint = Color3.fromRGB(58, 66, 88),
+				Tint = Palette.Surfaces.Edge,
 				ImageTransparency = 0.16,
 				DropShadow = false,
 				ZIndex = 50,
 			})
 		end
 
-		cached.NameLabel.TextColor3 = if isSecret
-			then Color3.fromHex("#FFE4E6")
-			elseif isUnlocked then AnimeTheme.Colors.TextPrimary
-			else AnimeTheme.Colors.TextMuted
+		cached.NameLabel.TextColor3 = if isUnlocked then Palette.Text.Primary else Palette.Text.Muted
 		cached.NameLabel.Text = if isUnlocked then def.Name else "???"
 		GlassPrimitives.ApplyMythicTitleGradient(cached.NameLabel, isMythicOrCraft, cached.TitlePhaseDeg)
 
-		cached.RarityLabel.TextColor3 = if isUnlocked then rPal.Main else AnimeTheme.Colors.TextMuted
+		cached.RarityLabel.TextColor3 = if isUnlocked then getRarityAccent(def.Rarity) else Palette.Text.Muted
 		cached.RarityLabel.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
 		cached.StatusPanel.Frame.Visible = false
 		cached.StatusPanel.Stroke.Enabled = false
@@ -454,20 +457,10 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			return
 		end
 
-		local units = getBaseUnitsForSeries(selectedSeries)
+		local units = getAllBaseIndexUnits()
 		local discoveredMap = if profile and profile.DiscoveredIndex then profile.DiscoveredIndex else {}
 		local claimedMap = if profile and profile.ClaimedSeriesIndexRewards then profile.ClaimedSeriesIndexRewards else {}
 		local alreadyClaimed = (claimedMap :: { [string]: boolean })[selectedSeries] == true
-
-		local tabSigParts: { string } = {}
-		local tabDiscCounts: { [Types.AnimeSeries]: number } = {}
-		local tabTotCounts: { [Types.AnimeSeries]: number } = {}
-		for _, info in ipairs(SERIES_TABS) do
-			local disc, tot = countDiscoveredInSeries(info.Series, profile)
-			tabDiscCounts[info.Series] = disc
-			tabTotCounts[info.Series] = tot
-			table.insert(tabSigParts, info.Series .. ":" .. tostring(disc) .. "/" .. tostring(tot))
-		end
 
 		local unlockBits: { string } = table.create(#units)
 		local discCount = 0
@@ -480,106 +473,145 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 		end
 
 		local renderKey = string.format(
-			"%s|%s|%s|%s",
-			selectedSeries,
+			"ALL|%s|%s",
 			if alreadyClaimed then "1" else "0",
-			table.concat(tabSigParts, ","),
 			table.concat(unlockBits, "")
 		)
 
-		if renderedSeries == selectedSeries and lastRenderedKey == renderKey then
+		if renderedUnified and lastRenderedKey == renderKey then
 			return
 		end
 		lastRenderedKey = renderKey
 
-		local activeSeriesAccent = AnimeTheme.Colors.Index.Neon
-		for _, info in ipairs(SERIES_TABS) do
-			local btn = tabButtons[info.Series]
-			if btn then
-				local disc = tabDiscCounts[info.Series] or 0
-				local tot = tabTotCounts[info.Series] or 0
-				btn.SetText(string.format("%s (%d/%d)", info.DisplayLabel, disc, math.max(9, tot)))
-				if info.Series == selectedSeries then
-					activeSeriesAccent = info.Accent
-					btn.SetAccent(info.ActiveBg, info.Accent, nil, 1.8, 0.06, Color3.new(1, 1, 1), 0.08)
-				else
-					btn.SetAccent(Color3.fromHex("#0B0B10"), info.Accent:Lerp(Color3.fromHex("#2D2D3A"), 0.55), nil, 1.2, 0.45, info.Accent:Lerp(Color3.fromHex("#CBD5E1"), 0.45), 0.22)
-				end
-			end
-		end
+		local activeSeriesAccent = Palette.Accents.Gold.Base
 		GlassPrimitives.SetRadialSpotlightColor(seriesRewardSpotlight, activeSeriesAccent)
 
-		if renderedSeries ~= selectedSeries then
+		if not renderedUnified then
 			table.clear(activeCardsByUnitId)
 			table.clear(orderedCards)
+			table.clear(sectionGrids)
+			table.clear(rarityCountLabels)
 			clearChildren(scroll)
 			scroll.CanvasPosition = Vector2.zero
-			renderedSeries = selectedSeries
+			renderedUnified = true
 
-			for idx, def in ipairs(units) do
-				local isUnlocked = discoveredMap[def.Id] == true
-				local rPal = GlassPrimitives.GetRarityColors(def.Rarity)
-				local isMythicOrCraft = isUnlocked and (def.Rarity == "Mythical" or def.Rarity == "Craft")
-				local isSecret = isUnlocked and (def.Rarity == "Secret")
+			-- Unified rarity-sorted grid (highest rarity first) so every row fills cleanly with zero dead horizontal void
+			local sortedUnits: { Types.UnitDefinition } = {}
+			for rIdx = #RARITY_ORDER, 1, -1 do
+				local rName = RARITY_ORDER[rIdx]
+				for _, def in ipairs(units) do
+					if def.Rarity == rName then
+						table.insert(sortedUnits, def)
+					end
+				end
+			end
 
-				-- Staggered phase: Row 2 runs +175 deg offset from Row 1; Border runs +115 deg ahead of Title
-				local row = math.floor((idx - 1) / 4)
-				local col = (idx - 1) % 4
-				local titlePhase = (row * 175 + col * 37) % 360
-				local borderPhase = (titlePhase + 115) % 360
+			local globalCardIdx = 0
+			local sectionWrap = Instance.new("Frame")
+			sectionWrap.Name = "UnifiedCodexSection"
+			sectionWrap.Size = UDim2.new(1, 0, 0, 0)
+			sectionWrap.AutomaticSize = Enum.AutomaticSize.Y
+			sectionWrap.BackgroundTransparency = 1
+			sectionWrap.LayoutOrder = 1
+			sectionWrap.ZIndex = 46
+			sectionWrap.Parent = scroll
 
-				local cardPanel = GlassPrimitives.CreateGlassPanel(scroll, {
-					Name = "IndexCard_" .. def.Id,
-					Size = UDim2.fromOffset(170, 195),
-					LayoutOrder = idx,
-					BackgroundColor = if isUnlocked then rPal.CardBg else Color3.fromHex("#08080D"),
-					BackgroundTransparency = 0.08,
-					CornerRadius = UDim.new(0, 8),
-					StrokeThickness = 0,
-					StrokeTransparency = 1,
-					ClipsDescendants = true,
-					ZIndex = 47,
-				})
+			local secGrid = Instance.new("UIGridLayout")
+			secGrid.CellSize = currentCellSize
+			secGrid.CellPadding = UDim2.fromOffset(10, 10)
+			secGrid.SortOrder = Enum.SortOrder.LayoutOrder
+			secGrid.Parent = sectionWrap
+			table.insert(sectionGrids, secGrid)
+
+			local secGridHost = sectionWrap
+			if true then
+				for localIdx, def in ipairs(sortedUnits) do
+					globalCardIdx += 1
+					local isUnlocked = discoveredMap[def.Id] == true
+					local isMythicOrCraft = isUnlocked and (def.Rarity == "Mythical" or def.Rarity == "Craft")
+
+					local row = math.floor((globalCardIdx - 1) / 4)
+					local col = (globalCardIdx - 1) % 4
+					local titlePhase = (row * 175 + col * 37) % 360
+					local borderPhase = (titlePhase + 115) % 360
+
+					local cardPanel = GlassPrimitives.CreateGlassPanel(secGridHost, {
+						Name = "IndexCard_" .. def.Id,
+						Size = currentCellSize,
+						LayoutOrder = localIdx,
+						BackgroundColor = if isUnlocked then Palette.Surfaces.Card else Palette.Surfaces.InsetDeep,
+						BackgroundTransparency = 0.34,
+						CornerRadius = UITheme.Radii.Slot,
+						StrokeThickness = 0,
+						StrokeTransparency = 1,
+						ClipsDescendants = true,
+						ZIndex = 47,
+					})
 				cardPanel.Stroke.Enabled = false
 
-				-- Living Mythical/Craft rainbow OR static Blood-Crimson Secret (#DC2626 2px + #450A0A->#120305)
+				-- Star Rail card frame: static thin 1px rarity-colored border, no living gradient sweep
 				local rStroke = GlassPrimitives.AttachRarityStroke(
 					cardPanel.Frame,
-					if isUnlocked then def.Rarity else Color3.fromHex("#2D2D3A"),
-					1.8,
+					if isUnlocked then def.Rarity else Palette.Surfaces.Divider,
+					UITheme.Metrics.StrokeHairline,
 					borderPhase
 				)
+				rStroke.SetRarity(if isUnlocked then def.Rarity else Palette.Surfaces.Divider, false, borderPhase)
 				GlassPrimitives.AttachHoverScale(cardPanel.Frame, rStroke.Stroke, 1.03)
 
-				-- Top 72%: Rarity-tinted portrait well with centered radial spotlight
+				-- Edge-to-edge portrait well (HSR Data Bank / Solo Leveling Codex style — no inner double-box border)
 				local slotFrame = Instance.new("Frame")
-				slotFrame.Position = UDim2.fromOffset(8, 8)
-				slotFrame.Size = UDim2.new(1, -16, 0.72, -10)
-				slotFrame.BackgroundColor3 = Color3.fromHex("#08080D")
-				slotFrame.BackgroundTransparency = 0.25
+				slotFrame.Position = UDim2.fromOffset(0, 0)
+				slotFrame.Size = UDim2.new(1, 0, 0.74, 0)
+				slotFrame.BackgroundColor3 = Palette.Surfaces.Slot
+				slotFrame.BackgroundTransparency = if isUnlocked then 0.18 else 0.42
 				slotFrame.BorderSizePixel = 0
 				slotFrame.ClipsDescendants = true
 				slotFrame.ZIndex = 48
 				slotFrame.Parent = cardPanel.Frame
 
-				local sCorner = Instance.new("UICorner")
-				sCorner.CornerRadius = UDim.new(0, 6)
-				sCorner.Parent = slotFrame
-
-				local slotInnerStroke = Instance.new("UIStroke")
-				slotInnerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-				slotInnerStroke.Color = Color3.fromHex("#2D2D3A")
-				slotInnerStroke.Thickness = 1.0
-				slotInnerStroke.Transparency = 0.45
-				slotInnerStroke.Parent = slotFrame
-
 				local spotlight = GlassPrimitives.CreateRadialSpotlight(
 					slotFrame,
-					if isUnlocked then rPal.Main else Color3.fromHex("#2D2D3A"),
+					if isUnlocked then getRarityAccent(def.Rarity) else Palette.Surfaces.Divider,
 					49,
-					0.88,
+					if isUnlocked then 0.80 else 0.94,
 					0.48
 				)
+
+				-- Smooth bottom dark vignette blending portrait seamlessly into text zone
+				local vignette = Instance.new("Frame")
+				vignette.AnchorPoint = Vector2.new(0, 1)
+				vignette.Position = UDim2.fromScale(0, 1)
+				vignette.Size = UDim2.new(1, 0, 0.40, 0)
+				vignette.BackgroundColor3 = Palette.Surfaces.Track
+				vignette.BorderSizePixel = 0
+				vignette.ZIndex = 51
+				vignette.Parent = slotFrame
+				local vigGrad = Instance.new("UIGradient")
+				vigGrad.Rotation = UITheme.Gradients.ScrimBottom.Rotation
+				vigGrad.Color = UITheme.Gradients.ScrimBottom.Color
+				vigGrad.Transparency = UITheme.Gradients.ScrimBottom.Transparency
+				vigGrad.Parent = vignette
+
+				-- Subtle bottom rarity glow on unlocked cards (Star Rail card treatment)
+				if isUnlocked then
+					local botGlow = Instance.new("Frame")
+					botGlow.Name = "RarityBottomGlow"
+					botGlow.AnchorPoint = Vector2.new(0, 1)
+					botGlow.Position = UDim2.fromScale(0, 1)
+					botGlow.Size = UDim2.new(1, 0, 0, 10)
+					botGlow.BackgroundColor3 = getRarityAccent(def.Rarity)
+					botGlow.BorderSizePixel = 0
+					botGlow.ZIndex = 48
+					botGlow.Parent = cardPanel.Frame
+					local glowGrad = Instance.new("UIGradient")
+					glowGrad.Rotation = 90
+					glowGrad.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0.0, 1.0),
+						NumberSequenceKeypoint.new(1.0, 0.6),
+					})
+					glowGrad.Parent = botGlow
+				end
 
 				local portraitHolder = Instance.new("Frame")
 				portraitHolder.Size = UDim2.fromScale(1, 1)
@@ -594,7 +626,7 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 						AnchorPoint = Vector2.new(0.5, 0.5),
 						Position = UDim2.fromScale(0.5, 0.5),
 						Size = UDim2.fromScale(0.72, 0.72),
-						Tint = Color3.fromRGB(58, 66, 88),
+						Tint = Palette.Surfaces.Edge,
 						ImageTransparency = 0.16,
 						DropShadow = false,
 						ZIndex = 50,
@@ -606,29 +638,29 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 				nameLbl.Position = UDim2.new(0, 8, 0.74, 0)
 				nameLbl.Size = UDim2.new(1, -16, 0, 22)
 				nameLbl.BackgroundTransparency = 1
-				nameLbl.Font = Enum.Font.BuilderSansExtraBold
-				nameLbl.TextSize = 15
+				nameLbl.Font = UITheme.Fonts.Primary
+				nameLbl.TextSize = UITheme.Typography.Scale.Body.Size
 				nameLbl.TextXAlignment = Enum.TextXAlignment.Center
-				nameLbl.TextColor3 = if isSecret
-					then Color3.fromHex("#FFE4E6")
-					elseif isUnlocked then AnimeTheme.Colors.TextPrimary
-					else AnimeTheme.Colors.TextMuted
+				nameLbl.TextColor3 = if isUnlocked then Palette.Text.Primary else Palette.Text.Muted
 				nameLbl.Text = if isUnlocked then def.Name else "???"
 				nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 				nameLbl.ZIndex = 49
 				nameLbl.Parent = cardPanel.Frame
+				-- Text audit: card names are clean Primary (unlocked) / Muted (locked) on
+				-- the dark card surface, no heavy black stroke; Mythical/Craft keep their
+				-- rarity name gradient fill (Bible §4.8).
+				nameLbl.TextStrokeTransparency = 1
 				GlassPrimitives.ApplyTextConstraint(nameLbl, 11, 16)
-				GlassPrimitives.ApplyTextStroke(nameLbl, 1.8, Color3.fromHex("#000000"))
 				GlassPrimitives.ApplyMythicTitleGradient(nameLbl, isMythicOrCraft, titlePhase)
 
 				local rarLbl = Instance.new("TextLabel")
 				rarLbl.Position = UDim2.new(0, 8, 0.74, 24)
 				rarLbl.Size = UDim2.new(1, -16, 0, 16)
 				rarLbl.BackgroundTransparency = 1
-				rarLbl.Font = Enum.Font.BuilderSansBold
-				rarLbl.TextSize = 12
+				rarLbl.Font = UITheme.Fonts.Secondary
+				rarLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 				rarLbl.TextXAlignment = Enum.TextXAlignment.Center
-				rarLbl.TextColor3 = if isUnlocked then rPal.Main else AnimeTheme.Colors.TextMuted
+				rarLbl.TextColor3 = if isUnlocked then getRarityAccent(def.Rarity) else Palette.Text.Muted
 				rarLbl.Text = if isUnlocked then string.upper(def.Rarity) else "LOCKED"
 				rarLbl.ZIndex = 49
 				rarLbl.Parent = cardPanel.Frame
@@ -637,10 +669,10 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 					AnchorPoint = Vector2.new(0.5, 1),
 					Position = UDim2.new(0.5, 0, 1, -8),
 					Size = UDim2.fromOffset(96, 20),
-					BackgroundColor = Color3.fromRGB(8, 36, 20),
+					BackgroundColor = UITheme.TintedSurface(Palette.Accents.Green, 0.3),
 					BackgroundTransparency = 0.16,
-					CornerRadius = UDim.new(0, 4),
-					StrokeColor = AnimeTheme.Colors.TextGreen,
+					CornerRadius = UITheme.Radii.Chip,
+					StrokeColor = Palette.Text.Green,
 					StrokeThickness = 0,
 					StrokeTransparency = 1,
 					ZIndex = 49,
@@ -649,9 +681,9 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 				local statusLbl = Instance.new("TextLabel")
 				statusLbl.Size = UDim2.fromScale(1, 1)
 				statusLbl.BackgroundTransparency = 1
-				statusLbl.Font = Enum.Font.BuilderSansBold
-				statusLbl.TextSize = 10
-				statusLbl.TextColor3 = AnimeTheme.Colors.TextGreen
+				statusLbl.Font = UITheme.Fonts.Secondary
+				statusLbl.TextSize = UITheme.Typography.Scale.Micro.Size
+				statusLbl.TextColor3 = Palette.Text.Green
 				statusLbl.Text = "UNLOCKED"
 				statusLbl.ZIndex = 50
 				statusLbl.Parent = statusPanel.Frame
@@ -683,8 +715,8 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 							Owner = cardPanel.Frame,
 							Title = def.Name,
 							Subtitle = string.format("%s  |  %s", string.upper(def.Rarity), sName),
-							SubtitleColor = rPal.Main,
-							AccentColor = rPal.Main,
+							SubtitleColor = getRarityAccent(def.Rarity),
+							AccentColor = getRarityAccent(def.Rarity),
 							PreviewUnitId = def.Id,
 							Description = string.format(
 								"Passive: %s (%s)\nSkill: %s (%s %.2fx)",
@@ -695,12 +727,12 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 								def.SkillMultiplier
 							),
 							Tags = {
-								{ Text = string.upper(def.Rarity), Color = rPal.Main },
+								{ Text = string.upper(def.Rarity), Color = getRarityAccent(def.Rarity) },
 							},
 							Stats = {
-								{ Label = "DMG", Value = AnimeTheme.FormatCompact(def.BaseDamage), Color = AnimeTheme.Colors.StatDMG },
-								{ Label = "HP", Value = AnimeTheme.FormatCompact(def.BaseHP), Color = AnimeTheme.Colors.StatHP },
-								{ Label = "SPD", Value = string.format("%.1f", def.BaseSpeed), Color = AnimeTheme.Colors.StatSPD },
+								{ Label = "DMG", Value = AnimeTheme.FormatCompact(def.BaseDamage), Color = Palette.Text.Red },
+								{ Label = "HP", Value = AnimeTheme.FormatCompact(def.BaseHP), Color = Palette.Text.Green },
+								{ Label = "SPD", Value = string.format("%.1f", def.BaseSpeed), Color = Palette.Text.Cyan },
 							},
 						}
 					end
@@ -708,18 +740,20 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 						Owner = cardPanel.Frame,
 						Title = "???",
 						Subtitle = string.format("%s  •  UNDISCOVERED", string.upper(def.Rarity)),
-						SubtitleColor = rPal.Main,
-						AccentColor = Color3.fromHex("#3F3F46"),
+						SubtitleColor = getRarityAccent(def.Rarity),
+						AccentColor = Palette.Text.Muted,
 						IconKey = "Icon_IndexLocked",
 						Description = "Summon or unlock this hero to register them in the Codex and progress the series completion bonus.",
 						Tags = {
 							{ Text = sName, Color = activeSeriesAccent },
-							{ Text = "LOCKED", Color = Color3.fromHex("#9CA3AF") },
+							{ Text = "LOCKED", Color = Palette.Text.Muted },
 						},
 						FooterText = "Status: Undiscovered",
 					}
 				end)
+				end
 			end
+			updateIndexGridCellSize()
 		else
 			for _, def in ipairs(units) do
 				local isUnlocked = discoveredMap[def.Id] == true
@@ -730,27 +764,28 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			end
 		end
 
+		-- Update per-rarity section discovery counters
+		local rDiscCounts: { [string]: number } = {}
+		local rTotCounts: { [string]: number } = {}
+		for _, def in ipairs(units) do
+			rTotCounts[def.Rarity] = (rTotCounts[def.Rarity] or 0) + 1
+			if discoveredMap[def.Id] == true then
+				rDiscCounts[def.Rarity] = (rDiscCounts[def.Rarity] or 0) + 1
+			end
+		end
+		for rName, lbl in pairs(rarityCountLabels) do
+			if lbl.Parent then
+				lbl.Text = string.format("%d/%d", rDiscCounts[rName] or 0, rTotCounts[rName] or 0)
+			end
+		end
+
 		updateVisibleIndexViewports()
 		task.defer(updateVisibleIndexViewports)
 
 		local totalCount = math.max(1, #units)
 		progBar.SetProgress(discCount / totalCount)
-		progBar.SetFillColor(if discCount >= totalCount then AnimeTheme.Colors.TextGreen else activeSeriesAccent)
-
-		local seriesCfg = (GameConfig.SeriesInfo :: { [string]: any })[selectedSeries]
-		if seriesCfg and seriesCfg.IndexCompletionBonus then
-			local b = seriesCfg.IndexCompletionBonus
-			bonusLabel.Text = string.format(
-				"%s: +%d%% DMG & +%d%% HP (%d/%d)",
-				seriesCfg.DisplayName,
-				math.floor(b.DamagePct * 100 + 0.5),
-				math.floor(b.HPPct * 100 + 0.5),
-				discCount,
-				totalCount
-			)
-		else
-			bonusLabel.Text = string.format("+15%% Squad DMG (%d/%d)", discCount, totalCount)
-		end
+		progBar.SetFillColor(if discCount >= totalCount then Palette.Text.Green else activeSeriesAccent)
+		bonusLabel.Text = string.format("Unit Index Progress (%d / %d Discovered)", discCount, totalCount)
 
 		if alreadyClaimed then
 			claimBtn.SetText("ACTIVE")
@@ -758,7 +793,7 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			claimSheen.Visible = false
 		elseif discCount >= totalCount then
 			claimBtn.SetText("CLAIM BONUS")
-			claimBtn.SetPreset("Green")
+			claimBtn.SetPreset("Gold")
 			claimBtn.SetEnabled(true)
 			claimSheen.Visible = true
 		else
@@ -766,29 +801,6 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 			claimBtn.SetEnabled(false)
 			claimSheen.Visible = false
 		end
-	end
-
-	for idx, info in ipairs(SERIES_TABS) do
-		tabButtons[info.Series] = GlassPrimitives.CreateGlassButton({
-			Parent = tabContainer,
-			Name = "IndexSeries_" .. info.Series,
-			LayoutOrder = idx,
-			Size = UDim2.fromOffset(192, 34),
-			Text = info.DisplayLabel .. " (0/9)",
-			TextSize = 15,
-			FillColor = Color3.fromHex("#0B0B10"),
-			BackgroundTransparency = 0.22,
-			CornerRadius = UDim.new(0, 8),
-			StrokeColor = info.Accent,
-			StrokeThickness = 1.2,
-			StrokeTransparency = 0.45,
-			ZIndex = 47,
-			OnClick = function()
-				playSFX("Button")
-				selectedSeries = info.Series
-				refresh(UIComponents.GetProfile())
-			end,
-		})
 	end
 
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(updateVisibleIndexViewports)
@@ -805,13 +817,14 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 				UIComponents.HideHoverTooltip()
 				table.clear(activeCardsByUnitId)
 				table.clear(orderedCards)
-				renderedSeries = nil
+				table.clear(sectionGrids)
+				table.clear(rarityCountLabels)
+				renderedUnified = false
 				lastRenderedKey = ""
 				clearChildren(scroll)
 			end
 		end,
-		SetSeries = function(series: Types.AnimeSeries)
-			selectedSeries = series
+		SetSeries = function(_series: Types.AnimeSeries)
 			if isPanelVisible then
 				refresh(UIComponents.GetProfile())
 			end
@@ -825,4 +838,3 @@ function IndexTabPanel.Create(parent: Instance, playSFX: (string) -> ()): IndexT
 end
 
 return IndexTabPanel
-

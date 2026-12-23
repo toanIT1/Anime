@@ -407,7 +407,7 @@ function EastForgeBuilder.Build(lobbyRoot: Instance)
 		Title = "UNIT CRAFT",
 		ActionText = "Open Craft",
 		StationType = "Craft",
-		ExtraAttributes = { WorldId = "DragonBall" },
+		ExtraAttributes = { Series = "DragonBall" },
 	})
 
 	EastForgeBuilder.SpawnStationNPCs(lobbyRoot)
@@ -415,7 +415,7 @@ end
 
 function EastForgeBuilder.SpawnStationNPCs(lobbyRoot: Instance)
 	local gojoCF = CFrame.lookAt(Vector3.new(111.5, 0.35, 22.5), Vector3.new(88, 0.35, 18))
-	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Gojo_Endless", "JJK_Gojo_Evo2", gojoCF * CFrame.new(0, 1.82, 0), 1.22, P.NeonCyan)
+	Utils.SpawnStationHeroNPC(lobbyRoot, "NPC_Gojo_Hero", "Gojo", gojoCF * CFrame.new(0, 1.82, 0), 1.22, P.NeonCyan)
 end
 
 return EastForgeBuilder

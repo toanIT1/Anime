@@ -4,195 +4,82 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
-local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
-local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
+local GridPathfinder = require(ReplicatedStorage.Shared.GridPathfinder)
 
 type InternalEnemyData = {
 	State: Types.EnemyRuntimeState,
 	ArenaId: string?,
 	SpawnPosition: Vector3,
 	Damage: number,
-	GoldReward: number,
-	ExpReward: number,
-	RespawnSeconds: number,
 	MoveSpeed: number,
 	AttackCooldown: number,
 	LastAttackClock: number,
-	DropMaterial: string?,
-	DropChance: number?,
-	DropMin: number?,
-	DropMax: number?,
 	IsTrainingDummy: boolean?,
 	LastDamagedClock: number?,
+}
+
+type ArenaContext = {
+	Origin: Vector3,
+	BlockedMap: { [string]: boolean },
+	BattleActive: boolean,
 }
 
 local DUMMY_MAX_HP = 100000000
 local DUMMY_REFILL_IDLE_SECONDS = 3.5
 local LOBBY_DUMMY_SPAWNS: { { UID: string, Position: Vector3 } } = {
-	-- 2 Dummies near Lobby Spawn / South Plaza edge (off the main road)
-	{ UID = "Lobby_Dummy_Plaza_1", Position = Vector3.new(-22, 5, 96) },
-	{ UID = "Lobby_Dummy_Plaza_2", Position = Vector3.new(-30, 5, 96) },
-	-- 3 clustered Dummies in SW Training Yard (for AoE & Domain testing)
-	{ UID = "Lobby_Dummy_Yard_1", Position = Vector3.new(-72, 5, 90) },
-	{ UID = "Lobby_Dummy_Yard_2", Position = Vector3.new(-79, 5, 88) },
-	{ UID = "Lobby_Dummy_Yard_3", Position = Vector3.new(-66, 5, 90) },
+	{ UID = "Lobby_Dummy_Plaza_1", Position = Vector3.new(96, 9.0, 1) },
+	{ UID = "Lobby_Dummy_Plaza_2", Position = Vector3.new(103, 9.0, 1) },
+	{ UID = "Lobby_Dummy_Yard_1", Position = Vector3.new(96, 9.0, 8) },
+	{ UID = "Lobby_Dummy_Yard_2", Position = Vector3.new(103, 9.0, 8) },
+	{ UID = "Lobby_Dummy_Yard_3", Position = Vector3.new(109, 9.0, 4.5) },
 }
 
-local AGGRO_RANGE = 45
-local ARENA_AGGRO_RANGE = 160
-local ATTACK_RANGE = 4.5
-local AI_TICK_SECONDS = 0.25
+local ATTACK_RANGE = 6.2
+local AI_TICK_SECONDS = 0.2
 
 local EnemyAIService = {}
 
 local servicesRef: Types.ServiceRegistry? = nil
 local activeEnemies: { [string]: InternalEnemyData } = {}
+local arenaContexts: { [string]: ArenaContext } = {}
+local nextEnemyNonce = 0
 local aiLoopRunning = false
 
 local function matchesScope(enemy: InternalEnemyData, worldOrArenaId: string): boolean
 	if enemy.ArenaId ~= nil then
 		return enemy.ArenaId == worldOrArenaId
 	end
-	return enemy.State.WorldId == worldOrArenaId
+	return "Lobby" == worldOrArenaId
 end
 
-local function getPlayerPosition(player: Player): Vector3?
-	local character = player.Character
-	if not character then
-		return nil
-	end
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return nil
-	end
-	return root.Position
-end
+local function findNearestAliveSquadUnit(
+	services: Types.ServiceRegistry,
+	arenaId: string,
+	enemyPos: Vector3
+): (Player?, string?, Types.UnitCombatRuntimeState?, number)
+	local bestPlayer: Player? = nil
+	local bestGUID: string? = nil
+	local bestState: Types.UnitCombatRuntimeState? = nil
+	local bestDist = math.huge
 
-local function getNamiGoldBonusPct(profile: Types.PlayerProfileData): number
-	local bonus = 0
-	for _, unitGUID in ipairs(profile.ActiveSquad) do
-		local unit = profile.Units[unitGUID]
-		if unit then
-			local def = GameConfig.Units[unit.UnitId]
-			if def and def.PassiveType == "GoldPct" then
-				bonus += def.PassiveValue
-			end
-		end
-	end
-	return bonus
-end
-
-local function grantSquadEXP(player: Player, expReward: number)
-	local services = servicesRef
-	if not services or expReward <= 0 then
-		return
-	end
-
-	local leveledUp = false
-	services.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		local changed = false
-		for _, unitGUID in ipairs(data.ActiveSquad) do
-			local unit = data.Units[unitGUID]
-			if unit and unit.Level < GameConfig.ServerLimits.MaxUnitLevel then
-				unit.EXP += expReward
-				changed = true
-				while unit.Level < GameConfig.ServerLimits.MaxUnitLevel do
-					local req = StatCalculator.GetRequiredEXP(unit.Level)
-					if unit.EXP >= req then
-						unit.EXP -= req
-						unit.Level += 1
-						leveledUp = true
-					else
-						break
-					end
-				end
-				if unit.Level >= GameConfig.ServerLimits.MaxUnitLevel then
-					unit.Level = GameConfig.ServerLimits.MaxUnitLevel
-					unit.EXP = 0
-				end
-			end
-		end
-		return changed
-	end, "Units")
-
-	if leveledUp then
-		services.InventoryService.RefreshActiveSquadStats(player)
-		services.CombatService.RebuildSquadRuntime(player)
-	end
-end
-
-local function distributeKillRewards(enemy: InternalEnemyData)
-	local services = servicesRef
-	if not services then
-		return
-	end
-
-	for player, dmg in pairs(enemy.State.DamageContributors) do
-		if dmg > 0 and player.Parent == Players then
-			local profile = services.ProfileManager.GetProfileData(player)
-			if profile then
-				if enemy.GoldReward > 0 then
-					local goldMult = 1 + getNamiGoldBonusPct(profile)
-					local finalGold = math.floor(enemy.GoldReward * goldMult + 0.5)
-					if finalGold > 0 then
-						services.ProfileManager.AddCurrency(player, "Gold", finalGold)
-					end
-				end
-
-				if enemy.ExpReward > 0 then
-					grantSquadEXP(player, enemy.ExpReward)
-				end
-
-				services.AchievementService.IncrementProgress(player, "Kills", 1, false)
-
-				if enemy.State.IsBoss and enemy.DropMaterial and enemy.DropChance and enemy.DropMin and enemy.DropMax then
-					if math.random() <= enemy.DropChance then
-						local qty = math.random(enemy.DropMin, enemy.DropMax)
-						if qty > 0 then
-							services.ProfileManager.AddMaterial(player, enemy.DropMaterial, qty)
-						end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if services.CombatService.GetPlayerMode(player) == "Tower" and player:GetAttribute("ArenaId") == arenaId then
+			local squadStates = services.CombatService.GetSquadRuntimeStates(player)
+			for guid, unitState in pairs(squadStates) do
+				if not unitState.IsKnockedOut and unitState.CurrentHP > 0 then
+					local dist = (unitState.Position - enemyPos).Magnitude
+					if dist < bestDist then
+						bestDist = dist
+						bestPlayer = player
+						bestGUID = guid
+						bestState = unitState
 					end
 				end
 			end
 		end
 	end
-end
 
-local function attackPlayerSquad(enemy: InternalEnemyData, player: Player)
-	local services = servicesRef
-	if not services then
-		return
-	end
-
-	local squadStates = services.CombatService.GetSquadRuntimeStates(player)
-	local targetGUID: string? = nil
-	local targetState: Types.UnitCombatRuntimeState? = nil
-
-	for guid, unitState in pairs(squadStates) do
-		if not unitState.IsKnockedOut and unitState.CurrentHP > 0 then
-			targetGUID = guid
-			targetState = unitState
-			break
-		end
-	end
-
-	if not targetGUID or not targetState then
-		return
-	end
-
-	local remainingDamage = enemy.Damage
-	if targetState.ShieldHP > 0 then
-		local absorbed = math.min(targetState.ShieldHP, remainingDamage)
-		targetState.ShieldHP -= absorbed
-		remainingDamage -= absorbed
-	end
-
-	if remainingDamage > 0 then
-		targetState.CurrentHP = math.max(0, targetState.CurrentHP - remainingDamage)
-		if targetState.CurrentHP <= 0 then
-			services.SkillAndReviveService.KnockOutUnit(player, targetGUID)
-		end
-	end
+	return bestPlayer, bestGUID, bestState, bestDist
 end
 
 local function stepEnemyAI(enemy: InternalEnemyData, now: number, dt: number)
@@ -208,63 +95,44 @@ local function stepEnemyAI(enemy: InternalEnemyData, now: number, dt: number)
 	end
 
 	local services = servicesRef
-	if not services then
+	if not services or enemy.State.CurrentHP <= 0 then
 		return
 	end
-	if enemy.State.CurrentHP <= 0 then
+
+	local arenaId = enemy.ArenaId
+	if not arenaId then
+		return
+	end
+	local ctx = arenaContexts[arenaId]
+	if not ctx or not ctx.BattleActive then
 		return
 	end
 	if now < enemy.State.StunUntilClock then
 		return
 	end
 
-	local isArena = enemy.ArenaId ~= nil
-	local maxAggro = if isArena then ARENA_AGGRO_RANGE else AGGRO_RANGE
-	local nearestPlayer: Player? = nil
-	local nearestPos: Vector3? = nil
-	local nearestDist = maxAggro
-
-	for _, player in ipairs(Players:GetPlayers()) do
-		local mode = services.CombatService.GetPlayerMode(player)
-		local modeValid = if isArena
-			then ((mode == "Trial" or mode == "Raid") and player:GetAttribute("ArenaId") == enemy.ArenaId)
-			else (mode == "OpenWorld")
-		if modeValid then
-			local pos = getPlayerPosition(player)
-			if pos then
-				local dist = (pos - enemy.State.Position).Magnitude
-				if dist <= nearestDist then
-					nearestDist = dist
-					nearestPlayer = player
-					nearestPos = pos
-				end
-			end
-		end
+	local targetPlayer, targetGUID, targetState, targetDist = findNearestAliveSquadUnit(services, arenaId, enemy.State.Position)
+	if not targetPlayer or not targetGUID or not targetState then
+		return
 	end
 
 	local speedMult = if now < enemy.State.SlowUntilClock then 0.5 else 1.0
 	local effectiveSpeed = enemy.MoveSpeed * speedMult
 
-	if nearestPlayer and nearestPos then
-		if nearestDist > ATTACK_RANGE then
-			local delta = Vector3.new(nearestPos.X - enemy.State.Position.X, 0, nearestPos.Z - enemy.State.Position.Z)
-			local planarDist = delta.Magnitude
-			if planarDist > 0.01 then
-				local step = math.min(planarDist, effectiveSpeed * dt)
-				enemy.State.Position = enemy.State.Position + delta.Unit * step
-			end
-		else
-			if (now - enemy.LastAttackClock) >= enemy.AttackCooldown then
-				enemy.LastAttackClock = now
-				attackPlayerSquad(enemy, nearestPlayer)
-			end
+	if targetDist > ATTACK_RANGE then
+		local waypoint = GridPathfinder.GetNextWaypoint(ctx.Origin, enemy.State.Position, targetState.Position, ctx.BlockedMap)
+		if not GridPathfinder.HasLineOfSight(ctx.Origin, enemy.State.Position, waypoint, ctx.BlockedMap) then return end
+		local delta = Vector3.new(waypoint.X - enemy.State.Position.X, 0, waypoint.Z - enemy.State.Position.Z)
+		local planarDist = delta.Magnitude
+		if planarDist > 0.05 then
+			local step = math.min(planarDist, effectiveSpeed * dt)
+			enemy.State.Position = enemy.State.Position + delta.Unit * step
+			enemy.State.GridRow, enemy.State.GridCol = GridPathfinder.WorldToGrid(ctx.Origin, enemy.State.Position)
 		end
-	elseif not isArena then
-		local homeDelta = enemy.SpawnPosition - enemy.State.Position
-		local homeDist = homeDelta.Magnitude
-		if homeDist > 2 then
-			local step = math.min(homeDist, effectiveSpeed * dt)
-			enemy.State.Position = enemy.State.Position + homeDelta.Unit * step
+	else
+		if (now - enemy.LastAttackClock) >= enemy.AttackCooldown then
+			enemy.LastAttackClock = now
+			services.CombatService.EnemyAttack(targetPlayer, enemy.State.EnemyUID, targetGUID, enemy.Damage)
 		end
 	end
 end
@@ -278,7 +146,7 @@ local function spawnTrainingDummy(uid: string, pos: Vector3)
 		State = {
 			EnemyUID = uid,
 			EnemyId = "Lobby_TrainingDummy",
-			WorldId = "Lobby",
+			Series = "DragonBall",
 			IsBoss = false,
 			IsTrainingDummy = true,
 			CurrentHP = DUMMY_MAX_HP,
@@ -291,9 +159,6 @@ local function spawnTrainingDummy(uid: string, pos: Vector3)
 		ArenaId = nil,
 		SpawnPosition = pos,
 		Damage = 0,
-		GoldReward = 0,
-		ExpReward = 0,
-		RespawnSeconds = 0,
 		MoveSpeed = 0,
 		AttackCooldown = 999,
 		LastAttackClock = 0,
@@ -329,6 +194,34 @@ function EnemyAIService.Start()
 			task.wait(AI_TICK_SECONDS)
 		end
 	end)
+end
+
+function EnemyAIService.SetArenaObstacles(arenaId: string, origin: Vector3, obstacles: { Types.TowerObstacle })
+	local ctx = arenaContexts[arenaId]
+	if not ctx then
+		ctx = {
+			Origin = origin,
+			BlockedMap = GridPathfinder.BuildBlockedMap(obstacles),
+			BattleActive = false,
+		}
+		arenaContexts[arenaId] = ctx
+	else
+		ctx.Origin = origin
+		ctx.BlockedMap = GridPathfinder.BuildBlockedMap(obstacles)
+	end
+end
+
+function EnemyAIService.SetArenaBattleActive(arenaId: string, active: boolean)
+	local ctx = arenaContexts[arenaId]
+	if ctx then
+		ctx.BattleActive = active
+	else
+		arenaContexts[arenaId] = {
+			Origin = Vector3.zero,
+			BlockedMap = {},
+			BattleActive = active,
+		}
+	end
 end
 
 function EnemyAIService.GetEnemiesInRadius(worldOrArenaId: string, center: Vector3, radius: number): { Types.EnemyRuntimeState }
@@ -379,21 +272,81 @@ function EnemyAIService.ApplyDamageToEnemy(attacker: Player, enemyUID: string, d
 
 	if enemy.State.CurrentHP <= 0 then
 		activeEnemies[enemyUID] = nil
-		distributeKillRewards(enemy)
+		if enemy.State.RewardEligible ~= false and servicesRef and servicesRef.AchievementService then
+			servicesRef.AchievementService.IncrementProgress(attacker, "Kills", 1, false)
+		end
 	end
 
 	return true
 end
 
 function EnemyAIService.SpawnCustomEnemy(
-	_arenaId: string,
-	_enemyId: string,
-	_position: Vector3,
-	_hpMultiplier: number,
-	_dmgMultiplier: number
+	arenaId: string,
+	enemyId: string,
+	position: Vector3,
+	hpValue: number,
+	dmgValue: number,
+	series: Types.AnimeSeries?,
+	isBoss: boolean?,
+	speedOverride: number?,
+	meta: Types.EnemySpawnMeta?
 ): string
-	-- All existing enemy templates/spawns are cleared; return "" until new enemies are added.
-	return ""
+	nextEnemyNonce += 1
+	local uid = string.format("TowerEnemy_%d_%s", nextEnemyNonce, enemyId)
+	local finalHP = math.max(10, math.floor(hpValue + 0.5))
+	local finalDmg = math.max(1, math.floor(dmgValue + 0.5))
+
+	local attackCooldown = if isBoss then 1.0 else 0.9
+	local moveSpeed = speedOverride or (if isBoss then 13 else 15)
+	if meta and meta.Archetype then
+		if meta.Archetype == "ShieldTank" then
+			moveSpeed = speedOverride or 11
+			attackCooldown = 1.25
+		elseif meta.Archetype == "RangedArcher" then
+			moveSpeed = speedOverride or 16
+			attackCooldown = 1.10
+		elseif meta.Archetype == "DarkMage" then
+			moveSpeed = speedOverride or 13
+			attackCooldown = 1.35
+		elseif meta.Archetype == "ShadowAssassin" then
+			moveSpeed = speedOverride or 20
+			attackCooldown = 0.85
+		end
+	end
+
+	activeEnemies[uid] = {
+		State = {
+			EnemyUID = uid,
+			EnemyId = enemyId,
+			Series = series or "DragonBall",
+			IsBoss = isBoss == true,
+			IsTrainingDummy = false,
+			Archetype = if meta then meta.Archetype else nil,
+			BossFloor = if meta then meta.BossFloor else nil,
+			SummonerUID = if meta then meta.SummonerUID else nil,
+			RewardEligible = if meta then meta.RewardEligible else true,
+			Armor = if meta then meta.Armor else 0,
+			CurrentHP = finalHP,
+			MaxHP = finalHP,
+			Position = position,
+			StunUntilClock = 0,
+			SlowUntilClock = 0,
+			DamageContributors = {},
+		},
+		ArenaId = arenaId,
+		SpawnPosition = position,
+		Damage = finalDmg,
+		MoveSpeed = moveSpeed,
+		AttackCooldown = attackCooldown,
+		LastAttackClock = 0,
+		IsTrainingDummy = false,
+		LastDamagedClock = 0,
+	}
+	return uid
+end
+
+function EnemyAIService.RemoveEnemy(enemyUID: string)
+	activeEnemies[enemyUID] = nil
 end
 
 function EnemyAIService.ClearArenaEnemies(arenaId: string)
@@ -419,28 +372,6 @@ function EnemyAIService.StunEnemiesInRadius(worldOrArenaId: string, center: Vect
 		end
 	end
 	return stunnedCount
-end
-
-function EnemyAIService.GetAllActiveEnemiesSnapshot(): { [string]: any }
-	local snapshot: { [string]: any } = {}
-	for uid, enemy in pairs(activeEnemies) do
-		if enemy.State.CurrentHP > 0 then
-			snapshot[uid] = {
-				EnemyUID = enemy.State.EnemyUID,
-				EnemyId = enemy.State.EnemyId,
-				WorldId = enemy.State.WorldId,
-				ArenaId = enemy.ArenaId,
-				IsBoss = enemy.State.IsBoss,
-				IsTrainingDummy = enemy.State.IsTrainingDummy == true,
-				CurrentHP = enemy.State.CurrentHP,
-				MaxHP = enemy.State.MaxHP,
-				Position = enemy.State.Position,
-				StunUntilClock = enemy.State.StunUntilClock,
-				SlowUntilClock = enemy.State.SlowUntilClock,
-			}
-		end
-	end
-	return snapshot
 end
 
 return EnemyAIService

@@ -9,13 +9,6 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
-type EggConfig = {
-	WorldId: Types.WorldId,
-	DisplayName: string,
-	GoldCost: number,
-	Position: Vector3,
-}
-
 type RarityWeightEntry = {
 	Rarity: Types.Rarity,
 	Weight: number,
@@ -26,24 +19,40 @@ type RankWeightEntry = {
 	Weight: number,
 }
 
-export type RollEggItemResult = {
+export type BannerFeaturedSlot = {
+	Rarity: Types.Rarity,
+	UnitId: string,
+	Name: string,
+	Series: Types.AnimeSeries,
+	SkillName: string,
+}
+
+export type BannerStateResponse = {
+	HourId: number,
+	SecondsRemaining: number,
+	FeaturedUnits: { BannerFeaturedSlot },
+	GemCostSingle: number,
+	GemCostMulti: number,
+}
+
+export type RollBannerItemResult = {
 	Unit: Types.UnitInstance,
 	UnitId: string,
 	UnitName: string,
 	Rarity: Types.Rarity,
-	WorldId: Types.WorldId,
+	Series: Types.AnimeSeries,
 	Potential: Types.RankTier,
 	StatRanks: Types.StatRanks,
 	Action: string,
-	GrantedFuseEXP: number,
+	GrantedSalvageCoin: number,
 	IsNewDiscovery: boolean,
 	WasPityTriggered: boolean,
 }
 
-export type RollEggResponse = {
+export type RollBannerResponse = {
 	Success: boolean,
 	Message: string,
-	Results: { RollEggItemResult },
+	Results: { RollBannerItemResult },
 	PityCounters: {
 		Legendary: number,
 		Mythical: number,
@@ -58,22 +67,15 @@ export type AutoGachaResponse = {
 }
 
 type AutoOpenContext = {
-	WorldId: Types.WorldId,
 	Count: number,
 	IsRemoteUI: boolean,
 }
 
-local MAX_EGG_INTERACT_DISTANCE = 28
+local MAX_SUMMON_DISTANCE = 48
 local BASE_AUTO_OPEN_INTERVAL_SEC = 1.4
-local MIN_AUTO_OPEN_INTERVAL_SEC = 0.35
+local MIN_AUTO_OPEN_INTERVAL_SEC = 0.45
 local MIN_COMMON_OR_UNCOMMON_WEIGHT = 5.0
 local GAMEPASS_REMOTE_AND_MULTI = "GP_RemoteEggAndMulti"
-
-local EGGS_BY_WORLD: { [string]: EggConfig? } = {
-	DragonBall = GameConfig.Gacha.Eggs.DragonBall,
-	OnePiece = GameConfig.Gacha.Eggs.OnePiece,
-	JujutsuKaisen = GameConfig.Gacha.Eggs.JujutsuKaisen,
-}
 
 local AUTO_ELIGIBLE_RARITY_LIST: { Types.Rarity } = {
 	"Common",
@@ -95,20 +97,12 @@ local HIGH_LUCK_RARITIES: { [Types.Rarity]: boolean } = {
 	Epic = true,
 	Legendary = true,
 	Mythical = true,
-	Secret = true,
 }
 
--- Mythical, Secret, Craft, and Potential == "S" are strictly immune from Auto-Delete/Auto-Fuse
 local HARD_PROTECTED_RARITIES: { [Types.Rarity]: boolean } = {
 	Mythical = true,
 	Secret = true,
 	Craft = true,
-}
-
-local WORLD_PRIORITY_ORDER: { Types.WorldId } = {
-	"JujutsuKaisen",
-	"OnePiece",
-	"DragonBall",
 }
 
 local GachaService = {}
@@ -119,30 +113,68 @@ local rng = Random.new()
 local playerRollBusy: { [number]: boolean? } = {}
 local autoOpenTokens: { [number]: number? } = {}
 local autoOpenContexts: { [number]: AutoOpenContext? } = {}
-local lastRollContexts: { [number]: AutoOpenContext? } = {}
 
--- Precompute base unit pools indexed by [WorldId][Rarity] for O(1) lookup
-local unitPoolByWorldAndRarity: { [Types.WorldId]: { [Types.Rarity]: { Types.UnitDefinition }? }? } = {}
-for _, unitDef in pairs(GameConfig.Units) do
-	if unitDef.IsBaseIndexUnit and (not unitDef.IsEvolvedForm) and unitDef.Rarity ~= "Craft" then
-		local worldPools = unitPoolByWorldAndRarity[unitDef.WorldId]
-		if not worldPools then
-			worldPools = {}
-			unitPoolByWorldAndRarity[unitDef.WorldId] = worldPools
+-- Deterministic sorted pools by Rarity (Common..Mythical ONLY, never Secret/Craft)
+local basePoolByRarity: { [Types.Rarity]: { Types.UnitDefinition } } = {}
+do
+	local seen: { [string]: boolean } = {}
+	local allDefs: { Types.UnitDefinition } = {}
+	for _, unitDef in pairs(GameConfig.Units) do
+		if not seen[unitDef.Id] then
+			seen[unitDef.Id] = true
+			if unitDef.IsBaseIndexUnit and (not unitDef.IsEvolvedForm) and unitDef.Rarity ~= "Secret" and unitDef.Rarity ~= "Craft" then
+				table.insert(allDefs, unitDef)
+			end
 		end
-		local safeWorldPools = worldPools :: { [Types.Rarity]: { Types.UnitDefinition }? }
-		local rarityPool = safeWorldPools[unitDef.Rarity]
-		if not rarityPool then
-			rarityPool = {}
-			safeWorldPools[unitDef.Rarity] = rarityPool
+	end
+	table.sort(allDefs, function(a, b)
+		return a.Id < b.Id
+	end)
+	for _, unitDef in ipairs(allDefs) do
+		local pool = basePoolByRarity[unitDef.Rarity]
+		if not pool then
+			pool = {}
+			basePoolByRarity[unitDef.Rarity] = pool
 		end
-		table.insert(rarityPool :: { Types.UnitDefinition }, unitDef)
+		table.insert(pool, unitDef)
 	end
 end
 
 local function getServices(): Types.ServiceRegistry
 	assert(servicesRef ~= nil, "[GachaService] Init(services) must be called before use")
 	return servicesRef
+end
+
+local function getCurrentHourBanner(): BannerStateResponse
+	local nowUnix = os.time()
+	local hourDuration = GameConfig.ServerLimits.HourlyBannerSeconds or 3600
+	local hourId = math.floor(nowUnix / hourDuration)
+	local secondsRemaining = hourDuration - (nowUnix % hourDuration)
+
+	local hourRng = Random.new(hourId * 7919 + 104729)
+	local featured: { BannerFeaturedSlot } = {}
+
+	for _, rarity in ipairs(GameConfig.Gacha.HourlyBannerRarities) do
+		local pool = basePoolByRarity[rarity]
+		if pool and #pool > 0 then
+			local picked = pool[hourRng:NextInteger(1, #pool)]
+			table.insert(featured, {
+				Rarity = rarity,
+				UnitId = picked.Id,
+				Name = picked.Name,
+				Series = picked.Series,
+				SkillName = picked.SkillName,
+			})
+		end
+	end
+
+	return {
+		HourId = hourId,
+		SecondsRemaining = secondsRemaining,
+		FeaturedUnits = featured,
+		GemCostSingle = GameConfig.Gacha.GemCostSingle,
+		GemCostMulti = GameConfig.Gacha.GemCostMulti,
+	}
 end
 
 local function getPlayerRootPosition(player: Player): Vector3?
@@ -160,35 +192,12 @@ local function getPlayerRootPosition(player: Player): Vector3?
 	return nil
 end
 
-local function isPlayerNearEgg(player: Player, eggPosition: Vector3): boolean
+local function isNearSummonAltar(player: Player): boolean
 	local pos = getPlayerRootPosition(player)
 	if not pos then
 		return false
 	end
-	return (pos - eggPosition).Magnitude <= MAX_EGG_INTERACT_DISTANCE
-end
-
-local function findNearestUnlockedEggWorld(player: Player, profile: Types.PlayerProfileData): Types.WorldId?
-	local pos = getPlayerRootPosition(player)
-	if not pos then
-		return nil
-	end
-
-	local bestWorld: Types.WorldId? = nil
-	local bestDistance = MAX_EGG_INTERACT_DISTANCE
-	for _, worldId in ipairs(WORLD_PRIORITY_ORDER) do
-		if profile.UnlockedWorlds[worldId] then
-			local eggCfg = EGGS_BY_WORLD[worldId]
-			if eggCfg then
-				local dist = (pos - eggCfg.Position).Magnitude
-				if dist <= bestDistance then
-					bestDistance = dist
-					bestWorld = eggCfg.WorldId
-				end
-			end
-		end
-	end
-	return bestWorld
+	return (pos - GameConfig.Lobby.BannerAltarPosition).Magnitude <= MAX_SUMMON_DISTANCE
 end
 
 local function rollRankFromWeights(weights: { RankWeightEntry }): Types.RankTier
@@ -237,7 +246,6 @@ local function rollWeightedRarity(luckMultiplier: number): Types.Rarity
 		}
 	end
 
-	-- Shift added luck mass away from Common (then Uncommon if saturated) so Luck boosts stay proportional
 	local remainingShift = math.max(0, addedHighWeight)
 	if remainingShift > 0 and commonIndex then
 		local commonEntry = adjustedWeights[commonIndex]
@@ -272,27 +280,10 @@ local function rollWeightedRarity(luckMultiplier: number): Types.Rarity
 	return adjustedWeights[#adjustedWeights].Rarity
 end
 
-local function pickBaseUnitDefinition(worldId: Types.WorldId, rarity: Types.Rarity): Types.UnitDefinition?
-	local worldPools = unitPoolByWorldAndRarity[worldId]
-	if not worldPools then
-		return nil
-	end
-	local pool = worldPools[rarity]
-	if not pool or #pool == 0 then
-		return nil
-	end
-	local index = rng:NextInteger(1, #pool)
-	return pool[index]
-end
-
 local function createSummonedUnitInstance(unitDef: Types.UnitDefinition): Types.UnitInstance
 	return {
 		GUID = HttpService:GenerateGUID(false),
 		UnitId = unitDef.Id,
-		Level = 1,
-		EXP = 0,
-		Stars = 1,
-		AssignedMineZone = nil,
 		Potential = rollRankFromWeights(GameConfig.Gacha.PotentialWeights),
 		StatRanks = {
 			Damage = rollRankFromWeights(GameConfig.Gacha.StatRankWeights),
@@ -303,7 +294,7 @@ local function createSummonedUnitInstance(unitDef: Types.UnitDefinition): Types.
 		IsLocked = false,
 		EquippedGear = {
 			Weapon = nil,
-			Armor = nil,
+			Necklace = nil,
 		},
 		ObtainedAt = os.time(),
 	}
@@ -319,181 +310,78 @@ local function isHardProtectedUnit(unit: Types.UnitInstance, unitDef: Types.Unit
 	return not AUTO_ELIGIBLE_RARITIES[unitDef.Rarity]
 end
 
-local function applyFuseEXPToUnit(targetUnit: Types.UnitInstance, gainedExp: number): boolean
-	local maxLevel = GameConfig.ServerLimits.MaxUnitLevel
-	if targetUnit.Level >= maxLevel or gainedExp <= 0 then
-		return false
-	end
-
-	local previousLevel = targetUnit.Level
-	targetUnit.EXP += gainedExp
-	while targetUnit.Level < maxLevel do
-		local required = StatCalculator.GetRequiredEXP(targetUnit.Level)
-		if targetUnit.EXP >= required then
-			targetUnit.EXP -= required
-			targetUnit.Level += 1
-		else
-			break
-		end
-	end
-
-	if targetUnit.Level >= maxLevel then
-		targetUnit.Level = maxLevel
-		targetUnit.EXP = 0
-	end
-
-	return targetUnit.Level > previousLevel
-end
-
-local function isUnitInActiveSquad(data: Types.PlayerProfileData, unitGUID: string): boolean
-	for _, guid in ipairs(data.ActiveSquad) do
-		if guid == unitGUID then
-			return true
-		end
-	end
-	return false
-end
-
-local function sanitizeRarityToggleMap(rawMap: any): { [Types.Rarity]: boolean }
-	local clean: { [Types.Rarity]: boolean } = {}
-	if type(rawMap) ~= "table" then
-		return clean
-	end
-	local typedMap = rawMap :: { [string]: any }
-	for _, rarity in ipairs(AUTO_ELIGIBLE_RARITY_LIST) do
-		if typedMap[rarity] == true then
-			clean[rarity] = true
-		end
-	end
-	return clean
-end
-
-local function copyAutoGachaConfig(config: Types.AutoGachaConfig): Types.AutoGachaConfig
-	local deleteCopy: { [Types.Rarity]: boolean } = {}
-	local fuseCopy: { [Types.Rarity]: boolean } = {}
-	for _, rarity in ipairs(AUTO_ELIGIBLE_RARITY_LIST) do
-		if config.AutoDeleteRarities[rarity] == true then
-			deleteCopy[rarity] = true
-		end
-		if config.AutoFuseRarities[rarity] == true then
-			fuseCopy[rarity] = true
-		end
-	end
-	return {
-		AutoOpenEnabled = config.AutoOpenEnabled,
-		AutoDeleteRarities = deleteCopy,
-		AutoFuseRarities = fuseCopy,
-		TargetFuseUnitGUID = config.TargetFuseUnitGUID,
-	}
-end
-
-local function getLuckMultiplier(player: Player, profile: Types.PlayerProfileData): number
-	local services = getServices()
-	local achBonuses = StatCalculator.GetAchievementBonuses(profile)
-	local activeBuffs = services.CombatService.GetActiveBuffMultipliers(player)
-	local luckBuff = 0
-	if type(activeBuffs) == "table" then
-		local rawBuff = activeBuffs["LuckBuff"]
-		if type(rawBuff) == "number" and rawBuff == rawBuff then
-			luckBuff = math.max(0, rawBuff)
-		end
-	end
-	return 1 + math.max(0, achBonuses.LuckBonus) + luckBuff
-end
-
-local function executeEggRollInternal(
+local function executeBannerRollInternal(
 	player: Player,
-	worldId: Types.WorldId,
 	count: number,
 	isRemoteUI: boolean
-): RollEggResponse
+): RollBannerResponse
 	local services = getServices()
-	local eggConfig = EGGS_BY_WORLD[worldId]
-	if not eggConfig then
-		return {
-			Success = false,
-			Message = "Invalid egg world",
-			Results = {},
-		}
-	end
-
-	if count ~= 1 and count ~= 3 then
-		return {
-			Success = false,
-			Message = "Roll count must be 1 or 3",
-			Results = {},
-		}
-	end
-
 	local profile = services.ProfileManager.GetProfileData(player)
 	if not profile then
-		return {
-			Success = false,
-			Message = "Profile not loaded",
-			Results = {},
-		}
+		return { Success = false, Message = "Player profile not loaded", Results = {} }
 	end
 
-	if profile.UnlockedWorlds[worldId] ~= true then
-		return {
-			Success = false,
-			Message = "World is not unlocked",
-			Results = {},
-		}
+	local hasPass = profile.OwnedGamepasses[GAMEPASS_REMOTE_AND_MULTI] == true
+	if isRemoteUI and not hasPass then
+		return { Success = false, Message = "Remote Summon requires the Remote Summon & Multi Gamepass", Results = {} }
 	end
-
-	-- Tower v2: Gem Gacha can be rolled from anywhere via UI (no legacy OpenWorld proximity lock)
-	local hasRemoteAndMultiPass = profile.OwnedGamepasses[GAMEPASS_REMOTE_AND_MULTI] == true
-	if count == 3 and (not hasRemoteAndMultiPass) then
-		return {
-			Success = false,
-			Message = "3x Roll requires the Multi-Roll Gamepass",
-			Results = {},
-		}
+	if (not isRemoteUI) and (not isNearSummonAltar(player)) then
+		if not hasPass then
+			return { Success = false, Message = "Move closer to the Summon Altar in Lobby or own Remote Summon", Results = {} }
+		end
 	end
 
 	if not services.InventoryService.CanAddUnits(player, count) then
+		return { Success = false, Message = "Unit inventory is full", Results = {} }
+	end
+
+	local banner = getCurrentHourBanner()
+	local featuredByRarity: { [Types.Rarity]: Types.UnitDefinition } = {}
+	for _, slot in ipairs(banner.FeaturedUnits) do
+		local def = GameConfig.Units[slot.UnitId]
+		if def then
+			featuredByRarity[slot.Rarity] = def
+		end
+	end
+
+	local totalGemCost = if count == 10
+		then GameConfig.Gacha.GemCostMulti
+		else (GameConfig.Gacha.GemCostSingle * count)
+
+	if profile.Currencies.Gems < totalGemCost then
 		return {
 			Success = false,
-			Message = "Unit inventory is full",
+			Message = string.format("Not enough Gems (Need %d)", totalGemCost),
 			Results = {},
 		}
 	end
 
-	local gemCostPerRoll = (eggConfig :: any).GemCost or 50
-	local totalGemCost = gemCostPerRoll * count
-	if (profile.Currencies.Gems or 0) < totalGemCost then
-		return {
-			Success = false,
-			Message = string.format("Not enough Gems (requires %d Gems).", totalGemCost),
-			Results = {},
-		}
+	local achBonuses = StatCalculator.GetAchievementBonuses(profile)
+	local activeBuffs = services.CombatService.GetActiveBuffMultipliers(player)
+	local freeLuckMult = 1.0
+	local luckUntil = if profile.ActiveConsumableUntil then profile.ActiveConsumableUntil.LuckPotion_30m else nil
+	if type(luckUntil) == "number" and luckUntil > os.time() then
+		freeLuckMult = 1.20
 	end
+	local luckMultiplier = (1.0 + math.max(0, achBonuses.LuckBonus) + math.max(0, activeBuffs.LuckBuff or 0)) * freeLuckMult
 
-	local luckMultiplier = getLuckMultiplier(player, profile)
+	local results: { RollBannerItemResult } = {}
+	local keptUnitsToGrant: { Types.UnitInstance } = {}
+	local failureMessage = "Summon failed"
+	local finalPityLegendary = 0
+	local finalPityMythical = 0
+	local finalPityStage: Types.PityStage = "Legendary"
 	local legendaryThreshold = GameConfig.Gacha.PityThresholds.Legendary
 	local mythicalThreshold = GameConfig.Gacha.PityThresholds.Mythical
-	local maxLevel = GameConfig.ServerLimits.MaxUnitLevel
-
-	local results: { RollEggItemResult } = {}
-	local keptUnitsToGrant: { Types.UnitInstance } = {}
-	local squadUnitLeveledUp = false
-	local failureMessage = "Failed to roll egg"
-	local finalPityLegendary = profile.PityCounters.Legendary
-	local finalPityMythical = profile.PityCounters.Mythical
-	local finalPityStage: Types.PityStage = if profile.PityCounters.ActiveStage == "Mythical" then "Mythical" else "Legendary"
 
 	local mutated = services.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		if (data.Currencies.Gems or 0) < totalGemCost then
-			failureMessage = string.format("Not enough Gems (requires %d Gems).", totalGemCost)
+		if data.Currencies.Gems < totalGemCost then
+			failureMessage = "Not enough Gems"
 			return false
 		end
 
-		data.Currencies.Gems = (data.Currencies.Gems or 0) - totalGemCost
-
-		local targetFuseGUID = data.AutoGacha.TargetFuseUnitGUID
+		data.Currencies.Gems -= totalGemCost
 		local autoDeleteMap = data.AutoGacha.AutoDeleteRarities
-		local autoFuseMap = data.AutoGacha.AutoFuseRarities
 
 		for _ = 1, count do
 			local activeStage: Types.PityStage = if data.PityCounters.ActiveStage == "Mythical"
@@ -522,10 +410,15 @@ local function executeEggRollInternal(
 				end
 			end
 
-			local unitDef = pickBaseUnitDefinition(worldId, rolledRarity)
+			local unitDef = featuredByRarity[rolledRarity]
 			if not unitDef then
-				-- Refund by aborting the atomic mutation if pool is unexpectedly empty
-				failureMessage = "No summonable units found for world and rarity"
+				local pool = basePoolByRarity[rolledRarity]
+				if pool and #pool > 0 then
+					unitDef = pool[rng:NextInteger(1, #pool)]
+				end
+			end
+			if not unitDef then
+				failureMessage = "Banner pool error"
 				return false
 			end
 
@@ -556,25 +449,13 @@ local function executeEggRollInternal(
 			data.DiscoveredIndex[unitDef.Id] = true
 
 			local action = "Kept"
-			local grantedFuseEXP = 0
+			local grantedSalvageCoin = 0
 
-			if not isHardProtectedUnit(unitInstance, unitDef) then
-				local targetUnit: Types.UnitInstance? = if targetFuseGUID then data.Units[targetFuseGUID] else nil
-				local canAutoFuse = (autoFuseMap[unitDef.Rarity] == true)
-					and (targetUnit ~= nil)
-					and (targetUnit.Level < maxLevel)
-
-				if canAutoFuse and targetUnit then
-					local expValue = StatCalculator.GetFeedEXPValue(unitInstance)
-					local leveledUp = applyFuseEXPToUnit(targetUnit, expValue)
-					if leveledUp and targetFuseGUID and isUnitInActiveSquad(data, targetFuseGUID) then
-						squadUnitLeveledUp = true
-					end
-					action = "AutoFused"
-					grantedFuseEXP = expValue
-				elseif autoDeleteMap[unitDef.Rarity] == true then
-					action = "AutoDeleted"
-				end
+			if (not isHardProtectedUnit(unitInstance, unitDef)) and autoDeleteMap[unitDef.Rarity] == true then
+				action = "AutoSalvaged"
+				local coinVal = GameConfig.Gacha.UnitSalvageValues[unitDef.Rarity] or 100
+				data.Currencies.TowerCoin = (data.Currencies.TowerCoin or 0) + coinVal
+				grantedSalvageCoin = coinVal
 			end
 
 			if action == "Kept" then
@@ -586,11 +467,11 @@ local function executeEggRollInternal(
 				UnitId = unitDef.Id,
 				UnitName = unitDef.Name,
 				Rarity = unitDef.Rarity,
-				WorldId = unitDef.WorldId,
+				Series = unitDef.Series,
 				Potential = unitInstance.Potential,
 				StatRanks = unitInstance.StatRanks,
 				Action = action,
-				GrantedFuseEXP = grantedFuseEXP,
+				GrantedSalvageCoin = grantedSalvageCoin,
 				IsNewDiscovery = isNewDiscovery,
 				WasPityTriggered = wasPityTriggered,
 			})
@@ -603,25 +484,14 @@ local function executeEggRollInternal(
 	end, nil)
 
 	if not mutated then
-		return {
-			Success = false,
-			Message = failureMessage,
-			Results = {},
-		}
+		return { Success = false, Message = failureMessage, Results = {} }
 	end
 
 	for _, unitInstance in ipairs(keptUnitsToGrant) do
-		local granted = services.InventoryService.GrantUnit(player, unitInstance)
-		if not granted then
-			warn(string.format("[GachaService] GrantUnit returned false for %s (%s)", player.Name, unitInstance.UnitId))
-		end
+		services.InventoryService.GrantUnit(player, unitInstance)
 	end
 
-	if squadUnitLeveledUp then
-		services.InventoryService.RefreshActiveSquadStats(player)
-	end
-
-	services.AchievementService.IncrementProgress(player, "Eggs", count)
+	services.AchievementService.IncrementProgress(player, "Summons", count)
 
 	local announceEvent = Remotes.GetEvent(Remotes.EventNames.GlobalSummonAnnounce)
 	for _, item in ipairs(results) do
@@ -636,15 +506,9 @@ local function executeEggRollInternal(
 		end
 	end
 
-	lastRollContexts[player.UserId] = {
-		WorldId = worldId,
-		Count = count,
-		IsRemoteUI = isRemoteUI,
-	}
-
 	return {
 		Success = true,
-		Message = string.format("Rolled %d egg(s)", count),
+		Message = string.format("Summoned %d hero(es)!", count),
 		Results = results,
 		PityCounters = {
 			Legendary = finalPityLegendary,
@@ -654,35 +518,26 @@ local function executeEggRollInternal(
 	}
 end
 
-local function executeEggRoll(
+local function executeBannerRoll(
 	player: Player,
-	worldId: Types.WorldId,
 	count: number,
 	isRemoteUI: boolean
-): (RollEggResponse, boolean)
+): (RollBannerResponse, boolean)
 	local userId = player.UserId
 	if playerRollBusy[userId] then
-		return {
-			Success = false,
-			Message = "Roll already in progress",
-			Results = {},
-		}, true
+		return { Success = false, Message = "Summon already in progress", Results = {} }, true
 	end
 
 	playerRollBusy[userId] = true
-	local ok, response = pcall(executeEggRollInternal, player, worldId, count, isRemoteUI)
+	local ok, response = pcall(executeBannerRollInternal, player, count, isRemoteUI)
 	playerRollBusy[userId] = nil
 
 	if not ok then
-		warn(string.format("[GachaService] Error rolling egg for %s: %s", player.Name, tostring(response)))
-		return {
-			Success = false,
-			Message = "Internal server error while rolling egg",
-			Results = {},
-		}, false
+		warn(string.format("[GachaService] Error rolling banner for %s: %s", player.Name, tostring(response)))
+		return { Success = false, Message = "Internal summon error", Results = {} }, false
 	end
 
-	return response :: RollEggResponse, false
+	return response :: RollBannerResponse, false
 end
 
 local function stopAutoOpenInProfile(player: Player)
@@ -703,17 +558,6 @@ local function stopAutoOpenInProfile(player: Player)
 	end, "AutoGacha")
 end
 
-local function computeAutoOpenDelay(player: Player): number
-	local services = getServices()
-	local profile = services.ProfileManager.GetProfileData(player)
-	if not profile then
-		return BASE_AUTO_OPEN_INTERVAL_SEC
-	end
-	local achBonuses = StatCalculator.GetAchievementBonuses(profile)
-	local speedFactor = 1 + math.max(0, achBonuses.EggSpeedBonus)
-	return math.max(MIN_AUTO_OPEN_INTERVAL_SEC, BASE_AUTO_OPEN_INTERVAL_SEC / speedFactor)
-end
-
 local function startAutoOpenLoop(player: Player, context: AutoOpenContext)
 	local userId = player.UserId
 	local nextToken = (autoOpenTokens[userId] or 0) + 1
@@ -722,315 +566,129 @@ local function startAutoOpenLoop(player: Player, context: AutoOpenContext)
 
 	task.spawn(function()
 		task.wait(0.25)
-
 		while autoOpenTokens[userId] == nextToken and player.Parent == Players do
 			local services = getServices()
 			local profile = services.ProfileManager.GetProfileData(player)
 			if not profile or not profile.AutoGacha.AutoOpenEnabled then
 				break
 			end
-
 			local activeCtx = autoOpenContexts[userId]
 			if not activeCtx then
 				break
 			end
 
-			local response, wasBusy = executeEggRoll(player, activeCtx.WorldId, activeCtx.Count, activeCtx.IsRemoteUI)
+			local response, wasBusy = executeBannerRoll(player, activeCtx.Count, activeCtx.IsRemoteUI)
 			if (not response.Success) and (not wasBusy) then
 				stopAutoOpenInProfile(player)
 				break
 			end
-
-			local waitSeconds = computeAutoOpenDelay(player)
-			task.wait(waitSeconds)
+			task.wait(math.max(MIN_AUTO_OPEN_INTERVAL_SEC, BASE_AUTO_OPEN_INTERVAL_SEC))
 		end
-
 		if autoOpenTokens[userId] == nextToken then
 			autoOpenTokens[userId] = nil
 		end
 	end)
 end
 
-local function resolveAutoOpenWorld(
-	player: Player,
-	profile: Types.PlayerProfileData,
-	requestedWorldId: any
-): (Types.WorldId?, string?)
-	if requestedWorldId ~= nil then
-		if not Remotes.Validators.IsNonEmptyString(requestedWorldId, 32) then
-			return nil, "Invalid WorldId"
-		end
-		local worldId = requestedWorldId :: Types.WorldId
-		if not EGGS_BY_WORLD[worldId] then
-			return nil, "No egg exists in specified world"
-		end
-		if profile.UnlockedWorlds[worldId] ~= true then
-			return nil, "World is not unlocked"
-		end
-		return worldId, nil
-	end
-
-	local existingAutoCtx = autoOpenContexts[player.UserId]
-	if existingAutoCtx and EGGS_BY_WORLD[existingAutoCtx.WorldId] and profile.UnlockedWorlds[existingAutoCtx.WorldId] == true then
-		return existingAutoCtx.WorldId, nil
-	end
-
-	local nearbyWorld = findNearestUnlockedEggWorld(player, profile)
-	if nearbyWorld then
-		return nearbyWorld, nil
-	end
-
-	local lastCtx = lastRollContexts[player.UserId]
-	if lastCtx and EGGS_BY_WORLD[lastCtx.WorldId] and profile.UnlockedWorlds[lastCtx.WorldId] == true then
-		return lastCtx.WorldId, nil
-	end
-
-	if profile.UnlockedWorlds.DragonBall == true then
-		return "DragonBall", nil
-	end
-
-	return nil, "No unlocked egg world found"
+local function handleGetBannerState(_player: Player): BannerStateResponse
+	return getCurrentHourBanner()
 end
 
-local function handleRollEgg(player: Player, rawPayload: any, ...: any): RollEggResponse
-	if not Remotes.CheckRateLimit(player, "RollEgg", 10, 1.5) then
-		return {
-			Success = false,
-			Message = "Rolling too fast, please wait a moment",
-			Results = {},
-		}
+local function handleRollBanner(player: Player, payload: any): RollBannerResponse
+	if not Remotes.CheckRateLimit(player, "RollBanner", 6, 1) then
+		return { Success = false, Message = "Summoning too fast", Results = {} }
 	end
 
-	if not Remotes.Validators.IsTable(rawPayload) then
-		return {
-			Success = false,
-			Message = "Invalid RollEgg payload",
-			Results = {},
-		}
+	local count = 1
+	local isRemoteUI = false
+	if type(payload) == "table" then
+		local rawCount = payload.Count
+		if rawCount ~= nil then
+			if rawCount ~= 1 and rawCount ~= 3 and rawCount ~= 10 then
+				return { Success = false, Message = "Count must be 1, 3, or 10", Results = {} }
+			end
+			count = rawCount
+		end
+		if payload.IsRemoteUI ~= nil then
+			if not Remotes.Validators.IsBoolean(payload.IsRemoteUI) then
+				return { Success = false, Message = "Invalid IsRemoteUI flag", Results = {} }
+			end
+			isRemoteUI = payload.IsRemoteUI == true
+		end
 	end
 
-	local payload = rawPayload :: { [string]: any }
-	if not Remotes.Validators.IsNonEmptyString(payload.WorldId, 32) then
-		return {
-			Success = false,
-			Message = "Invalid WorldId",
-			Results = {},
-		}
-	end
-
-	if type(payload.Count) ~= "number" or (payload.Count ~= 1 and payload.Count ~= 3) then
-		return {
-			Success = false,
-			Message = "Count must be 1 or 3",
-			Results = {},
-		}
-	end
-
-	if payload.IsRemoteUI ~= nil and type(payload.IsRemoteUI) ~= "boolean" then
-		return {
-			Success = false,
-			Message = "IsRemoteUI must be a boolean",
-			Results = {},
-		}
-	end
-
-	local worldId = payload.WorldId :: Types.WorldId
-	local count = payload.Count :: number
-	local isRemoteUI = payload.IsRemoteUI == true
-
-	local response = executeEggRoll(player, worldId, count, isRemoteUI)
+	local response = executeBannerRoll(player, count, isRemoteUI)
 	return response
 end
 
-local function handleSetAutoGachaConfig(player: Player, rawPayload: any, ...: any): AutoGachaResponse
-	if not Remotes.CheckRateLimit(player, "SetAutoGachaConfig", 10, 2.0) then
-		return {
-			Success = false,
-			Message = "Too many Auto-Gacha updates, please slow down",
-		}
+local function sanitizeRarityToggleMap(rawMap: any): { [Types.Rarity]: boolean }
+	local clean: { [Types.Rarity]: boolean } = {}
+	if type(rawMap) ~= "table" then
+		return clean
 	end
+	for _, rarity in ipairs(AUTO_ELIGIBLE_RARITY_LIST) do
+		if rawMap[rarity] == true then
+			clean[rarity] = true
+		end
+	end
+	return clean
+end
 
-	if not Remotes.Validators.IsTable(rawPayload) then
-		return {
-			Success = false,
-			Message = "Invalid Auto-Gacha payload",
-		}
+local function handleSetAutoGachaConfig(player: Player, payload: any): AutoGachaResponse
+	if not Remotes.CheckRateLimit(player, "SetAutoGachaConfig", 8, 2) then
+		return { Success = false, Message = "Too many Auto-Summon updates" }
+	end
+	if not Remotes.Validators.IsTable(payload) then
+		return { Success = false, Message = "Invalid payload" }
 	end
 
 	local services = getServices()
 	local profile = services.ProfileManager.GetProfileData(player)
 	if not profile then
-		return {
-			Success = false,
-			Message = "Profile not loaded",
-		}
-	end
-
-	local payload = rawPayload :: { [string]: any }
-	if payload.AutoOpenEnabled ~= nil and type(payload.AutoOpenEnabled) ~= "boolean" then
-		return {
-			Success = false,
-			Message = "AutoOpenEnabled must be a boolean",
-		}
-	end
-	if payload.AutoDeleteRarities ~= nil and type(payload.AutoDeleteRarities) ~= "table" then
-		return {
-			Success = false,
-			Message = "AutoDeleteRarities must be a table",
-		}
-	end
-	if payload.AutoFuseRarities ~= nil and type(payload.AutoFuseRarities) ~= "table" then
-		return {
-			Success = false,
-			Message = "AutoFuseRarities must be a table",
-		}
-	end
-	if payload.IsRemoteUI ~= nil and type(payload.IsRemoteUI) ~= "boolean" then
-		return {
-			Success = false,
-			Message = "IsRemoteUI must be a boolean",
-		}
+		return { Success = false, Message = "Profile not loaded" }
 	end
 
 	local nextAutoOpen = if payload.AutoOpenEnabled ~= nil
-		then payload.AutoOpenEnabled :: boolean
+		then payload.AutoOpenEnabled == true
 		else profile.AutoGacha.AutoOpenEnabled
-
-	local existingAutoCtx = autoOpenContexts[player.UserId]
-	local requestedCount = if existingAutoCtx then existingAutoCtx.Count else 1
-	if payload.Count ~= nil then
-		if type(payload.Count) ~= "number" or (payload.Count ~= 1 and payload.Count ~= 3) then
-			return {
-				Success = false,
-				Message = "Count must be 1 or 3",
-			}
-		end
-		requestedCount = payload.Count :: number
-	end
-
-	local requestedRemoteUI = if payload.IsRemoteUI ~= nil
-		then payload.IsRemoteUI == true
-		elseif existingAutoCtx then existingAutoCtx.IsRemoteUI
-		else false
-
-	local targetFuseGUID: string? = profile.AutoGacha.TargetFuseUnitGUID
-	if payload.ClearTargetFuse == true or payload.TargetFuseUnitGUID == false or payload.TargetFuseUnitGUID == "" then
-		targetFuseGUID = nil
-	elseif payload.TargetFuseUnitGUID ~= nil then
-		if not Remotes.Validators.IsNonEmptyString(payload.TargetFuseUnitGUID, 64) then
-			return {
-				Success = false,
-				Message = "Invalid TargetFuseUnitGUID",
-			}
-		end
-		local candidateGUID = payload.TargetFuseUnitGUID :: string
-		if profile.Units[candidateGUID] then
-			targetFuseGUID = candidateGUID
-		elseif nextAutoOpen == false then
-			targetFuseGUID = nil
-		else
-			return {
-				Success = false,
-				Message = "Target fuse unit does not exist",
-			}
-		end
-	elseif targetFuseGUID and not profile.Units[targetFuseGUID] then
-		targetFuseGUID = nil
-	end
-
-	local hasDeleteUpdate = payload.AutoDeleteRarities ~= nil
-	local hasFuseUpdate = payload.AutoFuseRarities ~= nil
-	local nextAutoDelete = if hasDeleteUpdate
+	local nextAutoDelete = if payload.AutoDeleteRarities ~= nil
 		then sanitizeRarityToggleMap(payload.AutoDeleteRarities)
 		else sanitizeRarityToggleMap(profile.AutoGacha.AutoDeleteRarities)
-	local nextAutoFuse = if hasFuseUpdate
-		then sanitizeRarityToggleMap(payload.AutoFuseRarities)
-		else sanitizeRarityToggleMap(profile.AutoGacha.AutoFuseRarities)
 
-	-- Ensure a rarity is never enabled in both AutoDelete and AutoFuse at the same time
-	for _, rarity in ipairs(AUTO_ELIGIBLE_RARITY_LIST) do
-		if nextAutoDelete[rarity] and nextAutoFuse[rarity] then
-			if hasFuseUpdate and not hasDeleteUpdate then
-				nextAutoDelete[rarity] = nil
-			elseif hasDeleteUpdate and not hasFuseUpdate then
-				nextAutoFuse[rarity] = nil
-			elseif targetFuseGUID ~= nil then
-				nextAutoDelete[rarity] = nil
-			else
-				nextAutoFuse[rarity] = nil
-			end
-		end
-	end
+	local requestedCount = if payload.Count == 10 then 10 elseif payload.Count == 3 then 3 else 1
+	local requestedRemote = payload.IsRemoteUI == true
 
-	local autoOpenContext: AutoOpenContext? = nil
 	if nextAutoOpen then
-		local resolvedWorld, worldErr = resolveAutoOpenWorld(player, profile, payload.WorldId)
-		if not resolvedWorld then
-			return {
-				Success = false,
-				Message = worldErr or "Unable to determine egg world for Auto-Open",
-			}
-		end
-
-		local eggCfg = EGGS_BY_WORLD[resolvedWorld]
-		if not eggCfg then
-			return {
-				Success = false,
-				Message = "Invalid egg world",
-			}
-		end
-
 		local hasPass = profile.OwnedGamepasses[GAMEPASS_REMOTE_AND_MULTI] == true
-		local isNear = isPlayerNearEgg(player, eggCfg.Position)
-		if (requestedRemoteUI or (not isNear) or requestedCount == 3) and (not hasPass) then
-			return {
-				Success = false,
-				Message = if requestedCount == 3
-					then "3x Auto-Open requires Remote Egg & Multi Gamepass"
-					else "Move closer to the Egg or own Remote Egg Gamepass to Auto-Open",
-			}
+		if (requestedRemote or requestedCount > 1 or not isNearSummonAltar(player)) and not hasPass then
+			return { Success = false, Message = "Auto-Summon remote/multi requires Remote Summon Gamepass" }
 		end
-
 		if not services.InventoryService.CanAddUnits(player, requestedCount) then
-			return {
-				Success = false,
-				Message = "Unit inventory is full",
-			}
+			return { Success = false, Message = "Unit inventory is full" }
 		end
-
-		if profile.Currencies.Gold < (eggCfg.GoldCost * requestedCount) then
-			return {
-				Success = false,
-				Message = "Not enough Gold to start Auto-Open",
-			}
-		end
-
-		autoOpenContext = {
-			WorldId = resolvedWorld,
-			Count = requestedCount,
-			IsRemoteUI = requestedRemoteUI,
-		}
 	end
 
-	local updatedConfigSnapshot: Types.AutoGachaConfig? = nil
+	local updatedSnapshot: Types.AutoGachaConfig? = nil
 	local mutated = services.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
 		data.AutoGacha.AutoOpenEnabled = nextAutoOpen
 		data.AutoGacha.AutoDeleteRarities = nextAutoDelete
-		data.AutoGacha.AutoFuseRarities = nextAutoFuse
-		data.AutoGacha.TargetFuseUnitGUID = targetFuseGUID
-		updatedConfigSnapshot = copyAutoGachaConfig(data.AutoGacha)
+		data.AutoGacha.AutoFuseRarities = {}
+		data.AutoGacha.TargetFuseUnitGUID = nil
+		updatedSnapshot = {
+			AutoOpenEnabled = data.AutoGacha.AutoOpenEnabled,
+			AutoDeleteRarities = data.AutoGacha.AutoDeleteRarities,
+			AutoFuseRarities = {},
+			TargetFuseUnitGUID = nil,
+		}
 		return true
 	end, "AutoGacha")
 
 	if not mutated then
-		return {
-			Success = false,
-			Message = "Failed to save Auto-Gacha configuration",
-		}
+		return { Success = false, Message = "Failed to save Auto-Summon config" }
 	end
 
-	if nextAutoOpen and autoOpenContext then
-		startAutoOpenLoop(player, autoOpenContext)
+	if nextAutoOpen then
+		startAutoOpenLoop(player, { Count = requestedCount, IsRemoteUI = requestedRemote })
 	else
 		autoOpenTokens[player.UserId] = nil
 		autoOpenContexts[player.UserId] = nil
@@ -1038,8 +696,8 @@ local function handleSetAutoGachaConfig(player: Player, rawPayload: any, ...: an
 
 	return {
 		Success = true,
-		Message = "Auto-Gacha configuration updated",
-		Config = updatedConfigSnapshot,
+		Message = "Auto-Summon configuration updated",
+		Config = updatedSnapshot,
 	}
 end
 
@@ -1048,18 +706,15 @@ function GachaService.Init(services: Types.ServiceRegistry)
 end
 
 function GachaService.Start()
-	local rollEggFn = Remotes.GetFunction(Remotes.FunctionNames.RollEgg)
-	rollEggFn.OnServerInvoke = handleRollEgg
-
-	local setAutoFn = Remotes.GetFunction(Remotes.FunctionNames.SetAutoGachaConfig)
-	setAutoFn.OnServerInvoke = handleSetAutoGachaConfig
+	Remotes.GetFunction(Remotes.FunctionNames.GetBannerState).OnServerInvoke = handleGetBannerState
+	Remotes.GetFunction(Remotes.FunctionNames.RollBanner).OnServerInvoke = handleRollBanner
+	Remotes.GetFunction(Remotes.FunctionNames.SetAutoGachaConfig).OnServerInvoke = handleSetAutoGachaConfig
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local userId = player.UserId
 		autoOpenTokens[userId] = nil
 		autoOpenContexts[userId] = nil
 		playerRollBusy[userId] = nil
-		lastRollContexts[userId] = nil
 	end)
 end
 

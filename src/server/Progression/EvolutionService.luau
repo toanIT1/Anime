@@ -5,9 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
-export type FeedResult = {
+export type SoulTowerResult = {
 	Success: boolean,
 	Message: string,
 	NewLevel: number?,
@@ -25,9 +24,7 @@ export type TransferResult = {
 	NewPotential: Types.RankTier?,
 }
 
-local MAX_UNIT_LEVEL = GameConfig.ServerLimits.MaxUnitLevel
 local MAX_GUID_LENGTH = 128
-local MAX_FODDER_BATCH = 1000
 
 local EvolutionService = {}
 local serviceRegistry: Types.ServiceRegistry? = nil
@@ -42,7 +39,6 @@ local function clearEquipmentOwner(equips: { [string]: Types.EquipmentInstance }
 	end
 end
 
--- Returns all gear worn by a sacrificed/fodder unit back to inventory cleanly.
 local function unequipUnitGearToInventory(profile: Types.PlayerProfileData, unitGUID: string, unit: Types.UnitInstance)
 	local equips = profile.Equipments
 	if not equips then
@@ -52,9 +48,9 @@ local function unequipUnitGearToInventory(profile: Types.PlayerProfileData, unit
 	local gear = unit.EquippedGear
 	if gear then
 		clearEquipmentOwner(equips, gear.Weapon)
-		clearEquipmentOwner(equips, gear.Armor)
+		clearEquipmentOwner(equips, gear.Necklace)
 		gear.Weapon = nil
-		gear.Armor = nil
+		gear.Necklace = nil
 	end
 
 	for _, equip in pairs(equips) do
@@ -80,140 +76,69 @@ local function refreshSquadIfAvailable(services: Types.ServiceRegistry, player: 
 	end
 end
 
--- Feeds fodder units and/or EXP Essence into a target unit inside a single atomic mutation.
-function EvolutionService.FeedUnitEXP(player: Player, payload: any): FeedResult
+-- Soul Tower: Global shared level-up across ALL owned Units using TowerCoin (+ Boss Materials at milestones)
+function EvolutionService.UpgradeSoulTower(player: Player, requestedCount: any?): SoulTowerResult
 	local services = serviceRegistry
 	if not services then
 		return { Success = false, Message = "EvolutionService not initialized." }
 	end
-	if not player or not Remotes.Validators.IsTable(payload) then
-		return { Success = false, Message = "Invalid request payload." }
+	if not Remotes.CheckRateLimit(player, "UpgradeSoulTower", 10, 1) then
+		return { Success = false, Message = "Upgrading too fast." }
 	end
 
-	local targetGUIDRaw = payload.TargetGUID
-	if not Remotes.Validators.IsNonEmptyString(targetGUIDRaw, MAX_GUID_LENGTH) then
-		return { Success = false, Message = "Invalid TargetGUID." }
-	end
-	local targetGUID = targetGUIDRaw :: string
-
-	local uniqueFodders: { string } = {}
-	if payload.FodderGUIDs ~= nil then
-		if not Remotes.Validators.IsStringArray(payload.FodderGUIDs, MAX_FODDER_BATCH) then
-			return { Success = false, Message = "Invalid FodderGUIDs list." }
-		end
-		local seen: { [string]: boolean } = {}
-		for _, rawGUID in ipairs(payload.FodderGUIDs :: { string }) do
-			if not Remotes.Validators.IsNonEmptyString(rawGUID, MAX_GUID_LENGTH) then
-				return { Success = false, Message = "Invalid fodder GUID." }
-			end
-			if rawGUID == targetGUID then
-				return { Success = false, Message = "Cannot feed a unit to itself." }
-			end
-			if not seen[rawGUID] then
-				seen[rawGUID] = true
-				table.insert(uniqueFodders, rawGUID)
-			end
-		end
+	local steps = 1
+	if type(requestedCount) == "number" and requestedCount == requestedCount then
+		steps = math.clamp(math.floor(requestedCount), 1, 10)
 	end
 
-	local essenceAmount = 0
-	if payload.EssenceAmount ~= nil then
-		if not Remotes.Validators.IsNumber(payload.EssenceAmount) then
-			return { Success = false, Message = "Invalid EssenceAmount." }
-		end
-		local num = payload.EssenceAmount :: number
-		if num < 0 or math.floor(num) ~= num then
-			return { Success = false, Message = "EssenceAmount must be a non-negative integer." }
-		end
-		essenceAmount = num
-	end
+	local errMsg = "Failed to upgrade Soul Tower."
+	local newLevel = 1
+	local upgradedCount = 0
 
-	if #uniqueFodders == 0 and essenceAmount <= 0 then
-		return { Success = false, Message = "No fodder units or EXP Essence provided." }
-	end
-
-	local errMsg = "Profile unavailable or failed to update."
-	local newLevel: number? = nil
-
-	-- Pass nil syncCategory so ProfileDeltaSync updates Units, Equipments, and Currencies together.
 	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
-		local targetUnit = profile.Units[targetGUID]
-		if not targetUnit then
-			errMsg = "Target unit not found."
-			return false
-		end
-		if targetUnit.Level >= MAX_UNIT_LEVEL then
-			errMsg = "Target unit is already at max level."
+		local currentLevel = math.max(1, math.floor(profile.SoulTowerLevel or 1))
+		if currentLevel >= GameConfig.ServerLimits.MaxSoulTowerLevel then
+			errMsg = string.format("Soul Tower is already at maximum Level %d.", GameConfig.ServerLimits.MaxSoulTowerLevel)
 			return false
 		end
 
-		local squadSet = buildActiveSquadSet(profile)
-		local validatedFodders: { { GUID: string, Unit: Types.UnitInstance } } = {}
-		for _, fodderGUID in ipairs(uniqueFodders) do
-			if fodderGUID == targetGUID then
-				errMsg = "Cannot feed a unit to itself."
-				return false
-			end
-			local fodder = profile.Units[fodderGUID]
-			if not fodder then
-				errMsg = "Fodder unit not found."
-				return false
-			end
-			if fodder.IsLocked then
-				errMsg = "Cannot feed a locked unit."
-				return false
-			end
-			if squadSet[fodderGUID] then
-				errMsg = "Cannot feed an active squad unit."
-				return false
-			end
-			table.insert(validatedFodders, { GUID = fodderGUID, Unit = fodder })
-		end
-
-		if essenceAmount > 0 then
-			local ownedEssence = profile.Currencies.ExpEssence or 0
-			if ownedEssence < essenceAmount then
-				errMsg = "Not enough EXP Essence."
-				return false
-			end
-		end
-
-		-- All validations passed; apply deletions, essence deduction, and EXP gain atomically.
-		local gainedEXP = 0
-		for _, entry in ipairs(validatedFodders) do
-			gainedEXP += StatCalculator.GetFeedEXPValue(entry.Unit)
-			unequipUnitGearToInventory(profile, entry.GUID, entry.Unit)
-			profile.Units[entry.GUID] = nil
-		end
-
-		if essenceAmount > 0 then
-			profile.Currencies.ExpEssence = (profile.Currencies.ExpEssence or 0) - essenceAmount
-			gainedEXP += essenceAmount * GameConfig.Gacha.FeedEssenceValue
-		end
-
-		local level = math.clamp(math.floor(targetUnit.Level), 1, MAX_UNIT_LEVEL)
-		local exp = math.max(0, targetUnit.EXP) + gainedEXP
-
-		while level < MAX_UNIT_LEVEL do
-			local requiredEXP = StatCalculator.GetRequiredEXP(level)
-			if exp >= requiredEXP then
-				exp -= requiredEXP
-				level += 1
-			else
+		for _ = 1, steps do
+			if currentLevel >= GameConfig.ServerLimits.MaxSoulTowerLevel then
 				break
 			end
+			local coinCost, matId, matCount = GameConfig.SoulTower.GetUpgradeCost(currentLevel)
+			if (profile.Currencies.TowerCoin or 0) < coinCost then
+				if upgradedCount == 0 then
+					errMsg = string.format("Not enough TowerCoin (need %d).", coinCost)
+					return false
+				end
+				break
+			end
+			if matId and matCount > 0 then
+				if (profile.Materials[matId] or 0) < matCount then
+					if upgradedCount == 0 then
+						errMsg = string.format("Milestone requires %dx %s.", matCount, matId)
+						return false
+					end
+					break
+				end
+			end
+
+			profile.Currencies.TowerCoin -= coinCost
+			if matId and matCount > 0 then
+				profile.Materials[matId] = (profile.Materials[matId] or 0) - matCount
+			end
+			currentLevel += 1
+			upgradedCount += 1
 		end
 
-		if level >= MAX_UNIT_LEVEL then
-			level = MAX_UNIT_LEVEL
-			exp = 0
+		if upgradedCount <= 0 then
+			return false
 		end
-
-		targetUnit.Level = level
-		targetUnit.EXP = exp
-		newLevel = level
+		profile.SoulTowerLevel = currentLevel
+		newLevel = currentLevel
 		return true
-	end, nil)
+	end, "SoulTower")
 
 	if not ok then
 		return { Success = false, Message = errMsg }
@@ -222,12 +147,12 @@ function EvolutionService.FeedUnitEXP(player: Player, payload: any): FeedResult
 	refreshSquadIfAvailable(services, player)
 	return {
 		Success = true,
-		Message = "Unit EXP fed successfully.",
+		Message = string.format("Soul Tower reached Level %d (+%d)! All Units empowered.", newLevel, upgradedCount),
 		NewLevel = newLevel,
 	}
 end
 
--- Evolves an S-Potential Level 50 base unit while preserving ranks, lock state, and equipped gear.
+-- Evolves an S-Potential unit once SoulTowerLevel meets the evolution threshold (Lv 30 for Evo1, Lv 45 for Evo2)
 function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveResult
 	local services = serviceRegistry
 	if not services then
@@ -251,10 +176,6 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 			errMsg = "Unit must have S Potential to evolve."
 			return false
 		end
-		if unit.Level ~= MAX_UNIT_LEVEL then
-			errMsg = "Unit must be Level 50 to evolve."
-			return false
-		end
 
 		local def = GameConfig.Units[unit.UnitId]
 		if not def then
@@ -267,9 +188,15 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 			return false
 		end
 
-		local goldCost = def.EvolutionGoldCost or 0
-		if (profile.Currencies.Gold or 0) < goldCost then
-			errMsg = "Not enough Gold for evolution."
+		local reqSoulLevel = if unit.IsEvolved then 45 else 30
+		if (profile.SoulTowerLevel or 1) < reqSoulLevel then
+			errMsg = string.format("Requires Soul Tower Level %d to evolve.", reqSoulLevel)
+			return false
+		end
+
+		local coinCost = def.EvolutionCoinCost or 0
+		if (profile.Currencies.TowerCoin or 0) < coinCost then
+			errMsg = string.format("Not enough TowerCoin (need %d).", coinCost)
 			return false
 		end
 
@@ -277,20 +204,18 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 		local matCount = def.EvolutionMaterialCount or 0
 		if matId and matCount > 0 then
 			if (profile.Materials[matId] or 0) < matCount then
-				errMsg = "Not enough evolution materials."
+				errMsg = string.format("Not enough %s (need %d).", matId, matCount)
 				return false
 			end
 		end
 
-		profile.Currencies.Gold = (profile.Currencies.Gold or 0) - goldCost
+		profile.Currencies.TowerCoin -= coinCost
 		if matId and matCount > 0 then
 			profile.Materials[matId] = (profile.Materials[matId] or 0) - matCount
 		end
 
 		unit.UnitId = nextUnitId
 		unit.IsEvolved = true
-		unit.Level = 1
-		unit.EXP = 0
 
 		if not profile.DiscoveredIndex then
 			profile.DiscoveredIndex = {}
@@ -308,12 +233,11 @@ function EvolutionService.EvolveUnit(player: Player, unitGUIDRaw: any): EvolveRe
 	refreshSquadIfAvailable(services, player)
 	return {
 		Success = true,
-		Message = "Unit evolved successfully.",
+		Message = "Unit evolved successfully!",
 		NewUnitId = evolvedUnitId,
 	}
 end
 
--- Transfers Potential from an unlocked, non-squad source unit to a same-rarity target and deletes source atomically.
 function EvolutionService.TransferPotential(player: Player, payload: any): TransferResult
 	local services = serviceRegistry
 	if not services then
@@ -369,6 +293,10 @@ function EvolutionService.TransferPotential(player: Player, payload: any): Trans
 			errMsg = "Source unit cannot be in your active squad."
 			return false
 		end
+		if services.InventoryService.IsUnitAssignedToMine(profile, sourceGUID) then
+			errMsg = "Source unit cannot be assigned to the Mine."
+			return false
+		end
 
 		local costInfo = GameConfig.Gacha.PotentialTransferCosts[sourceDef.Rarity]
 		if not costInfo then
@@ -376,20 +304,19 @@ function EvolutionService.TransferPotential(player: Player, payload: any): Trans
 			return false
 		end
 
-		if (profile.Currencies.Gold or 0) < costInfo.Gold then
-			errMsg = "Not enough Gold for potential transfer."
+		if (profile.Currencies.TowerCoin or 0) < costInfo.TowerCoin then
+			errMsg = string.format("Not enough TowerCoin (need %d).", costInfo.TowerCoin)
 			return false
 		end
 		if costInfo.MaterialCount > 0 then
 			if (profile.Materials[costInfo.MaterialId] or 0) < costInfo.MaterialCount then
-				errMsg = "Not enough materials for potential transfer."
+				errMsg = string.format("Not enough %s (need %d).", costInfo.MaterialId, costInfo.MaterialCount)
 				return false
 			end
 		end
 
-		-- Unequip source gear, deduct costs, copy potential, and delete source in one atomic step.
 		unequipUnitGearToInventory(profile, sourceGUID, sourceUnit)
-		profile.Currencies.Gold = (profile.Currencies.Gold or 0) - costInfo.Gold
+		profile.Currencies.TowerCoin -= costInfo.TowerCoin
 		if costInfo.MaterialCount > 0 then
 			profile.Materials[costInfo.MaterialId] = (profile.Materials[costInfo.MaterialId] or 0) - costInfo.MaterialCount
 		end
@@ -397,6 +324,9 @@ function EvolutionService.TransferPotential(player: Player, payload: any): Trans
 		local transferred = sourceUnit.Potential
 		targetUnit.Potential = transferred
 		profile.Units[sourceGUID] = nil
+		if profile.TowerFormation then
+			profile.TowerFormation[sourceGUID] = nil
+		end
 		newPotential = transferred
 		return true
 	end, nil)
@@ -413,58 +343,6 @@ function EvolutionService.TransferPotential(player: Player, payload: any): Trans
 	}
 end
 
-function EvolutionService.RerollUnitPotential(player: Player, unitGUID: any): TransferResult
-	local services = serviceRegistry
-	if not services then
-		return { Success = false, Message = "EvolutionService not initialized." }
-	end
-	if not Remotes.Validators.IsNonEmptyString(unitGUID, MAX_GUID_LENGTH) then
-		return { Success = false, Message = "Invalid UnitGUID." }
-	end
-	local guid = unitGUID :: string
-	local errMsg = "Failed to reroll Potential."
-	local rolled: Types.RankTier? = nil
-
-	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
-		local unit = profile.Units[guid]
-		if not unit then
-			errMsg = "Unit not found."
-			return false
-		end
-		local stones = profile.Materials["PotentialStone"] or 0
-		if stones < 1 then
-			errMsg = "Requires 1 PotentialStone (buy in TowerCoin Shop or find in Treasure Chests)."
-			return false
-		end
-		profile.Materials["PotentialStone"] = stones - 1
-
-		-- Roll weighted Potential D..S
-		local totalW = 0
-		for _, w in ipairs(GameConfig.Gacha.PotentialWeights) do
-			totalW += w.Weight
-		end
-		local r = math.random() * totalW
-		local acc = 0
-		local chosen: Types.RankTier = "C"
-		for _, w in ipairs(GameConfig.Gacha.PotentialWeights) do
-			acc += w.Weight
-			if r <= acc then
-				chosen = w.Rank
-				break
-			end
-		end
-		unit.Potential = chosen
-		rolled = chosen
-		return true
-	end, nil)
-
-	if not ok then
-		return { Success = false, Message = errMsg }
-	end
-	refreshSquadIfAvailable(services, player)
-	return { Success = true, Message = string.format("Potential rerolled to Rank %s!", tostring(rolled)), NewPotential = rolled }
-end
-
 function EvolutionService.Init(services: Types.ServiceRegistry)
 	serviceRegistry = services
 end
@@ -475,8 +353,8 @@ function EvolutionService.Start()
 	end
 	isStarted = true
 
-	Remotes.GetFunction(Remotes.FunctionNames.FeedUnitEXP).OnServerInvoke = function(player: Player, payload: any)
-		return EvolutionService.FeedUnitEXP(player, payload)
+	Remotes.GetFunction(Remotes.FunctionNames.UpgradeSoulTower).OnServerInvoke = function(player: Player)
+		return EvolutionService.UpgradeSoulTower(player)
 	end
 
 	Remotes.GetFunction(Remotes.FunctionNames.EvolveUnit).OnServerInvoke = function(player: Player, unitGUID: any)
@@ -485,10 +363,6 @@ function EvolutionService.Start()
 
 	Remotes.GetFunction(Remotes.FunctionNames.TransferPotential).OnServerInvoke = function(player: Player, payload: any)
 		return EvolutionService.TransferPotential(player, payload)
-	end
-
-	Remotes.GetFunction(Remotes.FunctionNames.RerollUnitPotential).OnServerInvoke = function(player: Player, unitGUID: any)
-		return EvolutionService.RerollUnitPotential(player, unitGUID)
 	end
 end
 

@@ -690,8 +690,9 @@ local function buildNorthEastNaturalOutcrops(parent: Instance)
 		{ Vector3.new(76, 0, -90), 1.2 },
 	}
 	for i, ps in ipairs(pineSpots) do
-		Utils.BuildDarkPineTree(ne, "NorthPine_" .. tostring(i), ps[1], ps[2], i * 3)
-		Utils.BuildGrassTuftCluster(ne, ps[1] + Vector3.new(2.5, 0.1, 2.0), 1.1, i * 29)
+		local position, scale = ps[1] :: Vector3, ps[2] :: number
+		Utils.BuildDarkPineTree(ne, "NorthPine_" .. tostring(i), position, scale, i * 3)
+		Utils.BuildGrassTuftCluster(ne, position + Vector3.new(2.5, 0.1, 2.0), 1.1, i * 29)
 	end
 
 	-- Ancient weathered broken stone ruin archway & pillars + cyan rune torches
@@ -954,7 +955,7 @@ function CentralTowerBuilder.Build(lobbyRoot: Instance)
 	})
 	Utils.AttachFloatingLabel(doorTrigger, "TOWER", nil, P.NeonCyan, Vector3.new(0, 14.4, 2.6), 75)
 	Utils.AttachInteractables(doorTrigger, "Enter Tower", "TOWER", {
-		StationType = "Trial",
+		StationType = "Tower",
 		TriggerRadius = 4.6,
 	}, 32)
 	portalModel.PrimaryPart = doorTrigger

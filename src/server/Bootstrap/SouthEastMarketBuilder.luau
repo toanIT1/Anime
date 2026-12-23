@@ -309,13 +309,13 @@ function SouthEastMarketBuilder.Build(lobbyRoot: Instance)
 
 	se.Parent = lobbyRoot
 
-	-- 5. Cleanly Separated Interactive Store, Index & World Teleport Stations (Single-Line Titles)
+	-- 5. Cleanly Separated Interactive Store, Index & Crystal Mine Stations
 	Utils.CreateGlowingGroundRing({ Parent = lobbyRoot, Name = "MarketShopRing", Position = Vector3.new(74, 0.32, 90), Diameter = 9.5, RingColor = P.NeonAmber, Title = "BAZAAR SHOP", ActionText = "Open Shop", StationType = "Store" })
 	Utils.CreateGlowingGroundRing({ Parent = lobbyRoot, Name = "RelicShrineIndex", Position = Vector3.new(95, 0.32, 90), Diameter = 9.0, RingColor = P.NeonGold, Title = "RELIC INDEX", ActionText = "Open Index", StationType = "Index" })
-	Utils.CreateGlowingGroundRing({ Parent = lobbyRoot, Name = "DragonBallPortal", Position = Vector3.new(54, 0.32, 108), Diameter = 9.5, RingColor = P.NeonEmerald, Title = "WAYSTONE", ActionText = "Open Teleport", StationType = "Teleport", ExtraAttributes = { WorldId = "Lobby", TargetWorldId = "Lobby" } })
+	Utils.CreateGlowingGroundRing({ Parent = lobbyRoot, Name = "MinePortalRing", Position = Vector3.new(54, 0.32, 108), Diameter = 9.5, RingColor = P.NeonEmerald, Title = "CRYSTAL MINE", ActionText = "Open Mine", StationType = "Mine" })
 
 	-- 6. Medieval Honor Leaderboards in Lobby.Leaderboards
-	local lbFolder = lobbyRoot:FindFirstChild("Leaderboards")
+	local lbFolder = lobbyRoot:FindFirstChild("Leaderboards", true)
 	if not lbFolder then
 		local f = Instance.new("Folder")
 		f.Name = "Leaderboards"
@@ -326,7 +326,7 @@ function SouthEastMarketBuilder.Build(lobbyRoot: Instance)
 
 	Utils.CreateMedievalLeaderboardStand(realLbFolder, "TopPower", "TOP SQUAD POWER", Vector3.new(30, 5.8, -44), Vector3.new(0, 5.8, 0), P.NeonGold)
 	Utils.CreateMedievalLeaderboardStand(realLbFolder, "TopPlaytime", "TOP PLAYTIME", Vector3.new(42, 5.8, -34), Vector3.new(0, 5.8, 0), P.NeonMagenta)
-	Utils.CreateMedievalLeaderboardStand(realLbFolder, "TopTrial", "TOP TRIAL WAVES", Vector3.new(50, 5.8, -22), Vector3.new(0, 5.8, 0), P.NeonCyan)
+	Utils.CreateMedievalLeaderboardStand(realLbFolder, "TopTower", "TOP TOWER FLOORS", Vector3.new(50, 5.8, -22), Vector3.new(0, 5.8, 0), P.NeonCyan)
 end
 
 return SouthEastMarketBuilder

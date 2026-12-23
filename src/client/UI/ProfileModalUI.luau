@@ -3,22 +3,19 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local StatCalculator = require(ReplicatedStorage.Shared.StatCalculator)
 
 local AnimeTheme = require(script.Parent.AnimeTheme)
+local UITheme = require(script.Parent.UITheme)
+local GlassPrimitives = require(script.Parent.InventoryHub.GlassPrimitives)
 local AnimeIcons = require(script.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.LivingUIMotion)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 local UIComponents = require(script.Parent.UIComponents)
-
-type CheckpointBadgeSpec = {
-	Floor: number,
-	ShortName: string,
-	Color: Color3,
-}
 
 type GamepassBadgeSpec = {
 	Key: string,
@@ -32,42 +29,32 @@ type BadgeVisualRef<T> = {
 	Label: TextLabel,
 	Icon: ImageLabel?,
 	Stroke: UIStroke,
-	Spotlight: Frame,
-	SpotCore: Frame,
 	Spec: T,
 }
 
 type StatTileRef = {
 	ValueLabel: TextLabel,
-	SubLabel: TextLabel?,
 }
 
--- Semantic Anime Crusaders Profile Palette
-local COLOR_POWER_YELLOW = Color3.fromHex("#FACC15")
-local COLOR_KILLS_EMERALD = Color3.fromHex("#4ADE80")
-local COLOR_TOWER_SKY = Color3.fromHex("#60A5FA")
-local COLOR_MISC_WHITE = Color3.fromHex("#FFFFFF")
-local COLOR_MUTED_HANDLE = Color3.fromHex("#9CA3AF")
-local COLOR_OBSIDIAN_CARD = Color3.fromHex("#0B0B10")
-local COLOR_EMPTY_SLOT = Color3.fromHex("#08080D")
-local COLOR_SUBTLE_BORDER = Color3.fromHex("#2D2D3A")
 
-local CHECKPOINT_BADGES: { CheckpointBadgeSpec } = {
-	{ Floor = 1, ShortName = "CP Fl.1", Color = COLOR_KILLS_EMERALD },
-	{ Floor = 16, ShortName = "CP Fl.16", Color = COLOR_TOWER_SKY },
-	{ Floor = 31, ShortName = "CP Fl.31", Color = Color3.fromHex("#C084FC") },
-	{ Floor = 46, ShortName = "CP Fl.46", Color = COLOR_POWER_YELLOW },
-}
+-- HSR cold-glass register (docs/UI_STYLE_BIBLE.md §1): every color routes
+-- through UITheme.Palette; no literal colors live in this file.
+local COLOR_POWER_YELLOW = UITheme.Palette.Text.Gold
+local COLOR_KILLS_EMERALD = UITheme.Palette.Text.Green
+local COLOR_TOWER_SKY = UITheme.Palette.Text.Cyan
+local COLOR_TEXT_WHITE = UITheme.Palette.Text.Primary
+local COLOR_MUTED = UITheme.Palette.Text.Muted
+local COLOR_DIM_LABEL = UITheme.Palette.Text.Faint
 
 local GAMEPASS_BADGES: { GamepassBadgeSpec } = {
-	{ Key = "GP_ExtraSquadSlots", ShortName = "+1 Squad", ArtKey = "Store_SquadSlots", Color = COLOR_TOWER_SKY },
-	{ Key = "GP_RemoteEggAndMulti", ShortName = "Remote Banner", ArtKey = "Store_RemoteSummon", Color = Color3.fromHex("#A855F7") },
-	{ Key = "GP_LuckyMiner", ShortName = "Lucky Miner", ArtKey = "Store_MineOre", Color = Color3.fromHex("#F97316") },
+	{ Key = "GP_ExtraSquadSlots", ShortName = "+1 Squad", ArtKey = "Store_SquadSlots", Color = UITheme.Palette.Accents.Cyan.Base },
+	{ Key = "GP_RemoteEggAndMulti", ShortName = "Remote Banner", ArtKey = "Store_RemoteSummon", Color = UITheme.Palette.Accents.Purple.Base },
+	{ Key = "GP_LuckyMiner", ShortName = "Lucky Miner", ArtKey = "Store_MineOre", Color = UITheme.Palette.Accents.Bronze.Base },
 }
 
-local CURRENCY_DISPLAY: { { Key: string, Label: string, ArtKey: string, Color: Color3 } } = {
-	{ Key = "TowerCoin", Label = "TowerCoin", ArtKey = "Coin", Color = COLOR_POWER_YELLOW },
-	{ Key = "Gems", Label = "Gems", ArtKey = "Store_MineOre", Color = COLOR_TOWER_SKY },
+local CURRENCY_DISPLAY: { { Key: string, ArtKey: string, Color: Color3 } } = {
+	{ Key = "TowerCoin", ArtKey = "Profile_TowerCoin", Color = UITheme.Palette.Text.Gold },
+	{ Key = "Gems", ArtKey = "Summon_GemCrystal", Color = UITheme.Palette.Text.Cyan },
 }
 
 local ProfileModalUI = {}
@@ -80,27 +67,28 @@ local modalShell: UIComponents.ModalShellHandle? = nil
 local avatarImg: ImageLabel? = nil
 local avatarLevelLabel: TextLabel? = nil
 local displayNameLabel: TextLabel? = nil
-local subIdentityLabel: TextLabel? = nil
-local cpBadgeRefs: { [number]: BadgeVisualRef<CheckpointBadgeSpec> } = {}
+local handleLabel: TextLabel? = nil
+local rankTitleLabel: TextLabel? = nil
+local soulPillLabel: TextLabel? = nil
+local forgePillLabel: TextLabel? = nil
+local buffStatusLabel: TextLabel? = nil
 local gpBadgeRefs: { [string]: BadgeVisualRef<GamepassBadgeSpec> } = {}
 
--- Left Hero Stats
+
 local powerTile: StatTileRef? = nil
 local towerTile: StatTileRef? = nil
+local towerSubLabel: TextLabel? = nil
+local towerFillBar: Frame? = nil
+local indexFillBar: Frame? = nil
+local towerPctLbl: TextLabel? = nil
+local indexPctLbl: TextLabel? = nil
 local playtimeTile: StatTileRef? = nil
-local unitBagTile: StatTileRef? = nil
-local equipBagTile: StatTileRef? = nil
 local currencyValueLabels: { [string]: TextLabel } = {}
 
--- Right Squad Showcase
-local dmgTile: StatTileRef? = nil
-local hpTile: StatTileRef? = nil
-local spdTile: StatTileRef? = nil
-local squadSummaryLabel: TextLabel? = nil
+local squadCountPillLabel: TextLabel? = nil
 local teamRosterFrame: Frame? = nil
 local lastTeamSig = ""
 
--- Right Key Records & Bonuses (6 focused tiles)
 local killsTile: StatTileRef? = nil
 local bossesTile: StatTileRef? = nil
 local summonsTile: StatTileRef? = nil
@@ -112,6 +100,17 @@ local basePlaytimeSeconds = 0
 local playtimeSyncedClock = os.clock()
 local playtimeConn: RBXScriptConnection? = nil
 local playtimeAccum = 0
+
+local function getCommanderRank(bestFloor: number, totalSummons: number): (string, Color3)
+	if bestFloor >= 50 then
+		return "FLOOR SOVEREIGN", UITheme.Palette.Accents.Gold.Base
+	elseif bestFloor >= 30 or totalSummons >= 100 then
+		return "ELITE COMMANDER", UITheme.Palette.Accents.Purple.Base
+	elseif bestFloor >= 10 or totalSummons >= 20 then
+		return "TOWER CHALLENGER", UITheme.Palette.Accents.Cyan.Base
+	end
+	return "SQUAD VANGUARD", UITheme.Palette.Text.Green
+end
 
 local function formatPlaytime(totalSeconds: number): string
 	local sec = math.max(0, math.floor(totalSeconds + 0.5))
@@ -151,6 +150,7 @@ local function startPlaytimeTicker()
 	end)
 end
 
+
 local function makeConstrainedLabel(
 	parent: Instance,
 	text: string,
@@ -172,6 +172,7 @@ local function makeConstrainedLabel(
 	lbl.TextScaled = true
 	lbl.TextXAlignment = xAlign
 	lbl.TextColor3 = color
+	lbl.TextStrokeTransparency = 1
 	lbl.Text = text
 	lbl.ZIndex = zIndex
 	lbl.Parent = parent
@@ -184,234 +185,105 @@ local function makeConstrainedLabel(
 	return lbl
 end
 
-local function createRadialGlow(
-	parent: Instance,
-	color: Color3,
-	_size: UDim2,
-	_pos: UDim2,
-	zIndex: number,
-	outerAlpha: number,
-	_coreAlpha: number
-): (Frame, Frame)
-	local halo = Instance.new("Frame")
-	halo.Name = "RadialSpotlight"
-	halo.AnchorPoint = Vector2.new(0.5, 0.5)
-	halo.Position = UDim2.fromScale(0.5, 0.5)
-	halo.Size = UDim2.fromScale(1, 1)
-	halo.BackgroundColor3 = color
-	halo.BackgroundTransparency = 0
-	halo.BorderSizePixel = 0
-	halo.Active = false
-	halo.ZIndex = zIndex
-	halo.Parent = parent
-	AnimeTheme.AddCorner(halo, UDim.new(0, 10))
+local function attachSubtleHover(frame: Frame, restColor: Color3, hoverColor: Color3)
+	local hoverTweenInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	frame.MouseEnter:Connect(function()
+		TweenService:Create(frame, hoverTweenInfo, { BackgroundColor3 = hoverColor }):Play()
+	end)
+	frame.MouseLeave:Connect(function()
+		TweenService:Create(frame, hoverTweenInfo, { BackgroundColor3 = restColor }):Play()
+	end)
+end
+
+local function createSectionPlate(parent: Instance, size: UDim2, pos: UDim2, zIndex: number): Frame
+	-- HSR cold glass plate: Surfaces.Glass + uniform 1px Hairline stroke.
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = pos
+	f.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+	f.BackgroundTransparency = 0.12
+	f.BorderSizePixel = 0
+	f.ZIndex = zIndex
+	f.Parent = parent
+	AnimeTheme.AddCorner(f, UITheme.Radii.Panel)
+
+	local glassGrad = Instance.new("UIGradient")
+	glassGrad.Rotation = UITheme.Gradients.Glass.Rotation
+	glassGrad.Color = UITheme.Gradients.Glass.Color
+	glassGrad.Parent = f
+
+	local st = Instance.new("UIStroke")
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.LineJoinMode = Enum.LineJoinMode.Round
+	st.Color = UITheme.StrokePresets.Hairline.Color
+	st.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	st.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	st.Parent = f
+
+	return f
+end
+
+local function createAmbientWash(parent: Instance, color: Color3, zIndex: number, topAlpha: number): Frame
+	local wash = Instance.new("Frame")
+	wash.Name = "AmbientWash"
+	wash.Size = UDim2.fromScale(1, 1)
+	wash.BackgroundColor3 = color
+	wash.BackgroundTransparency = 0
+	wash.BorderSizePixel = 0
+	wash.Active = false
+	wash.ZIndex = zIndex
+	wash.Parent = parent
+	AnimeTheme.AddCorner(wash, UDim.new(0, 10))
 
 	local grad = Instance.new("UIGradient")
 	grad.Rotation = 90
 	grad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.00, math.clamp(outerAlpha, 0.72, 0.90)),
-		NumberSequenceKeypoint.new(0.50, 0.92),
+		NumberSequenceKeypoint.new(0.00, topAlpha),
+		NumberSequenceKeypoint.new(0.55, 0.94),
 		NumberSequenceKeypoint.new(1.00, 1.00),
 	})
-	grad.Parent = halo
-
-	return halo, halo
+	grad.Parent = wash
+	return wash
 end
 
-local function createCleanSurface(
-	parent: Instance,
-	size: UDim2,
-	pos: UDim2,
-	bgColor: Color3,
-	bgTransparency: number,
-	cornerRadius: UDim,
-	zIndex: number,
-	strokeColor: Color3?,
-	strokeThickness: number?,
-	strokeTransparency: number?,
-	enableHoverSnap: boolean?
-): (Frame, UIStroke?)
-	local f = Instance.new("Frame")
-	f.Size = size
-	f.Position = pos
-	f.BackgroundColor3 = bgColor
-	f.BackgroundTransparency = bgTransparency
-	f.BorderSizePixel = 0
-	f.ZIndex = zIndex
-	f.Parent = parent
+local function createMicroPill(parent: Instance, text: string, accentColor: Color3, layoutOrder: number, pillHeight: number?, textSize: number?): TextLabel
+	-- HSR badge: cold glass well + 1px neutral border; accent lives in the text only.
+	local pill = Instance.new("Frame")
+	pill.LayoutOrder = layoutOrder
+	pill.Size = UDim2.fromOffset(0, pillHeight or 20)
+	pill.AutomaticSize = Enum.AutomaticSize.X
+	pill.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	pill.BackgroundTransparency = 0.15
+	pill.BorderSizePixel = 0
+	pill.ZIndex = 50
+	pill.Parent = parent
+	AnimeTheme.AddCorner(pill, UITheme.Radii.Chip)
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = cornerRadius
-	corner.Parent = f
+	local st = Instance.new("UIStroke")
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Color = UITheme.StrokePresets.Hairline.Color
+	st.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	st.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	st.Parent = pill
 
-	local stroke: UIStroke? = nil
-	if strokeColor and strokeThickness and strokeThickness > 0 then
-		local st = Instance.new("UIStroke")
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.LineJoinMode = Enum.LineJoinMode.Round
-		st.Color = strokeColor
-		st.Thickness = strokeThickness
-		st.Transparency = strokeTransparency or 0.45
-		st.Parent = f
-		stroke = st
-		if enableHoverSnap then
-			AnimeTheme.AttachCardHoverSnap(f, st)
-		end
-	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.Parent = pill
 
-	local sheen = Instance.new("Frame")
-	sheen.Name = "TopSheen"
-	sheen.Size = UDim2.new(1, -12, 0, 1)
-	sheen.Position = UDim2.fromOffset(6, 0)
-	sheen.BackgroundColor3 = Color3.new(1, 1, 1)
-	sheen.BackgroundTransparency = 0.86
-	sheen.BorderSizePixel = 0
-	sheen.Active = false
-	sheen.ZIndex = zIndex + 1
-	sheen.Parent = f
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(0, 1)
+	lbl.AutomaticSize = Enum.AutomaticSize.X
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.BuilderSansExtraBold
+	lbl.TextSize = textSize or 10
+	lbl.TextStrokeTransparency = 1
+	lbl.TextColor3 = accentColor
+	lbl.Text = text
+	lbl.ZIndex = 51
+	lbl.Parent = pill
 
-	return f, stroke
-end
-
-local function createStatTile(
-	parent: Instance,
-	layoutOrder: number,
-	labelText: string,
-	valueColor: Color3,
-	centered: boolean?,
-	valueSize: number?,
-	iconKey: string?,
-	iconTint: Color3?
-): StatTileRef
-	local card = createCleanSurface(
-		parent,
-		UDim2.fromOffset(100, 50),
-		UDim2.fromOffset(0, 0),
-		COLOR_OBSIDIAN_CARD,
-		0.06,
-		UDim.new(0, 10),
-		49,
-		COLOR_SUBTLE_BORDER,
-		1.3,
-		0.24,
-		true
-	)
-	card.LayoutOrder = layoutOrder
-	card.ClipsDescendants = true
-
-	if centered then
-		if iconKey and iconKey ~= "" then
-			local hdr = Instance.new("Frame")
-			hdr.AnchorPoint = Vector2.new(0.5, 0)
-			hdr.Position = UDim2.new(0.5, 0, 0, 5)
-			hdr.Size = UDim2.fromOffset(0, 15)
-			hdr.AutomaticSize = Enum.AutomaticSize.X
-			hdr.BackgroundTransparency = 1
-			hdr.ZIndex = 51
-			hdr.Parent = card
-
-			local hl = Instance.new("UIListLayout")
-			hl.FillDirection = Enum.FillDirection.Horizontal
-			hl.VerticalAlignment = Enum.VerticalAlignment.Center
-			hl.Padding = UDim.new(0, 4)
-			hl.SortOrder = Enum.SortOrder.LayoutOrder
-			hl.Parent = hdr
-
-			local ic = AnimeIcons.CreateImage(hdr, iconKey, {
-				Name = "TileHeaderIcon",
-				Size = UDim2.fromOffset(13, 13),
-				Tint = iconTint or valueColor,
-				DropShadow = false,
-				ZIndex = 51,
-			})
-			ic.LayoutOrder = 1
-
-			local lbl = Instance.new("TextLabel")
-			lbl.LayoutOrder = 2
-			lbl.Size = UDim2.fromOffset(0, 14)
-			lbl.AutomaticSize = Enum.AutomaticSize.X
-			lbl.BackgroundTransparency = 1
-			lbl.Font = Enum.Font.BuilderSansMedium
-			lbl.TextSize = 10
-			lbl.TextColor3 = COLOR_MUTED_HANDLE
-			lbl.Text = labelText
-			lbl.ZIndex = 51
-			lbl.Parent = hdr
-		else
-			makeConstrainedLabel(
-				card,
-				labelText,
-				UDim2.fromOffset(8, 6),
-				UDim2.new(1, -16, 0, 13),
-				Enum.Font.BuilderSansMedium,
-				10,
-				8,
-				COLOR_MUTED_HANDLE,
-				Enum.TextXAlignment.Center,
-				51
-			)
-		end
-
-		local valLbl = makeConstrainedLabel(
-			card,
-			"--",
-			UDim2.fromOffset(8, 21),
-			UDim2.new(1, -16, 0, 22),
-			Enum.Font.BuilderSansExtraBold,
-			valueSize or 19,
-			11,
-			valueColor,
-			Enum.TextXAlignment.Center,
-			51
-		)
-		AnimeTheme.ApplyTextStroke(valLbl, 1.8, Color3.new(0, 0, 0))
-		return { ValueLabel = valLbl }
-	end
-
-	local xPad = 10
-	if iconKey and iconKey ~= "" then
-		AnimeIcons.CreateImage(card, iconKey, {
-			Name = "TileSideIcon",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 9, 0.5, 0),
-			Size = UDim2.fromOffset(20, 20),
-			Tint = iconTint or valueColor,
-			DropShadow = true,
-			ZIndex = 51,
-		})
-		xPad = 35
-	end
-
-	makeConstrainedLabel(
-		card,
-		labelText,
-		UDim2.fromOffset(xPad, 6),
-		UDim2.new(1, -(xPad + 6), 0, 13),
-		Enum.Font.BuilderSansMedium,
-		10,
-		8,
-		COLOR_MUTED_HANDLE,
-		Enum.TextXAlignment.Left,
-		51
-	)
-
-	local valLbl = makeConstrainedLabel(
-		card,
-		"--",
-		UDim2.fromOffset(xPad, 20),
-		UDim2.new(1, -(xPad + 6), 0, 22),
-		Enum.Font.BuilderSansExtraBold,
-		valueSize or 16,
-		11,
-		valueColor,
-		Enum.TextXAlignment.Left,
-		51
-	)
-	AnimeTheme.ApplyTextStroke(valLbl, 1.8, Color3.new(0, 0, 0))
-
-	return {
-		ValueLabel = valLbl,
-	}
+	return lbl
 end
 
 local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: number, dmgBuffVal: number)
@@ -448,31 +320,31 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 		if u then
 			local def = GameConfig.Units[u.UnitId]
 			local rarity = if def then def.Rarity else "Common"
-			local rSpec = AnimeTheme.Colors.Rarity[rarity] or AnimeTheme.Colors.Rarity.Common
+			local rSpec = UITheme.Palette.AccentByRarity[rarity] or UITheme.Palette.AccentByRarity.Common
 			local potColor = AnimeTheme.Colors.Potential[u.Potential] or COLOR_POWER_YELLOW
 			local stats = StatCalculator.CalculateUnitFinalStats(u, profile, dmgBuffVal)
 
+			-- Inventory-matching unit card: cold glass + 1px rarity edge.
 			local card = Instance.new("Frame")
 			card.Name = "SquadSlot_" .. tostring(slotIdx)
 			card.LayoutOrder = slotIdx
-			card.Size = UDim2.fromOffset(96, 110)
-			card.BackgroundColor3 = COLOR_OBSIDIAN_CARD
-			card.BackgroundTransparency = 0.06
+			card.Size = UDim2.fromOffset(96, 128)
+			card.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+			card.BackgroundTransparency = 0.08
 			card.BorderSizePixel = 0
 			card.ClipsDescendants = true
 			card.ZIndex = 49
 			card.Parent = container
-			AnimeTheme.AddCorner(card, UDim.new(0, 10))
+			AnimeTheme.AddCorner(card, UITheme.Radii.Slot)
 
-			createRadialGlow(card, rSpec.Main, UDim2.fromOffset(78, 78), UDim2.new(0.5, 0, 0, 38), 49, 0.78, 0.72)
+			createAmbientWash(card, rSpec.Base, 49, 0.85)
 
 			local cardStroke = Instance.new("UIStroke")
-			cardStroke.Name = "SlotRarityStroke"
 			cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			cardStroke.LineJoinMode = Enum.LineJoinMode.Round
-			cardStroke.Thickness = 1.5
-			cardStroke.Color = if rarity == "Secret" then Color3.fromHex("#DC2626") else Color3.new(1, 1, 1)
-			cardStroke.Transparency = 0.06
+			cardStroke.Thickness = 1
+			cardStroke.Color = rSpec.Base
+			cardStroke.Transparency = 0.25
 			cardStroke.Parent = card
 
 			if rarity == "Mythical" then
@@ -480,34 +352,15 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 				rbGrad.Rotation = 45
 				rbGrad.Parent = cardStroke
 				LivingUIMotion.AttachMythicRainbow(rbGrad, 54, (slotIdx - 1) * 55)
-			elseif rarity ~= "Secret" then
-				local stGrad = Instance.new("UIGradient")
-				stGrad.Rotation = 90
-				stGrad.Color = ColorSequence.new(
-					rSpec.Main:Lerp(Color3.new(1, 1, 1), 0.16),
-					rSpec.Main:Lerp(COLOR_OBSIDIAN_CARD, 0.55)
-				)
-				stGrad.Parent = cardStroke
 			end
 
 			AnimeTheme.AttachCardHoverSnap(card, cardStroke)
 
-			-- 2px bottom rarity accent bar
-			local rBar = Instance.new("Frame")
-			rBar.AnchorPoint = Vector2.new(0, 1)
-			rBar.Position = UDim2.fromScale(0, 1)
-			rBar.Size = UDim2.new(1, 0, 0, 2)
-			rBar.BackgroundColor3 = rSpec.Main
-			rBar.BorderSizePixel = 0
-			rBar.ZIndex = 52
-			rBar.Parent = card
-
-			-- Unit 3D/Bust Portrait
 			local portWrap = Instance.new("Frame")
-			portWrap.Position = UDim2.fromOffset(6, 6)
-			portWrap.Size = UDim2.new(1, -12, 0, 64)
-			portWrap.BackgroundColor3 = COLOR_EMPTY_SLOT
-			portWrap.BackgroundTransparency = 0.24
+			portWrap.Position = UDim2.fromOffset(5, 5)
+			portWrap.Size = UDim2.new(1, -10, 1, -40)
+			portWrap.BackgroundColor3 = UITheme.Palette.Surfaces.InsetDeep
+			portWrap.BackgroundTransparency = 0.10
 			portWrap.BorderSizePixel = 0
 			portWrap.ClipsDescendants = true
 			portWrap.ZIndex = 50
@@ -515,69 +368,78 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 			AnimeTheme.AddCorner(portWrap, UDim.new(0, 7))
 			pcall(PortraitAndIconRenderer.AttachUnitBustPortrait, portWrap, u.UnitId, false)
 
-			-- Potential rank badge top-left
 			local potPill = Instance.new("Frame")
 			potPill.Position = UDim2.fromOffset(4, 4)
 			potPill.Size = UDim2.fromOffset(20, 18)
-			potPill.BackgroundColor3 = Color3.fromHex("#0A090B")
-			potPill.BackgroundTransparency = 0.14
+			potPill.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+			potPill.BackgroundTransparency = 0.15
 			potPill.BorderSizePixel = 0
 			potPill.ZIndex = 53
 			potPill.Parent = portWrap
 			AnimeTheme.AddCorner(potPill, UDim.new(0, 4))
-			AnimeTheme.AddGlassStroke(potPill, potColor, 1.0, 0.35)
-			local potLbl = makeConstrainedLabel(
-				potPill,
-				tostring(u.Potential),
-				UDim2.fromScale(0, 0),
-				UDim2.fromScale(1, 1),
-				Enum.Font.BuilderSansExtraBold,
-				12,
-				9,
-				potColor,
-				Enum.TextXAlignment.Center,
-				54
-			)
-			AnimeTheme.ApplyTextStroke(potLbl, 1.5, Color3.new(0, 0, 0))
+			local potStroke = Instance.new("UIStroke")
+			potStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			potStroke.Color = UITheme.StrokePresets.Hairline.Color
+			potStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+			potStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+			potStroke.Parent = potPill
+			makeConstrainedLabel(potPill, tostring(u.Potential), UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), Enum.Font.BuilderSansExtraBold, 11, 8, potColor, Enum.TextXAlignment.Center, 54)
 
-			-- Level badge top-right
 			local lvPill = Instance.new("Frame")
 			lvPill.AnchorPoint = Vector2.new(1, 0)
 			lvPill.Position = UDim2.new(1, -4, 0, 4)
 			lvPill.Size = UDim2.fromOffset(34, 18)
-			lvPill.BackgroundColor3 = Color3.fromHex("#0A090B")
-			lvPill.BackgroundTransparency = 0.16
+			lvPill.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+			lvPill.BackgroundTransparency = 0.15
 			lvPill.BorderSizePixel = 0
 			lvPill.ZIndex = 53
 			lvPill.Parent = portWrap
 			AnimeTheme.AddCorner(lvPill, UDim.new(0, 4))
-			makeConstrainedLabel(
-				lvPill,
-				"Lv." .. tostring(soulLv),
-				UDim2.fromScale(0, 0),
-				UDim2.fromScale(1, 1),
-				Enum.Font.BuilderSansBold,
-				10,
-				8,
-				COLOR_POWER_YELLOW,
-				Enum.TextXAlignment.Center,
-				54
-			)
+			local lvStroke = Instance.new("UIStroke")
+			lvStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			lvStroke.Color = UITheme.StrokePresets.Hairline.Color
+			lvStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+			lvStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+			lvStroke.Parent = lvPill
+			makeConstrainedLabel(lvPill, "Lv." .. tostring(soulLv), UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), Enum.Font.BuilderSansBold, 10, 8, UITheme.Palette.Text.Gold, Enum.TextXAlignment.Center, 54)
+
+			-- Name plate over the bust art: obsidian well, no glyph strokes.
+			local nameScrim = Instance.new("Frame")
+			nameScrim.AnchorPoint = Vector2.new(0, 1)
+			nameScrim.Position = UDim2.fromScale(0, 1)
+			nameScrim.Size = UDim2.new(1, 0, 0, 34)
+			nameScrim.BackgroundColor3 = UITheme.Palette.Surfaces.Outline
+			nameScrim.BackgroundTransparency = 0.2
+			nameScrim.BorderSizePixel = 0
+			nameScrim.ZIndex = 51
+			nameScrim.Parent = card
 
 			local nameLbl = makeConstrainedLabel(
-				card,
+				nameScrim,
 				if def then def.Name else u.UnitId,
-				UDim2.fromOffset(6, 74),
-				UDim2.new(1, -12, 0, 28),
+				UDim2.fromOffset(4, 2),
+				UDim2.new(1, -8, 0, 17),
 				Enum.Font.BuilderSansExtraBold,
 				12,
 				9,
-				COLOR_MISC_WHITE,
+				UITheme.Palette.Text.Primary,
 				Enum.TextXAlignment.Center,
 				52
 			)
 			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			AnimeTheme.ApplyTextStroke(nameLbl, 1.6, Color3.new(0, 0, 0))
+
+			makeConstrainedLabel(
+				nameScrim,
+				AnimeTheme.FormatCompact(stats.Damage) .. " DMG",
+				UDim2.fromOffset(4, 18),
+				UDim2.new(1, -8, 0, 14),
+				Enum.Font.BuilderSansBold,
+				10,
+				8,
+				UITheme.Palette.Text.Secondary,
+				Enum.TextXAlignment.Center,
+				52
+			)
 
 			local seriesInfo = if def then (GameConfig.SeriesInfo :: { [string]: any })[def.Series] else nil
 			local seriesName = if seriesInfo then tostring(seriesInfo.DisplayName) else "Multiverse"
@@ -598,13 +460,12 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 					Owner = card,
 					Title = unitName,
 					Subtitle = string.format("%s • Potential [%s] • Soul Lv.%d", rarity, tostring(u.Potential), soulLv),
-					SubtitleColor = rSpec.Main,
+					SubtitleColor = rSpec.Base,
 					Description = skillDesc,
-					IconKey = "Units",
-					IconTint = rSpec.Main:Lerp(Color3.new(1, 1, 1), 0.35),
-					AccentColor = rSpec.Main,
+					IconKey = "Profile_UnitBag",
+					AccentColor = rSpec.Base,
 					Tags = {
-						{ Text = string.upper(rarity), Color = rSpec.Main },
+						{ Text = string.upper(rarity), Color = rSpec.Base },
 						{ Text = "POT " .. tostring(u.Potential), Color = potColor },
 						{ Text = seriesName, Color = seriesCol },
 					},
@@ -617,47 +478,39 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 				}
 			end)
 		elseif slotIdx <= maxSlots then
-			-- Crisp translucent "+" empty squad showcase slot (#08080D + subtle #2D2D3A border + #FFFFFF 2px hover snap)
-			local emptySlot = createCleanSurface(
-				container,
-				UDim2.fromOffset(96, 110),
-				UDim2.fromOffset(0, 0),
-				COLOR_EMPTY_SLOT,
-				0.22,
-				UDim.new(0, 10),
-				49,
-				COLOR_SUBTLE_BORDER,
-				1.4,
-				0.18,
-				true
-			)
+			local emptySlot = Instance.new("Frame")
 			emptySlot.Name = "EmptySquadSlot_" .. tostring(slotIdx)
 			emptySlot.LayoutOrder = slotIdx
+			emptySlot.Size = UDim2.fromOffset(96, 128)
+			emptySlot.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+			emptySlot.BackgroundTransparency = 0.10
+			emptySlot.BorderSizePixel = 0
+			emptySlot.ZIndex = 49
+			emptySlot.Parent = container
+			AnimeTheme.AddCorner(emptySlot, UITheme.Radii.Slot)
 
-			makeConstrainedLabel(
-				emptySlot,
-				"+",
-				UDim2.new(0, 0, 0.5, -24),
-				UDim2.new(1, 0, 0, 32),
-				Enum.Font.BuilderSansExtraBold,
-				30,
-				22,
-				COLOR_MUTED_HANDLE,
-				Enum.TextXAlignment.Center,
-				51
-			)
-			makeConstrainedLabel(
-				emptySlot,
-				"EMPTY SLOT",
-				UDim2.new(0, 6, 0.5, 14),
-				UDim2.new(1, -12, 0, 16),
-				Enum.Font.BuilderSansMedium,
-				10,
-				8,
-				Color3.fromHex("#6B7280"),
-				Enum.TextXAlignment.Center,
-				51
-			)
+			local esStroke = Instance.new("UIStroke")
+			esStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			esStroke.Color = UITheme.StrokePresets.Hairline.Color
+			esStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+			esStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+			esStroke.Parent = emptySlot
+			AnimeTheme.AttachCardHoverSnap(emptySlot, esStroke)
+
+			local plusRing = Instance.new("Frame")
+			plusRing.AnchorPoint = Vector2.new(0.5, 0.5)
+			plusRing.Position = UDim2.new(0.5, 0, 0.42, 0)
+			plusRing.Size = UDim2.fromOffset(34, 34)
+			plusRing.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+			plusRing.BackgroundTransparency = 0.25
+			plusRing.BorderSizePixel = 0
+			plusRing.ZIndex = 50
+			plusRing.Parent = emptySlot
+			AnimeTheme.AddCorner(plusRing, UDim.new(1, 0))
+			AnimeTheme.AddGlassStroke(plusRing, UITheme.Palette.Surfaces.Divider, 1, 0.45)
+
+			makeConstrainedLabel(plusRing, "+", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1), Enum.Font.BuilderSansBold, 20, 16, UITheme.Palette.Text.Muted, Enum.TextXAlignment.Center, 51)
+			makeConstrainedLabel(emptySlot, "OPEN SLOT", UDim2.new(0, 6, 0.68, 0), UDim2.new(1, -12, 0, 14), Enum.Font.BuilderSansBold, 9, 8, UITheme.Palette.Text.Faint, Enum.TextXAlignment.Center, 51)
 
 			UIComponents.BindHoverTooltip(emptySlot, function(): UIComponents.HoverTooltipSpec
 				return {
@@ -665,55 +518,42 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 					Title = string.format("Empty Squad Slot #%d", slotIdx),
 					Subtitle = "Open Deployment Slot",
 					SubtitleColor = COLOR_TOWER_SKY,
-					Description = "Deploy a hero from your Unit Bag into this slot to boost Total Combat Power, DMG, and HP.",
-					IconKey = "Units",
-					IconTint = COLOR_TOWER_SKY,
+					Description = "Deploy a hero from Inventory [B] into this slot to boost Total Combat Power.",
+					IconKey = "Profile_UnitBag",
 					AccentColor = COLOR_TOWER_SKY,
-					Tags = {
-						{ Text = "AVAILABLE", Color = COLOR_KILLS_EMERALD },
-					},
-					FooterText = "Open Units [U] to equip a hero",
+					Tags = { { Text = "AVAILABLE", Color = COLOR_KILLS_EMERALD } },
+					FooterText = "Open Inventory [B] to equip a hero",
 				}
 			end)
 		else
-			-- Locked 5th slot unlocked via +1 Squad Slot Gamepass
-			local lockedSlot = createCleanSurface(
-				container,
-				UDim2.fromOffset(96, 110),
-				UDim2.fromOffset(0, 0),
-				COLOR_EMPTY_SLOT,
-				0.36,
-				UDim.new(0, 10),
-				49,
-				COLOR_SUBTLE_BORDER,
-				1.2,
-				0.35,
-				true
-			)
+			local lockedSlot = Instance.new("Frame")
 			lockedSlot.Name = "LockedSquadSlot_" .. tostring(slotIdx)
 			lockedSlot.LayoutOrder = slotIdx
+			lockedSlot.Size = UDim2.fromOffset(96, 128)
+			lockedSlot.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+			lockedSlot.BackgroundTransparency = 0.22
+			lockedSlot.BorderSizePixel = 0
+			lockedSlot.ZIndex = 49
+			lockedSlot.Parent = container
+			AnimeTheme.AddCorner(lockedSlot, UITheme.Radii.Slot)
 
-			AnimeIcons.CreateImage(lockedSlot, "Icon_LockClosed", {
-				Name = "SlotLockIconAI",
+			local lsStroke = Instance.new("UIStroke")
+			lsStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			lsStroke.Color = UITheme.StrokePresets.Hairline.Color
+			lsStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+			lsStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+			lsStroke.Parent = lockedSlot
+			AnimeTheme.AttachCardHoverSnap(lockedSlot, lsStroke)
+
+			AnimeIcons.CreateImage(lockedSlot, "Profile_Lock", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.new(0.5, 0, 0.42, 0),
-				Size = UDim2.fromOffset(26, 26),
-				Tint = COLOR_MUTED_HANDLE,
-				DropShadow = false,
+				Size = UDim2.fromOffset(32, 32),
+				ImageTransparency = 0.15,
+				DropShadow = true,
 				ZIndex = 51,
 			})
-			makeConstrainedLabel(
-				lockedSlot,
-				"5TH SLOT",
-				UDim2.new(0, 6, 0.66, 0),
-				UDim2.new(1, -12, 0, 16),
-				Enum.Font.BuilderSansBold,
-				10,
-				8,
-				Color3.fromHex("#6B7280"),
-				Enum.TextXAlignment.Center,
-				51
-			)
+			makeConstrainedLabel(lockedSlot, "5TH SLOT", UDim2.new(0, 6, 0.68, 0), UDim2.new(1, -12, 0, 14), Enum.Font.BuilderSansBold, 9, 8, COLOR_DIM_LABEL, Enum.TextXAlignment.Center, 51)
 
 			UIComponents.BindHoverTooltip(lockedSlot, function(): UIComponents.HoverTooltipSpec
 				local gpCfg = (GameConfig.Monetization.Gamepasses :: { [string]: any }).GP_ExtraSquadSlots
@@ -725,10 +565,9 @@ local function refreshTeamRoster(profile: Types.PlayerProfileData, maxSlots: num
 					SubtitleColor = COLOR_POWER_YELLOW,
 					Description = "Unlock a 5th deployment slot permanently with the +1 Squad Slot Gamepass.",
 					IconKey = "Store_SquadSlots",
-					IconTint = COLOR_TOWER_SKY,
 					AccentColor = COLOR_POWER_YELLOW,
 					Tags = {
-						{ Text = "LOCKED", Color = COLOR_MUTED_HANDLE },
+						{ Text = "LOCKED", Color = COLOR_MUTED },
 						{ Text = "+1 SQUAD PASS", Color = COLOR_POWER_YELLOW },
 					},
 					FooterText = string.format("Available in Store [F] • %s R$", AnimeTheme.FormatNumber(robux)),
@@ -749,45 +588,31 @@ local function refreshProfile()
 
 	local soulLv = math.max(1, profile.SoulTowerLevel or 1)
 	local forgeLv = math.max(1, profile.ForgeLevel or 1)
-	if displayNameLabel then
-		displayNameLabel.Text = localPlayer.DisplayName
-	end
-	if avatarLevelLabel then
-		avatarLevelLabel.Text = "LV." .. tostring(soulLv)
-	end
-	if subIdentityLabel then
-		subIdentityLabel.Text = string.format("@%s  |  Soul Lv.%d  |  Forge Lv.%d", localPlayer.Name, soulLv, forgeLv)
-	end
+	local achs = profile.Achievements
+	local bestFloor = math.max(1, profile.HighestTowerFloor or 1)
+	local totalSummons = if achs then (achs.TotalSummons or 0) else 0
+	local rankTitle, rankColor = getCommanderRank(bestFloor, totalSummons)
 
-	local unlockedCPs = profile.UnlockedCheckpoints or {}
-	for _, entry in pairs(cpBadgeRefs) do
-		local unlocked = (entry.Spec.Floor == 1) or (unlockedCPs[entry.Spec.Floor] == true)
-		entry.Frame.BackgroundColor3 = if unlocked then entry.Spec.Color:Lerp(COLOR_OBSIDIAN_CARD, 0.78) else COLOR_EMPTY_SLOT
-		entry.Frame.BackgroundTransparency = if unlocked then 0.08 else 0.30
-		entry.Stroke.Color = if unlocked then entry.Spec.Color else COLOR_SUBTLE_BORDER
-		entry.Stroke.Transparency = if unlocked then 0.12 else 0.45
-		entry.Spotlight.BackgroundTransparency = if unlocked then 0.60 else 0.94
-		entry.SpotCore.BackgroundTransparency = if unlocked then 0.56 else 0.96
-		entry.Label.TextColor3 = if unlocked then COLOR_MISC_WHITE else COLOR_MUTED_HANDLE
-		if entry.Icon then
-			AnimeIcons.SetImageKey(entry.Icon, if unlocked then "Teleport" else "Icon_LockClosed", false)
-			entry.Icon.ImageColor3 = if unlocked then entry.Spec.Color:Lerp(Color3.new(1, 1, 1), 0.25) else COLOR_MUTED_HANDLE
-		end
+	if displayNameLabel then displayNameLabel.Text = if localPlayer then localPlayer.DisplayName else "PreviewCommander" end
+	if avatarLevelLabel then avatarLevelLabel.Text = "LV." .. tostring(soulLv) end
+	if handleLabel then handleLabel.Text = if localPlayer then "@" .. localPlayer.Name else "@preview" end
+	if rankTitleLabel then
+		rankTitleLabel.Text = rankTitle
+		rankTitleLabel.TextColor3 = rankColor
 	end
+	if soulPillLabel then soulPillLabel.Text = "SOUL LV." .. tostring(soulLv) end
+	if forgePillLabel then forgePillLabel.Text = "FORGE LV." .. tostring(forgeLv) end
 
 	local ownedGP = profile.OwnedGamepasses or {}
 	for _, entry in pairs(gpBadgeRefs) do
 		local owned = (ownedGP[entry.Spec.Key] == true)
-		entry.Frame.BackgroundColor3 = if owned then entry.Spec.Color:Lerp(COLOR_OBSIDIAN_CARD, 0.78) else COLOR_EMPTY_SLOT
-		entry.Frame.BackgroundTransparency = if owned then 0.08 else 0.30
-		entry.Stroke.Color = if owned then entry.Spec.Color else COLOR_SUBTLE_BORDER
-		entry.Stroke.Transparency = if owned then 0.12 else 0.45
-		entry.Spotlight.BackgroundTransparency = if owned then 0.60 else 0.94
-		entry.SpotCore.BackgroundTransparency = if owned then 0.56 else 0.96
-		entry.Label.TextColor3 = if owned then COLOR_MISC_WHITE else COLOR_MUTED_HANDLE
+		entry.Frame.BackgroundColor3 = if owned then entry.Spec.Color:Lerp(UITheme.Palette.Surfaces.Glass, 0.84) else UITheme.Palette.Surfaces.Inset
+		entry.Frame.BackgroundTransparency = if owned then 0.08 else 0.15
+		entry.Stroke.Color = if owned then entry.Spec.Color else UITheme.StrokePresets.Hairline.Color
+		entry.Stroke.Transparency = if owned then 0.30 else UITheme.StrokePresets.Hairline.Transparency
+		entry.Label.TextColor3 = if owned then UITheme.Palette.Text.Primary else UITheme.Palette.Text.Faint
 		if entry.Icon then
-			entry.Icon.ImageColor3 = if owned then entry.Spec.Color:Lerp(Color3.new(1, 1, 1), 0.25) else COLOR_MUTED_HANDLE
-			entry.Icon.ImageTransparency = if owned then 0 else 0.35
+			entry.Icon.ImageTransparency = if owned then 0 else 0.55
 		end
 	end
 
@@ -795,10 +620,15 @@ local function refreshProfile()
 	local luckBuffVal = math.max(0, activeBuffs.LuckBuff or 0)
 	local dmgBuffVal = math.max(0, activeBuffs.DamageBuff or 0)
 
+	if buffStatusLabel then
+		local activeList: { string } = {}
+		if luckBuffVal > 0 then table.insert(activeList, string.format("+%d%% Luck", math.floor(luckBuffVal * 100))) end
+		if dmgBuffVal > 0 then table.insert(activeList, string.format("+%d%% DMG", math.floor(dmgBuffVal * 100))) end
+		buffStatusLabel.Text = if #activeList > 0 then table.concat(activeList, " • ") else "No Active Potions"
+		buffStatusLabel.TextColor3 = if #activeList > 0 then COLOR_KILLS_EMERALD else COLOR_DIM_LABEL
+	end
+
 	local totalPower = 0
-	local totalDMG = 0
-	local totalHP = 0
-	local sumSPD = 0
 	local eqCount = 0
 	for _, guid in ipairs(profile.ActiveSquad or {}) do
 		local unit = if profile.Units then profile.Units[guid] else nil
@@ -808,12 +638,8 @@ local function refreshProfile()
 			local critFactor = 1 + stats.CritRate * (stats.CritDamage - 1)
 			local unitPower = (stats.Damage * critFactor * 4.0) + (stats.MaxHP * 0.45) + (stats.Speed * 8.0)
 			totalPower += math.floor(unitPower)
-			totalDMG += stats.Damage
-			totalHP += stats.MaxHP
-			sumSPD += stats.Speed
 		end
 	end
-	local avgSPD = if eqCount > 0 then (sumSPD / eqCount) else 0
 
 	local maxSlots = GameConfig.ServerLimits.DefaultSquadSlots or 4
 	if ownedGP.GP_ExtraSquadSlots == true then
@@ -823,42 +649,30 @@ local function refreshProfile()
 	local idxBonuses = StatCalculator.GetIndexBonuses(profile)
 
 	if powerTile then powerTile.ValueLabel.Text = AnimeTheme.FormatCompact(totalPower) end
-	if dmgTile then dmgTile.ValueLabel.Text = AnimeTheme.FormatCompact(totalDMG) end
-	if hpTile then hpTile.ValueLabel.Text = AnimeTheme.FormatCompact(totalHP) end
-	if spdTile then spdTile.ValueLabel.Text = string.format("%.1f", avgSPD) end
-	if squadSummaryLabel then
-		squadSummaryLabel.Text = string.format(
-			"Squad %d / %d  |  Best Floor %d / %d",
-			eqCount,
-			maxSlots,
-			math.max(1, profile.HighestTowerFloor or 1),
-			GameConfig.Tower.MaxFloor
-		)
+	if squadCountPillLabel then
+		squadCountPillLabel.Text = string.format("%d / %d", eqCount, maxSlots)
 	end
 	refreshTeamRoster(profile, maxSlots, dmgBuffVal)
 
 	local totalLuckPct = math.floor((ach.LuckBonus + luckBuffVal) * 100 + 0.5)
 	local totalGlobalDmgPct = math.floor((idxBonuses.DamagePct + ach.DamagePct + dmgBuffVal) * 100 + 0.5)
-	local ownedUnitCount = 0
-	for _ in pairs(profile.Units or {}) do ownedUnitCount += 1 end
-	local maxUnitCap = (GameConfig.ServerLimits.DefaultUnitBagCapacity or 150) + (ach.ExtraUnitBagSlots or 0)
-	local ownedEquipCount = 0
-	for _ in pairs(profile.Equipments or {}) do ownedEquipCount += 1 end
-	local maxEquipCap = GameConfig.ServerLimits.DefaultEquipBagCapacity or 100
 
 	if luckBonusTile then luckBonusTile.ValueLabel.Text = string.format("+%d%%", totalLuckPct) end
 	if globalDmgTile then globalDmgTile.ValueLabel.Text = string.format("+%d%%", totalGlobalDmgPct) end
-	if unitBagTile then unitBagTile.ValueLabel.Text = string.format("%d / %d", ownedUnitCount, maxUnitCap) end
-	if equipBagTile then equipBagTile.ValueLabel.Text = string.format("%d / %d", ownedEquipCount, maxEquipCap) end
 
-	local achs = profile.Achievements
 	basePlaytimeSeconds = if achs then (achs.PlaytimeSeconds or 0) else 0
 	playtimeSyncedClock = os.clock()
 	if playtimeTile then playtimeTile.ValueLabel.Text = formatPlaytime(basePlaytimeSeconds) end
 	if killsTile then killsTile.ValueLabel.Text = AnimeTheme.FormatCompact(if achs then (achs.MonstersKilled or 0) else 0) end
-	if towerTile then towerTile.ValueLabel.Text = string.format("Floor %d", math.max(1, profile.HighestTowerFloor or 1)) end
+	local maxFloor = math.max(1, GameConfig.Tower.MaxFloor or 60)
+	if towerTile then towerTile.ValueLabel.Text = string.format("Floor %d", bestFloor) end
+	if towerSubLabel then towerSubLabel.Text = string.format("%d / %d", bestFloor, maxFloor) end
+	local towerRatio = math.clamp(bestFloor / maxFloor, 0, 1)
+	if towerFillBar then towerFillBar.Size = UDim2.fromScale(towerRatio, 1) end
+	if towerPctLbl then towerPctLbl.Text = string.format("%d%%", math.floor(towerRatio * 100)) end
+
 	if bossesTile then bossesTile.ValueLabel.Text = AnimeTheme.FormatNumber(if achs then (achs.TotalBossesCleared or 0) else 0) end
-	if summonsTile then summonsTile.ValueLabel.Text = AnimeTheme.FormatCompact(if achs then (achs.TotalSummons or 0) else 0) end
+	if summonsTile then summonsTile.ValueLabel.Text = AnimeTheme.FormatCompact(totalSummons) end
 
 	local discoveredMap = profile.DiscoveredIndex or {}
 	local totalDisc, totalBase = 0, 0
@@ -872,9 +686,10 @@ local function refreshProfile()
 			end
 		end
 	end
-	if indexTile then
-		indexTile.ValueLabel.Text = string.format("%d / %d", totalDisc, totalBase)
-	end
+	if indexTile then indexTile.ValueLabel.Text = string.format("%d / %d", totalDisc, totalBase) end
+	local idxRatio = if totalBase > 0 then math.clamp(totalDisc / totalBase, 0, 1) else 0
+	if indexFillBar then indexFillBar.Size = UDim2.fromScale(idxRatio, 1) end
+	if indexPctLbl then indexPctLbl.Text = string.format("%d%%", math.floor(idxRatio * 100)) end
 
 	local currs = (profile.Currencies or {}) :: { [string]: number }
 	for _, spec in ipairs(CURRENCY_DISPLAY) do
@@ -893,10 +708,10 @@ function ProfileModalUI.Init(_controllers: any)
 
 	local shell = UIComponents.CreateModalShell({
 		ModalId = "Profile",
-		Title = "COMMANDER PROFILE",
+		Title = "PROFILE",
 		GlowTheme = "Profile",
 		TransitionMode = "ScalePop",
-		Size = UDim2.fromOffset(880, 510),
+		Size = UDim2.fromOffset(920, 540),
 		OnOpened = function()
 			refreshProfile()
 			startPlaytimeTicker()
@@ -907,63 +722,72 @@ function ProfileModalUI.Init(_controllers: any)
 	})
 	modalShell = shell
 
+	-- Theme selector removed; collapse the top bar slot to avoid empty gap.
+	shell.TopBarSlot.Visible = false
+	shell.TopBarSlot.Size = UDim2.fromOffset(0, 0)
+
 	local content = shell.ContentArea
 
 	-- =========================================================================
-	-- LEFT COLUMN (34%): COMMANDER IDENTITY CARD
+	-- TOP COMMANDER CALLING CARD BANNER
 	-- =========================================================================
-	local leftCard = createCleanSurface(
-		content,
-		UDim2.new(0.34, -8, 1, 0),
-		UDim2.fromOffset(0, 0),
-		COLOR_OBSIDIAN_CARD,
-		0.08,
-		UDim.new(0, 10),
-		46,
-		COLOR_SUBTLE_BORDER,
-		1.2,
-		0.35
-	)
+	local heroBanner = Instance.new("Frame")
+	heroBanner.Name = "HeroCallingCard"
+	heroBanner.Size = UDim2.new(1, 0, 0, 134)
+	heroBanner.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+	heroBanner.BackgroundTransparency = 0.10
+	heroBanner.BorderSizePixel = 0
+	heroBanner.ClipsDescendants = true
+	heroBanner.ZIndex = 46
+	heroBanner.Parent = content
+	AnimeTheme.AddCorner(heroBanner, UITheme.Radii.Panel)
 
-	-- Framed Square Avatar with Orbiting Violet Luminance Wave + Straddling Corner Level Badge
+	local heroGrad = Instance.new("UIGradient")
+	heroGrad.Rotation = UITheme.Gradients.Glass.Rotation
+	heroGrad.Color = UITheme.Gradients.Glass.Color
+	heroGrad.Parent = heroBanner
+
+	-- Uniform 1px neutral hairline; no bevel bars, no accent underline.
+	local heroStroke = Instance.new("UIStroke")
+	heroStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	heroStroke.LineJoinMode = Enum.LineJoinMode.Round
+	heroStroke.Color = UITheme.StrokePresets.Hairline.Color
+	heroStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	heroStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	heroStroke.Parent = heroBanner
+
 	local avatarHolder = Instance.new("Frame")
-	avatarHolder.Name = "AvatarFrame"
-	avatarHolder.AnchorPoint = Vector2.new(0.5, 0)
-	avatarHolder.Position = UDim2.new(0.5, 0, 0, 14)
-	avatarHolder.Size = UDim2.fromOffset(86, 86)
-	avatarHolder.BackgroundColor3 = COLOR_EMPTY_SLOT
-	avatarHolder.BackgroundTransparency = 0.04
+	avatarHolder.AnchorPoint = Vector2.new(0, 0.5)
+	avatarHolder.Position = UDim2.new(0, 18, 0.5, -2)
+	avatarHolder.Size = UDim2.fromOffset(88, 88)
+	avatarHolder.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+	avatarHolder.BackgroundTransparency = 0.10
 	avatarHolder.BorderSizePixel = 0
 	avatarHolder.ClipsDescendants = false
 	avatarHolder.ZIndex = 48
-	avatarHolder.Parent = leftCard
-	AnimeTheme.AddCorner(avatarHolder, UDim.new(0, 12))
+	avatarHolder.Parent = heroBanner
+	AnimeTheme.AddCorner(avatarHolder, UITheme.Radii.Panel)
 
+	-- Subtle champagne gold ring: the one gold accent on the avatar card.
 	local avStroke = Instance.new("UIStroke")
-	avStroke.Name = "AvatarOrbitStroke"
 	avStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	avStroke.LineJoinMode = Enum.LineJoinMode.Round
-	avStroke.Color = Color3.new(1, 1, 1)
-	avStroke.Thickness = 2.4
-	avStroke.Transparency = 0
+	avStroke.Color = UITheme.Palette.Accents.Gold.Base
+	avStroke.Thickness = 1
+	avStroke.Transparency = 0.35
 	avStroke.Parent = avatarHolder
-	LivingUIMotion.AttachRotatingGradient(avStroke, LivingUIMotion.Palettes.VioletOrbit, 75, 45)
 
 	local avClip = Instance.new("Frame")
-	avClip.Name = "AvatarClip"
 	avClip.Size = UDim2.fromScale(1, 1)
-	avClip.BackgroundColor3 = COLOR_EMPTY_SLOT
-	avClip.BackgroundTransparency = 0.04
+	avClip.BackgroundColor3 = UITheme.Palette.Surfaces.InsetDeep
+	avClip.BackgroundTransparency = 0.10
 	avClip.BorderSizePixel = 0
 	avClip.ClipsDescendants = true
 	avClip.ZIndex = 48
 	avClip.Parent = avatarHolder
 	AnimeTheme.AddCorner(avClip, UDim.new(0, 11))
 
-	createRadialGlow(avClip, AnimeTheme.Colors.Profile.Neon, UDim2.fromOffset(82, 82), UDim2.fromScale(0.5, 0.5), 48, 0.72, 0.68)
-
 	local avImg = Instance.new("ImageLabel")
-	avImg.Name = "PlayerHeadshot"
 	avImg.Size = UDim2.fromScale(1, 1)
 	avImg.BackgroundTransparency = 1
 	avImg.BorderSizePixel = 0
@@ -972,23 +796,22 @@ function ProfileModalUI.Init(_controllers: any)
 	AnimeTheme.AddCorner(avImg, UDim.new(0, 10))
 	avatarImg = avImg
 
-	-- Level badge straddling bottom-right corner of square avatar
 	local avLvBadge = Instance.new("Frame")
-	avLvBadge.Name = "AvatarLevelBadge"
-	avLvBadge.AnchorPoint = Vector2.new(0.5, 0.5)
-	avLvBadge.Position = UDim2.new(1, -2, 1, -2)
-	avLvBadge.Size = UDim2.fromOffset(0, 20)
+	avLvBadge.AnchorPoint = Vector2.new(1, 0.5)
+	avLvBadge.Position = UDim2.new(1, 4, 1, -2)
+	avLvBadge.Size = UDim2.fromOffset(0, 22)
 	avLvBadge.AutomaticSize = Enum.AutomaticSize.X
-	avLvBadge.BackgroundColor3 = Color3.fromHex("#0A090B")
-	avLvBadge.BackgroundTransparency = 0.04
+	avLvBadge.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	avLvBadge.BackgroundTransparency = 0.15
 	avLvBadge.BorderSizePixel = 0
 	avLvBadge.ZIndex = 53
 	avLvBadge.Parent = avatarHolder
-	AnimeTheme.AddCorner(avLvBadge, UDim.new(0, 6))
+	AnimeTheme.AddCorner(avLvBadge, UITheme.Radii.Chip)
 	local avLvStroke = Instance.new("UIStroke")
 	avLvStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	avLvStroke.Color = COLOR_POWER_YELLOW
-	avLvStroke.Thickness = 1.5
+	avLvStroke.Color = UITheme.StrokePresets.Hairline.Color
+	avLvStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	avLvStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
 	avLvStroke.Parent = avLvBadge
 	local avLvPad = Instance.new("UIPadding")
 	avLvPad.PaddingLeft = UDim.new(0, 6)
@@ -1000,38 +823,18 @@ function ProfileModalUI.Init(_controllers: any)
 	avLvLbl.AutomaticSize = Enum.AutomaticSize.X
 	avLvLbl.BackgroundTransparency = 1
 	avLvLbl.Font = Enum.Font.BuilderSansExtraBold
-	avLvLbl.TextSize = 11
-	avLvLbl.TextColor3 = COLOR_POWER_YELLOW
+	avLvLbl.TextSize = 12
+	avLvLbl.TextStrokeTransparency = 1
+	avLvLbl.TextColor3 = UITheme.Palette.Text.Gold
 	avLvLbl.Text = "LV.1"
 	avLvLbl.ZIndex = 54
 	avLvLbl.Parent = avLvBadge
-	AnimeTheme.ApplyTextStroke(avLvLbl, 1.8, Color3.new(0, 0, 0))
 	avatarLevelLabel = avLvLbl
 
-	UIComponents.BindHoverTooltip(avatarHolder, function(): UIComponents.HoverTooltipSpec
-		local prof = UIComponents.GetProfile()
-		local sLv = if prof then math.max(1, prof.SoulTowerLevel or 1) else 1
-		local fLv = if prof then math.max(1, prof.ForgeLevel or 1) else 1
-		local bestFl = if prof then math.max(1, prof.HighestTowerFloor or 1) else 1
-		return {
-			Owner = avatarHolder,
-			Title = localPlayer.DisplayName,
-			Subtitle = "@" .. localPlayer.Name,
-			SubtitleColor = AnimeTheme.Colors.Profile.Light,
-			Description = "Multiverse Squad Commander profile. Level up Soul Tower and Forge to scale every deployed hero.",
-			IconKey = "Nav_Profile",
-			IconTint = AnimeTheme.Colors.Profile.Light,
-			AccentColor = AnimeTheme.Colors.Profile.Neon,
-			Stats = {
-				{ Label = "SOUL LV", Value = tostring(sLv), Color = COLOR_POWER_YELLOW },
-				{ Label = "FORGE LV", Value = tostring(fLv), Color = COLOR_KILLS_EMERALD },
-				{ Label = "TOWER", Value = "Fl." .. tostring(bestFl), Color = COLOR_TOWER_SKY },
-			},
-			FooterText = "Commander ID #" .. tostring(localPlayer.UserId),
-		}
-	end)
-
 	task.spawn(function()
+		if not localPlayer then
+			return
+		end
 		local ok, thumb = pcall(function()
 			return Players:GetUserThumbnailAsync(localPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
 		end)
@@ -1040,498 +843,294 @@ function ProfileModalUI.Init(_controllers: any)
 		end
 	end)
 
-	-- Bold white player identity (2px #000000 stroke) + @handle in stroke-free clean muted #9CA3AF
+	-- Rank Badge + DisplayName + @handle + UID Button
+	rankTitleLabel = createMicroPill(heroBanner, "SQUAD VANGUARD", COLOR_KILLS_EMERALD, 1, 20, 10)
+	rankTitleLabel.Parent.Position = UDim2.fromOffset(122, 14)
+
 	local nameLbl = makeConstrainedLabel(
-		leftCard,
-		localPlayer.DisplayName,
-		UDim2.fromOffset(12, 108),
-		UDim2.new(1, -24, 0, 26),
+		heroBanner,
+		if localPlayer then localPlayer.DisplayName else "PreviewCommander",
+		UDim2.fromOffset(122, 36),
+		UDim2.fromOffset(290, 28),
 		Enum.Font.BuilderSansExtraBold,
-		22,
-		14,
-		COLOR_MISC_WHITE,
-		Enum.TextXAlignment.Center,
-		48
-	)
-	AnimeTheme.ApplyTextStroke(nameLbl, 2.0, Color3.new(0, 0, 0))
-	displayNameLabel = nameLbl
-
-	subIdentityLabel = makeConstrainedLabel(
-		leftCard,
-		string.format("@%s  |  Soul Lv.1  |  Forge Lv.1", localPlayer.Name),
-		UDim2.fromOffset(12, 135),
-		UDim2.new(1, -24, 0, 18),
-		Enum.Font.BuilderSansMedium,
-		12,
-		9,
-		COLOR_MUTED_HANDLE,
-		Enum.TextXAlignment.Center,
-		48
-	)
-
-	-- Hero Combat Power Spotlight (Power / Level = #FACC15 Yellow)
-	local cpSpotlight = createCleanSurface(
-		leftCard,
-		UDim2.new(1, -28, 0, 72),
-		UDim2.fromOffset(14, 160),
-		COLOR_OBSIDIAN_CARD,
-		0.05,
-		UDim.new(0, 10),
-		48,
-		COLOR_POWER_YELLOW,
-		1.4,
-		0.35,
-		true
-	)
-	cpSpotlight.ClipsDescendants = true
-	createRadialGlow(cpSpotlight, COLOR_POWER_YELLOW, UDim2.fromOffset(150, 80), UDim2.fromScale(0.5, 0.6), 48, 0.84, 0.82)
-
-	local cpHeaderWrap = Instance.new("Frame")
-	cpHeaderWrap.AnchorPoint = Vector2.new(0.5, 0)
-	cpHeaderWrap.Position = UDim2.new(0.5, 0, 0, 8)
-	cpHeaderWrap.AutomaticSize = Enum.AutomaticSize.X
-	cpHeaderWrap.Size = UDim2.fromOffset(0, 16)
-	cpHeaderWrap.BackgroundTransparency = 1
-	cpHeaderWrap.ZIndex = 50
-	cpHeaderWrap.Parent = cpSpotlight
-	local cpHdrLayout = Instance.new("UIListLayout")
-	cpHdrLayout.FillDirection = Enum.FillDirection.Horizontal
-	cpHdrLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	cpHdrLayout.Padding = UDim.new(0, 5)
-	cpHdrLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	cpHdrLayout.Parent = cpHeaderWrap
-
-	local cpIcon = AnimeIcons.CreateImage(cpHeaderWrap, "Stat_DMG", {
-		Name = "CombatPowerSwordIcon",
-		Size = UDim2.fromOffset(14, 14),
-		Tint = COLOR_POWER_YELLOW,
-		DropShadow = false,
-		ZIndex = 51,
-	})
-	if cpIcon then
-		cpIcon.LayoutOrder = 1
-	end
-
-	local cpHdrLbl = Instance.new("TextLabel")
-	cpHdrLbl.LayoutOrder = 2
-	cpHdrLbl.AutomaticSize = Enum.AutomaticSize.X
-	cpHdrLbl.Size = UDim2.fromOffset(0, 14)
-	cpHdrLbl.BackgroundTransparency = 1
-	cpHdrLbl.Font = Enum.Font.BuilderSansBold
-	cpHdrLbl.TextSize = 11
-	cpHdrLbl.TextColor3 = COLOR_MUTED_HANDLE
-	cpHdrLbl.Text = "TOTAL COMBAT POWER"
-	cpHdrLbl.ZIndex = 51
-	cpHdrLbl.Parent = cpHeaderWrap
-
-	local cpVal = makeConstrainedLabel(
-		cpSpotlight,
-		"0",
-		UDim2.fromOffset(8, 25),
-		UDim2.new(1, -16, 0, 38),
-		Enum.Font.BuilderSansExtraBold,
-		32,
-		18,
-		COLOR_POWER_YELLOW,
-		Enum.TextXAlignment.Center,
-		50
-	)
-	AnimeTheme.ApplyTextStroke(cpVal, 2.0, Color3.new(0, 0, 0))
-	powerTile = { ValueLabel = cpVal }
-
-	-- 2x2 Compact Identity Grid (Tower=#60A5FA, Playtime/Misc=#FFFFFF)
-	local leftGrid = Instance.new("Frame")
-	leftGrid.Position = UDim2.fromOffset(14, 242)
-	leftGrid.Size = UDim2.new(1, -28, 0, 114)
-	leftGrid.BackgroundTransparency = 1
-	leftGrid.ZIndex = 48
-	leftGrid.Parent = leftCard
-	local lgLayout = Instance.new("UIGridLayout")
-	lgLayout.CellSize = UDim2.new(0.48, 0, 0, 52)
-	lgLayout.CellPadding = UDim2.fromOffset(8, 8)
-	lgLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	lgLayout.Parent = leftGrid
-
-	towerTile = createStatTile(leftGrid, 1, "BEST FLOOR", COLOR_TOWER_SKY, false, 16, "Achieve_Trial", COLOR_TOWER_SKY)
-	playtimeTile = createStatTile(leftGrid, 2, "PLAYTIME", COLOR_MISC_WHITE, false, 16, "Achieve_Online", Color3.fromHex("#E2E8F0"))
-	unitBagTile = createStatTile(leftGrid, 3, "UNIT BAG", COLOR_MISC_WHITE, false, 15, "Units", Color3.fromHex("#C084FC"))
-	equipBagTile = createStatTile(leftGrid, 4, "GEAR BAG", COLOR_MISC_WHITE, false, 15, "Equip_Armor", Color3.fromHex("#5CE1FF"))
-
-	-- Currencies Dock at bottom of Left Card
-	local currGrid = Instance.new("Frame")
-	currGrid.AnchorPoint = Vector2.new(0, 1)
-	currGrid.Position = UDim2.new(0, 14, 1, -12)
-	currGrid.Size = UDim2.new(1, -28, 0, 50)
-	currGrid.BackgroundTransparency = 1
-	currGrid.ZIndex = 48
-	currGrid.Parent = leftCard
-	local cLayout = Instance.new("UIGridLayout")
-	cLayout.CellSize = UDim2.new(0.48, 0, 0, 50)
-	cLayout.CellPadding = UDim2.fromOffset(8, 0)
-	cLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	cLayout.Parent = currGrid
-
-	for idx, spec in ipairs(CURRENCY_DISPLAY) do
-		local card = createCleanSurface(
-			currGrid,
-			UDim2.fromOffset(100, 50),
-			UDim2.fromOffset(0, 0),
-			COLOR_OBSIDIAN_CARD,
-			0.06,
-			UDim.new(0, 10),
-			49,
-			COLOR_SUBTLE_BORDER,
-			1.3,
-			0.24,
-			true
-		)
-		card.LayoutOrder = idx
-
-		AnimeIcons.CreateImage(card, spec.ArtKey, {
-			Name = "CurrIconAI",
-			Position = UDim2.fromOffset(9, 15),
-			Size = UDim2.fromOffset(20, 20),
-			DropShadow = true,
-			ZIndex = 51,
-		})
-
-		makeConstrainedLabel(
-			card,
-			spec.Label,
-			UDim2.fromOffset(35, 6),
-			UDim2.new(1, -41, 0, 12),
-			Enum.Font.BuilderSansMedium,
-			10,
-			8,
-			COLOR_MUTED_HANDLE,
-			Enum.TextXAlignment.Left,
-			51
-		)
-
-		local vLbl = makeConstrainedLabel(
-			card,
-			"0",
-			UDim2.fromOffset(35, 20),
-			UDim2.new(1, -41, 0, 22),
-			Enum.Font.BuilderSansExtraBold,
-			16,
-			11,
-			spec.Color,
-			Enum.TextXAlignment.Left,
-			51
-		)
-		AnimeTheme.ApplyTextStroke(vLbl, 1.6, Color3.new(0, 0, 0))
-		currencyValueLabels[spec.Key] = vLbl
-	end
-
-	-- =========================================================================
-	-- RIGHT COLUMN (66%): SQUAD SHOWCASE + CHECKPOINTS + KEY RECORDS
-	-- =========================================================================
-	local rightCol = Instance.new("Frame")
-	rightCol.Position = UDim2.new(0.34, 8, 0, 0)
-	rightCol.Size = UDim2.new(0.66, -8, 1, 0)
-	rightCol.BackgroundTransparency = 1
-	rightCol.ZIndex = 46
-	rightCol.Parent = content
-
-	local rightLayout = Instance.new("UIListLayout")
-	rightLayout.FillDirection = Enum.FillDirection.Vertical
-	rightLayout.Padding = UDim.new(0, 10)
-	rightLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	rightLayout.Parent = rightCol
-
-	-- 1. ACTIVE SQUAD SHOWCASE (Height 216)
-	local squadCard = createCleanSurface(
-		rightCol,
-		UDim2.new(1, 0, 0, 216),
-		UDim2.fromOffset(0, 0),
-		COLOR_OBSIDIAN_CARD,
-		0.08,
-		UDim.new(0, 10),
-		47,
-		COLOR_SUBTLE_BORDER,
-		1.2,
-		0.35
-	)
-	squadCard.LayoutOrder = 1
-
-	AnimeIcons.CreateImage(squadCard, "Units", {
-		Name = "SquadShowcaseIcon",
-		Position = UDim2.fromOffset(14, 10),
-		Size = UDim2.fromOffset(18, 18),
-		Tint = AnimeTheme.Colors.Profile.Light,
-		DropShadow = false,
-		ZIndex = 49,
-	})
-
-	local squadTitle = makeConstrainedLabel(
-		squadCard,
-		"ACTIVE SQUAD SHOWCASE",
-		UDim2.fromOffset(37, 10),
-		UDim2.fromOffset(195, 18),
-		Enum.Font.BuilderSansExtraBold,
-		12,
-		10,
-		COLOR_MISC_WHITE,
+		24,
+		16,
+		COLOR_TEXT_WHITE,
 		Enum.TextXAlignment.Left,
 		49
 	)
-	AnimeTheme.ApplyTextStroke(squadTitle, 1.6, Color3.new(0, 0, 0))
+	displayNameLabel = nameLbl
 
-	squadSummaryLabel = makeConstrainedLabel(
-		squadCard,
-		"Squad 0 / 4  |  Best Floor 1 / 60",
-		UDim2.new(1, -240, 0, 10),
-		UDim2.fromOffset(226, 18),
+	handleLabel = makeConstrainedLabel(
+		heroBanner,
+		if localPlayer then "@" .. localPlayer.Name else "@preview",
+		UDim2.fromOffset(122, 64),
+		UDim2.fromOffset(160, 16),
 		Enum.Font.BuilderSansMedium,
-		11,
-		9,
-		COLOR_MUTED_HANDLE,
-		Enum.TextXAlignment.Right,
+		12,
+		10,
+		COLOR_MUTED,
+		Enum.TextXAlignment.Left,
 		49
 	)
 
-	local s1Grid = Instance.new("Frame")
-	s1Grid.Position = UDim2.fromOffset(14, 34)
-	s1Grid.Size = UDim2.new(1, -28, 0, 50)
-	s1Grid.BackgroundTransparency = 1
-	s1Grid.ZIndex = 48
-	s1Grid.Parent = squadCard
-	local s1Layout = Instance.new("UIGridLayout")
-	s1Layout.CellSize = UDim2.new(0.322, 0, 0, 50)
-	s1Layout.CellPadding = UDim2.fromOffset(8, 0)
-	s1Layout.SortOrder = Enum.SortOrder.LayoutOrder
-	s1Layout.Parent = s1Grid
+	local uidBtn = Instance.new("TextButton")
+	uidBtn.Position = UDim2.fromOffset(286, 60)
+	uidBtn.Size = UDim2.fromOffset(146, 22)
+	uidBtn.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	uidBtn.BackgroundTransparency = 0.15
+	uidBtn.BorderSizePixel = 0
+	uidBtn.AutoButtonColor = false
+	uidBtn.Font = Enum.Font.BuilderSansBold
+	uidBtn.TextSize = 12
+	uidBtn.TextStrokeTransparency = 1
+	uidBtn.TextColor3 = UITheme.Palette.Text.Secondary
+	uidBtn.Text = "UID #" .. tostring(if localPlayer then localPlayer.UserId else 0)
+	uidBtn.ZIndex = 50
+	uidBtn.Parent = heroBanner
+	AnimeTheme.AddCorner(uidBtn, UITheme.Radii.Chip)
+	local uidStroke = Instance.new("UIStroke")
+	uidStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	uidStroke.Color = UITheme.StrokePresets.Hairline.Color
+	uidStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	uidStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	uidStroke.Parent = uidBtn
+	uidBtn.Activated:Connect(function()
+		UIComponents.ShowToast("Commander UID #" .. tostring(if localPlayer then localPlayer.UserId else 0), "Info")
+	end)
 
-	dmgTile = createStatTile(s1Grid, 1, "SQUAD DMG", COLOR_POWER_YELLOW, true, 19, "Stat_DMG", COLOR_POWER_YELLOW)
-	hpTile = createStatTile(s1Grid, 2, "SQUAD HP", COLOR_KILLS_EMERALD, true, 19, "Stat_HP", COLOR_KILLS_EMERALD)
-	spdTile = createStatTile(s1Grid, 3, "AVG SPD", COLOR_TOWER_SKY, true, 19, "Stat_SPD", COLOR_TOWER_SKY)
+	local pillsRow = Instance.new("Frame")
+	pillsRow.Position = UDim2.fromOffset(122, 88)
+	pillsRow.Size = UDim2.fromOffset(330, 28)
+	pillsRow.BackgroundTransparency = 1
+	pillsRow.ZIndex = 49
+	pillsRow.Parent = heroBanner
+	local pillsLayout = Instance.new("UIListLayout")
+	pillsLayout.FillDirection = Enum.FillDirection.Horizontal
+	pillsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	pillsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	pillsLayout.Padding = UDim.new(0, 6)
+	pillsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pillsLayout.Parent = pillsRow
+
+	soulPillLabel = createMicroPill(pillsRow, "SOUL LV.1", UITheme.Palette.Text.Gold, 1, 26, 12)
+	forgePillLabel = createMicroPill(pillsRow, "FORGE LV.1", UITheme.Palette.Text.Cyan, 2, 26, 12)
+
+	local ptChip = Instance.new("Frame")
+	ptChip.LayoutOrder = 3
+	ptChip.Size = UDim2.fromOffset(0, 26)
+	ptChip.AutomaticSize = Enum.AutomaticSize.X
+	ptChip.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	ptChip.BackgroundTransparency = 0.15
+	ptChip.BorderSizePixel = 0
+	ptChip.ZIndex = 50
+	ptChip.Parent = pillsRow
+	AnimeTheme.AddCorner(ptChip, UITheme.Radii.Chip)
+	AnimeTheme.AddGlassStroke(ptChip, UITheme.Palette.Surfaces.Divider, 1, 0.45)
+	local ptPad = Instance.new("UIPadding")
+	ptPad.PaddingLeft = UDim.new(0, 7)
+	ptPad.PaddingRight = UDim.new(0, 9)
+	ptPad.Parent = ptChip
+	local ptList = Instance.new("UIListLayout")
+	ptList.FillDirection = Enum.FillDirection.Horizontal
+	ptList.VerticalAlignment = Enum.VerticalAlignment.Center
+	ptList.Padding = UDim.new(0, 5)
+	ptList.Parent = ptChip
+	AnimeIcons.CreateImage(ptChip, "Profile_Playtime", { Size = UDim2.fromOffset(15, 15), DropShadow = false, ZIndex = 51 })
+	local ptVal = Instance.new("TextLabel")
+	ptVal.Size = UDim2.fromScale(0, 1)
+	ptVal.AutomaticSize = Enum.AutomaticSize.X
+	ptVal.BackgroundTransparency = 1
+	ptVal.Font = Enum.Font.BuilderSansExtraBold
+	ptVal.TextSize = 12
+	ptVal.TextStrokeTransparency = 1
+	ptVal.TextColor3 = UITheme.Palette.Text.Secondary
+	ptVal.Text = "0s"
+	ptVal.ZIndex = 51
+	ptVal.Parent = ptChip
+	playtimeTile = { ValueLabel = ptVal }
+
+	-- Right Focal Metrics (Combat Power + Best Floor + Currencies)
+	local heroMetrics = Instance.new("Frame")
+	heroMetrics.AnchorPoint = Vector2.new(1, 0.5)
+	heroMetrics.Position = UDim2.new(1, -18, 0.5, -2)
+	heroMetrics.Size = UDim2.fromOffset(412, 96)
+	heroMetrics.BackgroundTransparency = 1
+	heroMetrics.ZIndex = 49
+	heroMetrics.Parent = heroBanner
+
+	local cpZone = Instance.new("Frame")
+	cpZone.Size = UDim2.fromOffset(210, 58)
+	cpZone.BackgroundTransparency = 1
+	cpZone.ZIndex = 50
+	cpZone.Parent = heroMetrics
+	AnimeIcons.CreateImage(cpZone, "Profile_CombatPower", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(42, 42), DropShadow = true, ZIndex = 51 })
+	makeConstrainedLabel(cpZone, "COMBAT POWER", UDim2.fromOffset(50, 4), UDim2.new(1, -50, 0, 15), Enum.Font.BuilderSansBold, 11, 9, COLOR_MUTED, Enum.TextXAlignment.Left, 51)
+	local cpVal = makeConstrainedLabel(cpZone, "0", UDim2.fromOffset(50, 19), UDim2.new(1, -50, 0, 34), Enum.Font.BuilderSansExtraBold, 30, 20, UITheme.Palette.Text.Gold, Enum.TextXAlignment.Left, 51)
+	powerTile = { ValueLabel = cpVal }
+
+	local vDiv = Instance.new("Frame")
+	vDiv.Position = UDim2.fromOffset(218, 8)
+	vDiv.Size = UDim2.fromOffset(1, 44)
+	vDiv.BackgroundColor3 = UITheme.Palette.Surfaces.Divider
+	vDiv.BackgroundTransparency = 0.35
+	vDiv.BorderSizePixel = 0
+	vDiv.ZIndex = 50
+	vDiv.Parent = heroMetrics
+
+	local flZone = Instance.new("Frame")
+	flZone.Position = UDim2.fromOffset(230, 0)
+	flZone.Size = UDim2.fromOffset(182, 58)
+	flZone.BackgroundTransparency = 1
+	flZone.ZIndex = 50
+	flZone.Parent = heroMetrics
+	AnimeIcons.CreateImage(flZone, "Profile_BestFloor", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(36, 36), DropShadow = true, ZIndex = 51 })
+	makeConstrainedLabel(flZone, "BEST FLOOR", UDim2.fromOffset(44, 4), UDim2.new(1, -44, 0, 15), Enum.Font.BuilderSansBold, 11, 9, COLOR_MUTED, Enum.TextXAlignment.Left, 51)
+	local floorVal = makeConstrainedLabel(flZone, "Floor 1", UDim2.fromOffset(44, 21), UDim2.fromOffset(82, 28), Enum.Font.BuilderSansExtraBold, 22, 15, UITheme.Palette.Text.Cyan, Enum.TextXAlignment.Left, 51)
+	towerTile = { ValueLabel = floorVal }
+
+	local floorPillWrap = Instance.new("Frame")
+	floorPillWrap.AnchorPoint = Vector2.new(1, 0.5)
+	floorPillWrap.Position = UDim2.new(1, 0, 0, 35)
+	floorPillWrap.Size = UDim2.fromOffset(0, 20)
+	floorPillWrap.AutomaticSize = Enum.AutomaticSize.X
+	floorPillWrap.BackgroundTransparency = 1
+	floorPillWrap.ZIndex = 51
+	floorPillWrap.Parent = flZone
+	towerSubLabel = createMicroPill(floorPillWrap, "1 / 60", COLOR_TOWER_SKY, 1)
+
+	local currRow = Instance.new("Frame")
+	currRow.Position = UDim2.fromOffset(0, 68)
+	currRow.Size = UDim2.new(1, 0, 0, 28)
+	currRow.BackgroundTransparency = 1
+	currRow.ZIndex = 50
+	currRow.Parent = heroMetrics
+	local currLayout = Instance.new("UIListLayout")
+	currLayout.FillDirection = Enum.FillDirection.Horizontal
+	currLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	currLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	currLayout.Padding = UDim.new(0, 10)
+	currLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	currLayout.Parent = currRow
+
+	for idx, spec in ipairs(CURRENCY_DISPLAY) do
+		local pill = Instance.new("Frame")
+		pill.LayoutOrder = idx
+		pill.Size = UDim2.fromOffset(136, 26)
+		pill.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+		pill.BackgroundTransparency = 0.15
+		pill.BorderSizePixel = 0
+		pill.ZIndex = 50
+		pill.Parent = currRow
+		AnimeTheme.AddCorner(pill, UITheme.Radii.Chip)
+		AnimeTheme.AddGlassStroke(pill, UITheme.Palette.Surfaces.Divider, 1, 0.45)
+
+		AnimeIcons.CreateImage(pill, spec.ArtKey, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(18, 18), DropShadow = false, ZIndex = 51 })
+		local valLbl = makeConstrainedLabel(pill, "0", UDim2.fromOffset(30, 0), UDim2.new(1, -36, 1, 0), Enum.Font.BuilderSansExtraBold, 15, 11, spec.Color, Enum.TextXAlignment.Right, 51)
+		currencyValueLabels[spec.Key] = valLbl
+	end
+
+	-- =========================================================================
+	-- BOTTOM TWO-COLUMN SPLIT (Left 56%: Squad + Passes/Buffs | Right 44%: 2x3 Records + Mastery)
+	-- =========================================================================
+	local bottomSplit = Instance.new("Frame")
+	bottomSplit.Position = UDim2.fromOffset(0, 146)
+	bottomSplit.Size = UDim2.new(1, 0, 1, -146)
+	bottomSplit.BackgroundTransparency = 1
+	bottomSplit.ZIndex = 46
+	bottomSplit.Parent = content
+
+	local leftSplit = Instance.new("Frame")
+	leftSplit.Size = UDim2.new(0.56, -6, 1, 0)
+	leftSplit.BackgroundTransparency = 1
+	leftSplit.ZIndex = 46
+	leftSplit.Parent = bottomSplit
+
+	local squadCard = createSectionPlate(leftSplit, UDim2.new(1, 0, 1, -86), UDim2.fromOffset(0, 0), 47)
+	squadCard.BackgroundTransparency = 0.12
+
+	local squadTitle = makeConstrainedLabel(squadCard, "ACTIVE SQUAD", UDim2.fromOffset(14, 11), UDim2.fromOffset(120, 18), Enum.Font.BuilderSansExtraBold, 13, 11, UITheme.Palette.Text.Primary, Enum.TextXAlignment.Left, 49)
+
+	local countPillWrap = Instance.new("Frame")
+	countPillWrap.Position = UDim2.fromOffset(140, 10)
+	countPillWrap.Size = UDim2.fromOffset(0, 20)
+	countPillWrap.AutomaticSize = Enum.AutomaticSize.X
+	countPillWrap.BackgroundTransparency = 1
+	countPillWrap.ZIndex = 49
+	countPillWrap.Parent = squadCard
+	squadCountPillLabel = createMicroPill(countPillWrap, "0 / 4", UITheme.Palette.Text.Gold, 1)
+
+	-- Quick Edit Squad button: flat champagne gold glass (HSR primary CTA).
+	local editSquadBtn = GlassPrimitives.CreateGlassButton({
+		Parent = squadCard,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 8),
+		Size = UDim2.fromOffset(102, 24),
+		Text = "EDIT SQUAD",
+		TextSize = 11,
+		Preset = "Gold",
+		TextColor = UITheme.Palette.Text.OnAccent,
+		ZIndex = 50,
+		OnClick = function()
+			UIComponents.OpenModal("Inventory")
+		end,
+	})
+	editSquadBtn.Name = "QuickEditSquadBtn"
 
 	local teamFrame = Instance.new("Frame")
-	teamFrame.Position = UDim2.fromOffset(14, 94)
-	teamFrame.Size = UDim2.new(1, -28, 0, 110)
+	teamFrame.Position = UDim2.fromOffset(12, 40)
+	teamFrame.Size = UDim2.new(1, -24, 1, -52)
 	teamFrame.BackgroundTransparency = 1
 	teamFrame.ZIndex = 48
 	teamFrame.Parent = squadCard
 	teamRosterFrame = teamFrame
 
 	local teamLayout = Instance.new("UIGridLayout")
-	teamLayout.CellSize = UDim2.new(0.188, 0, 0, 110)
-	teamLayout.CellPadding = UDim2.fromOffset(7, 0)
+	teamLayout.CellSize = UDim2.new(0.188, 0, 1, 0)
+	teamLayout.CellPadding = UDim2.fromOffset(6, 0)
 	teamLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	teamLayout.Parent = teamFrame
 
-	-- 2. TOWER CHECKPOINTS & PASSES (Height 80, radial spotlights + hover tooltips)
-	local badgesCard = createCleanSurface(
-		rightCol,
-		UDim2.new(1, 0, 0, 80),
-		UDim2.fromOffset(0, 0),
-		COLOR_OBSIDIAN_CARD,
-		0.08,
-		UDim.new(0, 10),
-		47,
-		COLOR_SUBTLE_BORDER,
-		1.2,
-		0.35
-	)
-	badgesCard.LayoutOrder = 2
+	-- Passes & Active Buffs Strip
+	local badgesCard = createSectionPlate(leftSplit, UDim2.new(1, 0, 0, 76), UDim2.new(0, 0, 1, -76), 47)
+	badgesCard.BackgroundTransparency = 0.12
 
-	AnimeIcons.CreateImage(badgesCard, "Achieve_Trial", {
-		Name = "TowerRowIcon",
-		Position = UDim2.fromOffset(14, 16),
-		Size = UDim2.fromOffset(15, 15),
-		Tint = COLOR_TOWER_SKY,
-		DropShadow = false,
-		ZIndex = 49,
-	})
-	makeConstrainedLabel(
-		badgesCard,
-		"TOWER CP",
-		UDim2.fromOffset(33, 12),
-		UDim2.fromOffset(62, 24),
-		Enum.Font.BuilderSansBold,
-		10,
-		8,
-		COLOR_MUTED_HANDLE,
-		Enum.TextXAlignment.Left,
-		49
-	)
-	local cpGrid = Instance.new("Frame")
-	cpGrid.Position = UDim2.fromOffset(96, 11)
-	cpGrid.Size = UDim2.new(1, -110, 0, 26)
-	cpGrid.BackgroundTransparency = 1
-	cpGrid.ZIndex = 48
-	cpGrid.Parent = badgesCard
-	local cpLayout = Instance.new("UIGridLayout")
-	cpLayout.CellSize = UDim2.new(0.236, 0, 1, 0)
-	cpLayout.CellPadding = UDim2.fromOffset(6, 0)
-	cpLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	cpLayout.Parent = cpGrid
+	AnimeIcons.CreateImage(badgesCard, "Profile_Passes", { Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(20, 20), DropShadow = false, ZIndex = 49 })
+	makeConstrainedLabel(badgesCard, "PASSES", UDim2.fromOffset(38, 11), UDim2.fromOffset(68, 18), Enum.Font.BuilderSansExtraBold, 12, 10, COLOR_MUTED, Enum.TextXAlignment.Left, 49)
 
-	for idx, spec in ipairs(CHECKPOINT_BADGES) do
-		local badge, stroke = createCleanSurface(
-			cpGrid,
-			UDim2.fromOffset(72, 26),
-			UDim2.fromOffset(0, 0),
-			COLOR_EMPTY_SLOT,
-			0.30,
-			UDim.new(0, 8),
-			49,
-			COLOR_SUBTLE_BORDER,
-			1.3,
-			0.45,
-			true
-		)
-		badge.LayoutOrder = idx
-		badge.ClipsDescendants = true
+	local buffLbl = makeConstrainedLabel(badgesCard, "No Active Potions", UDim2.fromOffset(112, 11), UDim2.new(1, -124, 0, 18), Enum.Font.BuilderSansBold, 11, 9, COLOR_DIM_LABEL, Enum.TextXAlignment.Right, 49)
+	buffStatusLabel = buffLbl
 
-		local halo, core = createRadialGlow(badge, spec.Color, UDim2.fromOffset(58, 34), UDim2.fromScale(0.5, 0.5), 49, 0.94, 0.96)
-
-		local cpIcon = AnimeIcons.CreateImage(badge, "Icon_LockClosed", {
-			Name = "CPBadgeIcon",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 7, 0.5, 0),
-			Size = UDim2.fromOffset(13, 13),
-			Tint = COLOR_MUTED_HANDLE,
-			DropShadow = false,
-			ZIndex = 51,
-		})
-
-		local lbl = makeConstrainedLabel(
-			badge,
-			spec.ShortName,
-			UDim2.fromOffset(22, 0),
-			UDim2.new(1, -26, 1, 0),
-			Enum.Font.BuilderSansExtraBold,
-			11,
-			8,
-			COLOR_MUTED_HANDLE,
-			Enum.TextXAlignment.Center,
-			51
-		)
-		AnimeTheme.ApplyTextStroke(lbl, 1.5, Color3.new(0, 0, 0))
-
-		cpBadgeRefs[spec.Floor] = {
-			Frame = badge,
-			Label = lbl,
-			Icon = cpIcon,
-			Stroke = stroke :: UIStroke,
-			Spotlight = halo,
-			SpotCore = core,
-			Spec = spec,
-		}
-
-		UIComponents.BindHoverTooltip(badge, function(): UIComponents.HoverTooltipSpec
-			local prof = UIComponents.GetProfile()
-			local cps = if prof and prof.UnlockedCheckpoints then prof.UnlockedCheckpoints else {}
-			local unlocked = (spec.Floor == 1) or (cps[spec.Floor] == true)
-			return {
-				Owner = badge,
-				Title = string.format("Tower Checkpoint — Floor %d", spec.Floor),
-				Subtitle = if unlocked then "CHECKPOINT UNLOCKED" else "CHECKPOINT LOCKED",
-				SubtitleColor = if unlocked then COLOR_KILLS_EMERALD else COLOR_MUTED_HANDLE,
-				Description = if spec.Floor == 1
-					then "Default Tower entrance checkpoint. Always available to start new Tactical Tower runs."
-					else string.format("Allows starting Tower runs directly at Floor %d after defeating the Floor %d Boss.", spec.Floor, spec.Floor - 1),
-				IconKey = "Teleport",
-				IconTint = spec.Color,
-				AccentColor = spec.Color,
-				Tags = {
-					{ Text = "FLOOR " .. tostring(spec.Floor), Color = spec.Color },
-					{ Text = if unlocked then "ACTIVE" else "LOCKED", Color = if unlocked then COLOR_KILLS_EMERALD else COLOR_MUTED_HANDLE },
-				},
-				FooterText = if unlocked
-					then "Available at the Tower Portal"
-					else string.format("Defeat Floor %d Boss to unlock", spec.Floor - 1),
-			}
-		end)
-	end
-
-	AnimeIcons.CreateImage(badgesCard, "Store", {
-		Name = "PassesRowIcon",
-		Position = UDim2.fromOffset(14, 49),
-		Size = UDim2.fromOffset(15, 15),
-		Tint = COLOR_POWER_YELLOW,
-		DropShadow = false,
-		ZIndex = 49,
-	})
-	makeConstrainedLabel(
-		badgesCard,
-		"PASSES",
-		UDim2.fromOffset(33, 45),
-		UDim2.fromOffset(62, 24),
-		Enum.Font.BuilderSansBold,
-		10,
-		8,
-		COLOR_MUTED_HANDLE,
-		Enum.TextXAlignment.Left,
-		49
-	)
 	local gpGrid = Instance.new("Frame")
-	gpGrid.Position = UDim2.fromOffset(96, 44)
-	gpGrid.Size = UDim2.new(1, -110, 0, 26)
+	gpGrid.Position = UDim2.fromOffset(12, 34)
+	gpGrid.Size = UDim2.new(1, -24, 0, 32)
 	gpGrid.BackgroundTransparency = 1
 	gpGrid.ZIndex = 48
 	gpGrid.Parent = badgesCard
 	local gpLayout = Instance.new("UIGridLayout")
-	gpLayout.CellSize = UDim2.new(0.320, 0, 1, 0)
+	gpLayout.CellSize = UDim2.new(0.324, 0, 1, 0)
 	gpLayout.CellPadding = UDim2.fromOffset(6, 0)
 	gpLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gpLayout.Parent = gpGrid
 
 	for idx, spec in ipairs(GAMEPASS_BADGES) do
-		local badge, stroke = createCleanSurface(
-			gpGrid,
-			UDim2.fromOffset(100, 26),
-			UDim2.fromOffset(0, 0),
-			COLOR_EMPTY_SLOT,
-			0.30,
-			UDim.new(0, 8),
-			49,
-			COLOR_SUBTLE_BORDER,
-			1.3,
-			0.45,
-			true
-		)
+		local badge = Instance.new("Frame")
 		badge.LayoutOrder = idx
+		badge.Size = UDim2.fromOffset(100, 32)
+		badge.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+		badge.BackgroundTransparency = 0.15
+		badge.BorderSizePixel = 0
 		badge.ClipsDescendants = true
+		badge.ZIndex = 49
+		badge.Parent = gpGrid
+		AnimeTheme.AddCorner(badge, UITheme.Radii.Chip)
+		local stroke = AnimeTheme.AddGlassStroke(badge, UITheme.StrokePresets.Hairline.Color, 1, UITheme.StrokePresets.Hairline.Transparency)
+		AnimeTheme.AttachCardHoverSnap(badge, stroke)
 
-		local halo, core = createRadialGlow(badge, spec.Color, UDim2.fromOffset(74, 34), UDim2.fromScale(0.5, 0.5), 49, 0.94, 0.96)
+		local gpIcon = AnimeIcons.CreateImage(badge, spec.ArtKey, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(20, 20), DropShadow = false, ZIndex = 51 })
+		local lbl = makeConstrainedLabel(badge, spec.ShortName, UDim2.fromOffset(30, 0), UDim2.new(1, -34, 1, 0), Enum.Font.BuilderSansExtraBold, 11, 9, UITheme.Palette.Text.Faint, Enum.TextXAlignment.Center, 51)
 
-		local gpIcon = AnimeIcons.CreateImage(badge, spec.ArtKey, {
-			Name = "GPBadgeIcon",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 7, 0.5, 0),
-			Size = UDim2.fromOffset(14, 14),
-			Tint = COLOR_MUTED_HANDLE,
-			DropShadow = false,
-			ZIndex = 51,
-		})
-
-		local lbl = makeConstrainedLabel(
-			badge,
-			spec.ShortName,
-			UDim2.fromOffset(23, 0),
-			UDim2.new(1, -27, 1, 0),
-			Enum.Font.BuilderSansExtraBold,
-			11,
-			8,
-			COLOR_MUTED_HANDLE,
-			Enum.TextXAlignment.Center,
-			51
-		)
-		AnimeTheme.ApplyTextStroke(lbl, 1.5, Color3.new(0, 0, 0))
-
-		gpBadgeRefs[spec.Key] = {
-			Frame = badge,
-			Label = lbl,
-			Icon = gpIcon,
-			Stroke = stroke :: UIStroke,
-			Spotlight = halo,
-			SpotCore = core,
-			Spec = spec,
-		}
-
+		gpBadgeRefs[spec.Key] = { Frame = badge, Label = lbl, Icon = gpIcon, Stroke = stroke, Spec = spec }
 		UIComponents.BindHoverTooltip(badge, function(): UIComponents.HoverTooltipSpec
 			local prof = UIComponents.GetProfile()
 			local owned = prof ~= nil and prof.OwnedGamepasses ~= nil and prof.OwnedGamepasses[spec.Key] == true
@@ -1546,52 +1145,118 @@ function ProfileModalUI.Init(_controllers: any)
 				SubtitleColor = if owned then COLOR_KILLS_EMERALD else COLOR_POWER_YELLOW,
 				Description = gpDesc,
 				IconKey = spec.ArtKey,
-				IconTint = spec.Color:Lerp(Color3.new(1, 1, 1), 0.40),
 				AccentColor = spec.Color,
 				Tags = {
 					{ Text = "GAMEPASS", Color = spec.Color },
 					{ Text = if owned then "ACTIVE" else "STORE", Color = if owned then COLOR_KILLS_EMERALD else COLOR_POWER_YELLOW },
 				},
-				FooterText = if owned
-					then "Permanent upgrade active on your profile"
-					else string.format("Available in Store [F] • %s R$", AnimeTheme.FormatNumber(robux)),
+				FooterText = if owned then "Permanent upgrade active on your profile" else string.format("Available in Store [F] • %s R$", AnimeTheme.FormatNumber(robux)),
 			}
 		end)
 	end
 
-	-- 3. KEY RECORDS & BONUSES (6 semantic color-coded tiles, Height 116)
-	local recordsCard = createCleanSurface(
-		rightCol,
-		UDim2.new(1, 0, 0, 116),
-		UDim2.fromOffset(0, 0),
-		COLOR_OBSIDIAN_CARD,
-		0.08,
-		UDim.new(0, 10),
-		47,
-		COLOR_SUBTLE_BORDER,
-		1.2,
-		0.35
-	)
-	recordsCard.LayoutOrder = 3
+	-- RIGHT COLUMN (44%): 2x3 SCULPTED CAREER RECORDS GRID + MASTERY PROGRESS BARS
+	local recordsCard = createSectionPlate(bottomSplit, UDim2.new(0.44, -6, 1, 0), UDim2.new(0.56, 6, 0, 0), 47)
+	recordsCard.BackgroundTransparency = 0.12
 
-	local rGrid = Instance.new("Frame")
-	rGrid.Position = UDim2.fromOffset(14, 10)
-	rGrid.Size = UDim2.new(1, -28, 1, -20)
-	rGrid.BackgroundTransparency = 1
-	rGrid.ZIndex = 48
-	rGrid.Parent = recordsCard
-	local rLayout = Instance.new("UIGridLayout")
-	rLayout.CellSize = UDim2.new(0.322, 0, 0, 44)
-	rLayout.CellPadding = UDim2.fromOffset(8, 8)
-	rLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	rLayout.Parent = rGrid
+	makeConstrainedLabel(recordsCard, "CAREER RECORDS", UDim2.fromOffset(14, 11), UDim2.fromOffset(160, 18), Enum.Font.BuilderSansExtraBold, 13, 11, UITheme.Palette.Text.Primary, Enum.TextXAlignment.Left, 49)
+	makeConstrainedLabel(recordsCard, "LIFETIME", UDim2.new(1, -82, 0, 12), UDim2.fromOffset(68, 16), Enum.Font.BuilderSansBold, 11, 9, UITheme.Palette.Text.Faint, Enum.TextXAlignment.Right, 49)
 
-	killsTile = createStatTile(rGrid, 1, "MONSTERS KILLED", COLOR_KILLS_EMERALD, false, 16, "Achieve_Kills", COLOR_KILLS_EMERALD)
-	bossesTile = createStatTile(rGrid, 2, "BOSSES DEFEATED", COLOR_KILLS_EMERALD, false, 16, "Achieve_Raids", COLOR_KILLS_EMERALD)
-	summonsTile = createStatTile(rGrid, 3, "TOTAL SUMMONS", COLOR_TOWER_SKY, false, 16, "Achieve_Eggs", COLOR_TOWER_SKY)
-	indexTile = createStatTile(rGrid, 4, "INDEX DISCOVERED", COLOR_TOWER_SKY, false, 16, "Index", COLOR_TOWER_SKY)
-	globalDmgTile = createStatTile(rGrid, 5, "GLOBAL DMG BONUS", COLOR_POWER_YELLOW, false, 16, "Stat_DMG", COLOR_POWER_YELLOW)
-	luckBonusTile = createStatTile(rGrid, 6, "LUCK BONUS", COLOR_MISC_WHITE, false, 16, "Skill", COLOR_POWER_YELLOW)
+	local recGrid = Instance.new("Frame")
+	recGrid.Position = UDim2.fromOffset(12, 38)
+	recGrid.Size = UDim2.new(1, -24, 1, -120)
+	recGrid.BackgroundTransparency = 1
+	recGrid.ZIndex = 48
+	recGrid.Parent = recordsCard
+
+	local recGridLayout = Instance.new("UIGridLayout")
+	recGridLayout.CellSize = UDim2.new(0.486, 0, 0.315, 0)
+	recGridLayout.CellPadding = UDim2.new(0.028, 0, 0.026, 0)
+	recGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	recGridLayout.Parent = recGrid
+
+	local function createRecordGridTile(order: number, labelText: string, valCol: Color3, artKey: string): StatTileRef
+		-- HSR record tile: cold inset well + uniform 1px neutral border.
+		local tile = Instance.new("Frame")
+		tile.LayoutOrder = order
+		tile.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+		tile.BackgroundTransparency = 0.10
+		tile.BorderSizePixel = 0
+		tile.ZIndex = 49
+		tile.Parent = recGrid
+		AnimeTheme.AddCorner(tile, UITheme.Radii.Slot)
+		local tileStroke = Instance.new("UIStroke")
+		tileStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		tileStroke.Color = UITheme.StrokePresets.Hairline.Color
+		tileStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+		tileStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+		tileStroke.Parent = tile
+		attachSubtleHover(tile, UITheme.Palette.Surfaces.Inset, UITheme.Palette.Surfaces.CardHover)
+
+		AnimeIcons.CreateImage(tile, artKey, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(26, 26), DropShadow = false, ZIndex = 51 })
+		makeConstrainedLabel(tile, labelText, UDim2.fromOffset(42, 6), UDim2.new(1, -48, 0, 14), Enum.Font.BuilderSansBold, 10, 8, UITheme.Palette.Text.Muted, Enum.TextXAlignment.Left, 51)
+		local valLbl = makeConstrainedLabel(tile, "0", UDim2.fromOffset(42, 22), UDim2.new(1, -48, 0, 24), Enum.Font.BuilderSansExtraBold, 18, 12, valCol, Enum.TextXAlignment.Left, 51)
+		return { ValueLabel = valLbl }
+	end
+
+	killsTile = createRecordGridTile(1, "MONSTERS SLAIN", COLOR_KILLS_EMERALD, "Profile_MonstersKilled")
+	bossesTile = createRecordGridTile(2, "BOSSES CLEARED", COLOR_KILLS_EMERALD, "Profile_BossesDefeated")
+	summonsTile = createRecordGridTile(3, "TOTAL SUMMONS", COLOR_TOWER_SKY, "Profile_TotalSummons")
+	indexTile = createRecordGridTile(4, "INDEX COLLECTED", COLOR_TOWER_SKY, "Profile_Index")
+	globalDmgTile = createRecordGridTile(5, "GLOBAL DMG", COLOR_POWER_YELLOW, "Profile_GlobalDmg")
+	luckBonusTile = createRecordGridTile(6, "LUCK BONUS", COLOR_KILLS_EMERALD, "Profile_LuckBonus")
+
+	-- Mastery Progress Box at bottom of Records column: cold glass well.
+	local masteryBox = Instance.new("Frame")
+	masteryBox.Size = UDim2.new(1, -24, 0, 68)
+	masteryBox.Position = UDim2.new(0, 12, 1, -78)
+	masteryBox.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	masteryBox.BackgroundTransparency = 0.15
+	masteryBox.BorderSizePixel = 0
+	masteryBox.ZIndex = 48
+	masteryBox.Parent = recordsCard
+	AnimeTheme.AddCorner(masteryBox, UITheme.Radii.Row)
+	local masteryStroke = Instance.new("UIStroke")
+	masteryStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	masteryStroke.Color = UITheme.StrokePresets.Hairline.Color
+	masteryStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	masteryStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	masteryStroke.Parent = masteryBox
+
+	-- Star Rail thin progress bar: Track well + champagne gold fill (Bible §3.1).
+	local function createMiniBar(yPos: number, labelText: string): (Frame, TextLabel)
+		makeConstrainedLabel(masteryBox, labelText, UDim2.fromOffset(12, yPos), UDim2.fromOffset(140, 14), Enum.Font.BuilderSansBold, 11, 9, UITheme.Palette.Text.Muted, Enum.TextXAlignment.Left, 50)
+		local pct = makeConstrainedLabel(masteryBox, "0%", UDim2.new(1, -62, 0, yPos), UDim2.fromOffset(50, 14), Enum.Font.BuilderSansExtraBold, 11, 9, UITheme.Palette.Text.Gold, Enum.TextXAlignment.Right, 50)
+		local track = Instance.new("Frame")
+		track.Position = UDim2.fromOffset(12, yPos + 16)
+		track.Size = UDim2.new(1, -24, 0, UITheme.Metrics.ProgressThin)
+		track.BackgroundColor3 = UITheme.Palette.Surfaces.Track
+		track.BorderSizePixel = 0
+		track.ZIndex = 50
+		track.Parent = masteryBox
+		AnimeTheme.AddCorner(track, UDim.new(0.5, 0))
+		local trackStroke = Instance.new("UIStroke")
+		trackStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		trackStroke.Color = UITheme.Palette.Surfaces.Divider
+		trackStroke.Thickness = 1
+		trackStroke.Transparency = 0.45
+		trackStroke.Parent = track
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(0, 1)
+		fill.BackgroundColor3 = UITheme.Palette.Text.Bright
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 51
+		fill.Parent = track
+		AnimeTheme.AddCorner(fill, UDim.new(0.5, 0))
+		local fillGrad = Instance.new("UIGradient")
+		fillGrad.Rotation = UITheme.Gradients.ProgressGold.Rotation
+		fillGrad.Color = UITheme.Gradients.ProgressGold.Color
+		fillGrad.Parent = fill
+		return fill, pct
+	end
+
+	towerFillBar, towerPctLbl = createMiniBar(8, "TOWER PROGRESSION")
+	indexFillBar, indexPctLbl = createMiniBar(36, "HERO INDEX CODEX")
 end
 
 function ProfileModalUI.Start()
@@ -1614,4 +1279,3 @@ function ProfileModalUI.Start()
 end
 
 return ProfileModalUI
-

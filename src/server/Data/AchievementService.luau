@@ -1,7 +1,6 @@
 --!strict
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local Workspace = game:GetService("Workspace")
 
@@ -18,15 +17,14 @@ export type LeaderboardEntry = {
 }
 
 export type LeaderboardSnapshot = {
-	TopTrial: { LeaderboardEntry },
+	TopTower: { LeaderboardEntry },
 	TopPower: { LeaderboardEntry },
 	TopPlaytime: { LeaderboardEntry },
 }
 
-type LeaderboardKey = "TopTrial" | "TopPower" | "TopPlaytime"
+type LeaderboardKey = "TopTower" | "TopPower" | "TopPlaytime"
 
-local LEADERBOARD_KEYS: { LeaderboardKey } = { "TopTrial", "TopPower", "TopPlaytime" }
-local ALL_BRANCHES: { Types.AchievementBranch } = { "Playtime", "Kills", "Trial", "Eggs", "Raids" }
+local LEADERBOARD_KEYS: { LeaderboardKey } = { "TopTower", "TopPower", "TopPlaytime" }
 local MAX_LEADERBOARD_ENTRIES = 10
 
 local AchievementService = {}
@@ -37,31 +35,51 @@ local isStarted = false
 
 local orderedStores: { [LeaderboardKey]: OrderedDataStore? } = {}
 local ramFallbackScores: { [LeaderboardKey]: { [number]: { UserId: number, Name: string, Value: number } } } = {
-	TopTrial = {},
+	TopTower = {},
 	TopPower = {},
 	TopPlaytime = {},
 }
 local cachedLeaderboards: LeaderboardSnapshot = {
-	TopTrial = {},
+	TopTower = {},
 	TopPower = {},
 	TopPlaytime = {},
 }
 local playerNameCache: { [number]: string } = {}
 
+local function countDiscoveredBaseUnits(discoveredIndex: { [string]: boolean }?): number
+	if not discoveredIndex then
+		return 0
+	end
+	local count = 0
+	local seen: { [string]: boolean } = {}
+	for _, def in pairs(GameConfig.Units) do
+		if def.IsBaseIndexUnit == true and not seen[def.Id] then
+			seen[def.Id] = true
+			if discoveredIndex[def.Id] == true then
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
 local function getBranchProgress(
 	achievements: typeof((({} :: any) :: Types.PlayerProfileData).Achievements),
-	branch: Types.AchievementBranch
+	branch: Types.AchievementBranch,
+	discoveredIndex: { [string]: boolean }?
 ): number
 	if branch == "Playtime" then
 		return achievements.PlaytimeSeconds or 0
 	elseif branch == "Kills" then
 		return achievements.MonstersKilled or 0
-	elseif branch == "Trial" then
-		return achievements.HighestTrialWave or 0
-	elseif branch == "Eggs" then
-		return achievements.TotalEggsOpened or 0
-	elseif branch == "Raids" then
-		return achievements.TotalRaidsCleared or 0
+	elseif branch == "TowerFloor" then
+		return achievements.HighestTowerFloor or 0
+	elseif branch == "Summons" then
+		return achievements.TotalSummons or 0
+	elseif branch == "TowerBosses" then
+		return achievements.TotalBossesCleared or 0
+	elseif branch == "UnitIndex" then
+		return countDiscoveredBaseUnits(discoveredIndex)
 	end
 	return 0
 end
@@ -75,12 +93,12 @@ local function setBranchProgress(
 		achievements.PlaytimeSeconds = value
 	elseif branch == "Kills" then
 		achievements.MonstersKilled = value
-	elseif branch == "Trial" then
-		achievements.HighestTrialWave = value
-	elseif branch == "Eggs" then
-		achievements.TotalEggsOpened = value
-	elseif branch == "Raids" then
-		achievements.TotalRaidsCleared = value
+	elseif branch == "TowerFloor" then
+		achievements.HighestTowerFloor = value
+	elseif branch == "Summons" then
+		achievements.TotalSummons = value
+	elseif branch == "TowerBosses" then
+		achievements.TotalBossesCleared = value
 	end
 end
 
@@ -89,32 +107,6 @@ local function isValidBranch(value: any): boolean
 		return false
 	end
 	return (GameConfig.Achievements :: { [string]: any })[value] ~= nil
-end
-
-local function recalculateCommanderSkillLevels(data: Types.PlayerProfileData)
-	local claimedTiers = data.Achievements.ClaimedTiers
-	local totalClaimed = 0
-	for _, branch in ipairs(ALL_BRANCHES) do
-		totalClaimed += claimedTiers[branch] or 0
-	end
-
-	local skills = data.CommanderSkillLevels
-	local healLevel = 1 + math.floor(totalClaimed / 3)
-	skills.HealShield = math.max(skills.HealShield or 1, healLevel)
-
-	if totalClaimed >= 2 then
-		local rageLevel = 1 + math.floor((totalClaimed - 2) / 3)
-		skills.RageBuff = math.max(skills.RageBuff or 0, rageLevel)
-	else
-		skills.RageBuff = skills.RageBuff or 0
-	end
-
-	if totalClaimed >= 4 then
-		local shockwaveLevel = 1 + math.floor((totalClaimed - 4) / 3)
-		skills.ShockwaveStun = math.max(skills.ShockwaveStun or 0, shockwaveLevel)
-	else
-		skills.ShockwaveStun = skills.ShockwaveStun or 0
-	end
 end
 
 local function resolvePlayerName(userId: number): string
@@ -154,8 +146,8 @@ local function formatLeaderboardValue(boardKey: LeaderboardKey, value: number): 
 			return string.format("%dh %dm", hrs, remMins)
 		end
 		return string.format("%dm %ds", mins, secs)
-	elseif boardKey == "TopTrial" then
-		return string.format("Wave %d", value)
+	elseif boardKey == "TopTower" then
+		return string.format("Floor %d", value)
 	end
 	return tostring(value)
 end
@@ -165,7 +157,7 @@ local function updateSurfaceGuiBoard(boardKey: LeaderboardKey, entries: { Leader
 	if not lobby then
 		return
 	end
-	local leaderboardsFolder = lobby:FindFirstChild("Leaderboards")
+	local leaderboardsFolder = lobby:FindFirstChild("Leaderboards", true)
 	if not leaderboardsFolder then
 		return
 	end
@@ -207,7 +199,6 @@ local function updateSurfaceGuiBoard(boardKey: LeaderboardKey, entries: { Leader
 		return
 	end
 
-	-- Support pre-built Row1..Row10 labels if present
 	local hasPrebuiltRows = false
 	for rank = 1, MAX_LEADERBOARD_ENTRIES do
 		local rowObj = container:FindFirstChild("Row" .. tostring(rank))
@@ -227,7 +218,6 @@ local function updateSurfaceGuiBoard(boardKey: LeaderboardKey, entries: { Leader
 		return
 	end
 
-	-- Otherwise manage dynamic rows tagged with IsLeaderboardRow
 	for _, child in ipairs(container:GetChildren()) do
 		if child:GetAttribute("IsLeaderboardRow") == true then
 			child:Destroy()
@@ -257,7 +247,7 @@ local function buildRamSortedList(boardKey: LeaderboardKey): { LeaderboardEntry 
 		table.insert(rawList, item)
 	end
 
-	table.sort(rawList, function(a, b)
+	table.sort(rawList, function(a: { UserId: number, Name: string, Value: number }, b: { UserId: number, Name: string, Value: number })
 		if a.Value ~= b.Value then
 			return a.Value > b.Value
 		end
@@ -284,7 +274,6 @@ local function syncLeaderboards()
 		return
 	end
 
-	-- 1. Push current online players' scores to OrderedDataStore & RAM fallback
 	for _, player in ipairs(Players:GetPlayers()) do
 		local profile = services.ProfileManager.GetProfileData(player)
 		if profile then
@@ -292,7 +281,7 @@ local function syncLeaderboards()
 			playerNameCache[userId] = player.Name
 
 			local scores: { [LeaderboardKey]: number } = {
-				TopTrial = math.max(0, math.floor(profile.Achievements.HighestTrialWave or 0)),
+				TopTower = math.max(0, math.floor(profile.HighestTowerFloor or 0)),
 				TopPower = math.max(0, math.floor(AchievementService.GetPlayerPowerScore(player))),
 				TopPlaytime = math.max(0, math.floor(profile.Achievements.PlaytimeSeconds or 0)),
 			}
@@ -315,7 +304,6 @@ local function syncLeaderboards()
 		end
 	end
 
-	-- 2. Pull sorted top entries from OrderedDataStore (fallback to RAM when offline)
 	for _, boardKey in ipairs(LEADERBOARD_KEYS) do
 		local entries: { LeaderboardEntry } = {}
 		local fetchedFromDataStore = false
@@ -353,8 +341,8 @@ local function syncLeaderboards()
 			end
 		end
 
-		if boardKey == "TopTrial" then
-			cachedLeaderboards.TopTrial = entries
+		if boardKey == "TopTower" then
+			cachedLeaderboards.TopTower = entries
 		elseif boardKey == "TopPower" then
 			cachedLeaderboards.TopPower = entries
 		elseif boardKey == "TopPlaytime" then
@@ -450,7 +438,7 @@ local function handleClaimAchievement(player: Player, branchArg: any): { Success
 		return { Success = false, Message = "All tiers in this branch have already been claimed." }
 	end
 
-	local progress = getBranchProgress(profile.Achievements, branch)
+	local progress = getBranchProgress(profile.Achievements, branch, profile.DiscoveredIndex)
 	if progress < nextTier.Threshold then
 		return {
 			Success = false,
@@ -465,7 +453,7 @@ local function handleClaimAchievement(player: Player, branchArg: any): { Success
 			return false
 		end
 
-		local currProgress = getBranchProgress(data.Achievements, branch)
+		local currProgress = getBranchProgress(data.Achievements, branch, data.DiscoveredIndex)
 		if currProgress < nextTier.Threshold then
 			return false
 		end
@@ -474,8 +462,6 @@ local function handleClaimAchievement(player: Player, branchArg: any): { Success
 		local gemsReward = nextTier.GemsReward or 0
 		data.Currencies.Gems = (data.Currencies.Gems or 0) + gemsReward
 		claimedGems = gemsReward
-
-		recalculateCommanderSkillLevels(data)
 		return true
 	end, "Achievements")
 
@@ -484,7 +470,6 @@ local function handleClaimAchievement(player: Player, branchArg: any): { Success
 	end
 
 	services.ProfileManager.SyncProfile(player, "Currencies")
-	services.ProfileManager.SyncProfile(player, "CommanderSkillLevels")
 	services.InventoryService.RefreshActiveSquadStats(player)
 
 	return {
@@ -495,7 +480,7 @@ end
 
 local function handleGetLeaderboards(_player: Player): LeaderboardSnapshot
 	return {
-		TopTrial = cachedLeaderboards.TopTrial,
+		TopTower = cachedLeaderboards.TopTower,
 		TopPower = cachedLeaderboards.TopPower,
 		TopPlaytime = cachedLeaderboards.TopPlaytime,
 	}
@@ -509,8 +494,11 @@ function AchievementService.Init(services: Types.ServiceRegistry)
 	servicesRef = services
 
 	for _, boardKey in ipairs(LEADERBOARD_KEYS) do
-		local ok, store = pcall(function()
-			return DataStoreService:GetOrderedDataStore(boardKey)
+		local ok, store = pcall(function(): OrderedDataStore?
+			if game:GetService("RunService"):IsStudio() and game:GetService("ServerStorage"):GetAttribute("IsolatedCombatQA") == true then
+				return nil
+			end
+			return DataStoreService:GetOrderedDataStore("v2_" .. boardKey)
 		end)
 		if ok and store then
 			orderedStores[boardKey] = store
@@ -529,7 +517,6 @@ function AchievementService.Start()
 	end
 	isStarted = true
 
-	-- 1-second Playtime loop for all online players with a loaded profile
 	task.spawn(function()
 		while true do
 			task.wait(1)
@@ -544,7 +531,6 @@ function AchievementService.Start()
 		end
 	end)
 
-	-- 90-second Global Leaderboard sync loop
 	task.spawn(function()
 		syncLeaderboards()
 		local interval = GameConfig.ServerLimits.LeaderboardSyncIntervalSeconds or 90

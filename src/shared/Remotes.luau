@@ -9,44 +9,42 @@ Remotes.EventNames = {
 	ProfileFullSync = "ProfileFullSync",
 	ProfileDeltaSync = "ProfileDeltaSync",
 	ServerNotification = "ServerNotification",
-	PlayerClickAttack = "PlayerClickAttack",
 	ToggleSprint = "ToggleSprint",
 	CombatStateSync = "CombatStateSync",
 	GlobalSummonAnnounce = "GlobalSummonAnnounce",
 	MineStateSync = "MineStateSync",
-	MineIdleSync = "MineIdleSync",
-	DungeonStateSync = "DungeonStateSync",
+	MineMeteorEvent = "MineMeteorEvent",
 	TowerStateSync = "TowerStateSync",
+	RaidStateSync = "RaidStateSync",
+	RaidLobbySync = "RaidLobbySync",
+	TraitGlobalAnnounce = "TraitGlobalAnnounce",
 	PlayUnitSkill = "PlayUnitSkill",
+	CombatEffectSync = "CombatEffectSync",
 }
 
 Remotes.FunctionNames = {
+	LobbyTravel = "LobbyTravel",
 	RequestProfileSync = "RequestProfileSync",
 	InventoryAction = "InventoryAction",
 	ClaimAchievement = "ClaimAchievement",
 	GetLeaderboards = "GetLeaderboards",
-	CastCommanderSkill = "CastCommanderSkill",
-	SelectCommanderSkill = "SelectCommanderSkill",
-	RollEgg = "RollEgg",
+	RollBanner = "RollBanner",
+	GetBannerState = "GetBannerState",
 	SetAutoGachaConfig = "SetAutoGachaConfig",
-	FeedUnitEXP = "FeedUnitEXP",
+	UpgradeSoulTower = "UpgradeSoulTower",
 	EvolveUnit = "EvolveUnit",
 	TransferPotential = "TransferPotential",
-	RerollUnitPotential = "RerollUnitPotential",
-	MergeUnitStars = "MergeUnitStars",
 	CraftMythicalUnit = "CraftMythicalUnit",
-	ClaimWorldIndexReward = "ClaimWorldIndexReward",
-	UnlockWorld = "UnlockWorld",
-	TeleportWorld = "TeleportWorld",
-	MineOreNode = "MineOreNode",
-	UnlockMineZone = "UnlockMineZone",
-	UpgradePickaxe = "UpgradePickaxe",
-	MineIdleAction = "MineIdleAction",
+	ExchangeSecretUnit = "ExchangeSecretUnit",
+	ClaimSeriesIndexReward = "ClaimSeriesIndexReward",
+	MineAction = "MineAction",
 	ForgeEquipment = "ForgeEquipment",
 	EnhanceEquipment = "EnhanceEquipment",
-	DungeonAction = "DungeonAction",
+	UseConsumable = "UseConsumable",
 	TowerAction = "TowerAction",
-	ShopAndSellAction = "ShopAndSellAction",
+	RaidAction = "RaidAction",
+	TraitAction = "TraitAction",
+	CraftItem = "CraftItem",
 	RetentionAction = "RetentionAction",
 }
 
@@ -57,7 +55,32 @@ local FUNCTIONS_FOLDER_NAME = "Functions"
 local eventsCache: { [string]: RemoteEvent } = {}
 local functionsCache: { [string]: RemoteFunction } = {}
 
-local function ensureContainers(): (Folder, Folder)
+local function isEditMode(): boolean
+	return not RunService:IsRunning()
+end
+
+local function makeEventStub(): RemoteEvent
+	local stub = {
+		OnClientEvent = {
+			Connect = function()
+				return { Disconnect = function() end }
+			end,
+		},
+		FireServer = function() end,
+	}
+	return stub :: any
+end
+
+local function makeFunctionStub(): RemoteFunction
+	local stub = {
+		InvokeServer = function()
+			return nil
+		end,
+	}
+	return stub :: any
+end
+
+local function ensureContainers(): (Folder?, Folder?)
 	if RunService:IsServer() then
 		local root = ReplicatedStorage:FindFirstChild(ROOT_FOLDER_NAME) :: Folder?
 		if not root then
@@ -84,7 +107,7 @@ local function ensureContainers(): (Folder, Folder)
 			functionsFolder = createdFunctions
 		end
 
-		for _, eventName in pairs(Remotes.EventNames) do
+		for _, eventName in Remotes.EventNames :: { [string]: string } do
 			local ev = (eventsFolder :: Folder):FindFirstChild(eventName) :: RemoteEvent?
 			if not ev then
 				local createdEv = Instance.new("RemoteEvent")
@@ -95,7 +118,7 @@ local function ensureContainers(): (Folder, Folder)
 			eventsCache[eventName] = ev :: RemoteEvent
 		end
 
-		for _, fnName in pairs(Remotes.FunctionNames) do
+		for _, fnName in Remotes.FunctionNames :: { [string]: string } do
 			local fn = (functionsFolder :: Folder):FindFirstChild(fnName) :: RemoteFunction?
 			if not fn then
 				local createdFn = Instance.new("RemoteFunction")
@@ -108,6 +131,9 @@ local function ensureContainers(): (Folder, Folder)
 
 		return eventsFolder :: Folder, functionsFolder :: Folder
 	else
+		if isEditMode() then
+			return nil, nil
+		end
 		local root = ReplicatedStorage:WaitForChild(ROOT_FOLDER_NAME, 30) :: Folder
 		local eventsFolder = root:WaitForChild(EVENTS_FOLDER_NAME, 30) :: Folder
 		local functionsFolder = root:WaitForChild(FUNCTIONS_FOLDER_NAME, 30) :: Folder
@@ -122,10 +148,19 @@ function Remotes.GetEvent(name: string): RemoteEvent
 	if cached then
 		return cached
 	end
+	if isEditMode() then
+		local stub = makeEventStub()
+		eventsCache[name] = stub
+		return stub
+	end
 	if RunService:IsServer() then
 		error(string.format("[Remotes] Unknown RemoteEvent '%s' (not in Remotes.EventNames)", tostring(name)))
 	end
-	local found = eventsContainer:WaitForChild(name, 15) :: RemoteEvent?
+	local container = eventsContainer
+	if not container then
+		error(string.format("[Remotes] RemoteEvent container unavailable for '%s'", tostring(name)))
+	end
+	local found = container:WaitForChild(name, 15) :: RemoteEvent?
 	if not found then
 		error(string.format("[Remotes] Client timed out waiting for RemoteEvent '%s'", tostring(name)))
 	end
@@ -138,10 +173,19 @@ function Remotes.GetFunction(name: string): RemoteFunction
 	if cached then
 		return cached
 	end
+	if isEditMode() then
+		local stub = makeFunctionStub()
+		functionsCache[name] = stub
+		return stub
+	end
 	if RunService:IsServer() then
 		error(string.format("[Remotes] Unknown RemoteFunction '%s' (not in Remotes.FunctionNames)", tostring(name)))
 	end
-	local found = functionsContainer:WaitForChild(name, 15) :: RemoteFunction?
+	local container = functionsContainer
+	if not container then
+		error(string.format("[Remotes] RemoteFunction container unavailable for '%s'", tostring(name)))
+	end
+	local found = container:WaitForChild(name, 15) :: RemoteFunction?
 	if not found then
 		error(string.format("[Remotes] Client timed out waiting for RemoteFunction '%s'", tostring(name)))
 	end
@@ -149,7 +193,6 @@ function Remotes.GetFunction(name: string): RemoteFunction
 	return found
 end
 
--- Schema Type Guards
 local Validators = {}
 
 function Validators.IsString(v: any): boolean
@@ -213,40 +256,7 @@ end
 
 Remotes.Validators = Validators
 
--- Server Rate-Limiters (Sliding Window using os.clock())
-local clickWindows: { [number]: { number } } = {}
 local bucketWindows: { [number]: { [string]: { number } } } = {}
-
--- Strictly enforces <= 5 clicks per 1.0 second sliding window per player
-function Remotes.CheckClickRateLimit(player: Player): boolean
-	local userId = player.UserId
-	local now = os.clock()
-	local history = clickWindows[userId]
-	if not history then
-		history = {}
-		clickWindows[userId] = history
-	end
-
-	local writeIdx = 1
-	local total = #history
-	for readIdx = 1, total do
-		local ts = history[readIdx]
-		if (now - ts) < 1.0 then
-			history[writeIdx] = ts
-			writeIdx += 1
-		end
-	end
-	for clearIdx = total, writeIdx, -1 do
-		history[clearIdx] = nil
-	end
-
-	if #history >= 5 then
-		return false
-	end
-
-	table.insert(history, now)
-	return true
-end
 
 function Remotes.CheckRateLimit(player: Player, bucket: string, maxCalls: number, windowSec: number): boolean
 	local userId = player.UserId
@@ -273,7 +283,7 @@ function Remotes.CheckRateLimit(player: Player, bucket: string, maxCalls: number
 		end
 	end
 	for clearIdx = total, writeIdx, -1 do
-		history[clearIdx] = nil
+		table.remove(history, clearIdx)
 	end
 
 	if #history >= maxCalls then
@@ -286,7 +296,6 @@ end
 
 function Remotes.CleanupPlayer(player: Player)
 	local userId = player.UserId
-	clickWindows[userId] = nil
 	bucketWindows[userId] = nil
 end
 

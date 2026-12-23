@@ -1,709 +1,382 @@
 --!strict
 
 local Types = require(script.Parent.Types)
+local TacticalRoster = require(script.Parent.TacticalRoster)
+local TowerCurves = require(script.Parent.TowerCurves)
+local EquipmentCatalog = require(script.Parent.EquipmentCatalog)
 
 local GameConfig = {}
 
+GameConfig.EquipmentCatalog = EquipmentCatalog
+
 GameConfig.ServerLimits = {
 	MaxPlayers = 12,
-	MaxClicksPerSecond = 5,
 	DefaultUnitBagCapacity = 150,
 	DefaultEquipBagCapacity = 100,
-	DefaultSquadSlots = 3,
-	MaxTowerSquadSlots = 5,
-	GamepassExtraSquadSlots = 2,
+	DefaultSquadSlots = 4,
+	GamepassExtraSquadSlots = 1, -- 4 base + 1 Gamepass = 5 max
 	MaxSquadPresets = 5,
-	MaxUnitLevel = 50,
-	MaxUnitStars = 5,
-	MaxEnhanceLevel = 10,
-	BossRespawnSeconds = 10,
-	OreRespawnSeconds = 10,
-	OpenWorldReviveSeconds = 15,
-	DungeonReviveSeconds = 30,
-	TrialDurationSeconds = 1500, -- 25 minutes
-	RaidDurationSeconds = 600,   -- 10 minutes
+	MaxSoulTowerLevel = 60,
+	MaxForgeLevel = 30,
+	MaxEnhanceLevel = 7,
+	TowerMaxFloor = 60,
+	TowerBossInterval = 15,
+	TowerCheckpointInterval = 15,
+	MineZoneUnlockInterval = 20,
+	HourlyBannerSeconds = 3600,
 	DailyBPlusResetLimit = 5,
 	DailyBPlusResetRobux = 2000,
 	LeaderboardSyncIntervalSeconds = 90,
 	AutosaveIntervalSeconds = 120,
 }
 
-GameConfig.Worlds = {
-	Lobby = {
-		Id = "Lobby" :: Types.WorldId,
-		DisplayName = "Multiverse Lobby",
-		UnlockGold = 0,
-		Order = 0,
-		SpawnPosition = Vector3.new(0, 5, 126),
-		Color = Color3.fromRGB(48, 56, 78),
-	},
+GameConfig.SeriesOrder = { "DragonBall", "OnePiece", "JujutsuKaisen", "Multiverse" } :: { Types.AnimeSeries }
+GameConfig.SeriesInfo = {
 	DragonBall = {
-		Id = "DragonBall" :: Types.WorldId,
-		DisplayName = "Dragon Planet",
-		UnlockGold = 0,
-		Order = 1,
-		SpawnPosition = Vector3.new(1580, 5, 0),
-		EggPosition = Vector3.new(1625, 5, -52),
-		BossPosition = Vector3.new(2480, 61, 0),
-		MobZones = {
-			Vector3.new(1860, 21, 195),
-			Vector3.new(1960, 21, -210),
-			Vector3.new(2190, 39, 135),
-		},
-		RegularEnemy = {
-			EnemyId = "DB_FriezaSoldier",
-			Name = "Frieza Scout",
-			MaxHP = 180,
-			Damage = 14,
-			GoldReward = 45,
-			ExpReward = 35,
-			RespawnSeconds = 4,
-			CountPerZone = 4,
-			Color = Color3.fromRGB(162, 114, 214),
-		},
-		Boss = {
-			EnemyId = "Boss_Frieza_Final",
-			Name = "Frieza Final Form",
-			MaxHP = 5500,
-			Damage = 65,
-			GoldReward = 1400,
-			ExpReward = 450,
-			RespawnSeconds = 10,
-			DropMaterial = "SaiyanCore",
-			DropChance = 0.65,
-			DropMin = 1,
-			DropMax = 2,
-			Color = Color3.fromRGB(190, 120, 255),
-		},
-		IndexCompletionBonus = {
-			DamagePct = 0.12,
-			HPPct = 0.10,
-			RewardGems = 250,
-			RewardGold = 25000,
-		},
+		Id = "DragonBall" :: Types.AnimeSeries,
+		DisplayName = "Dragon Ball",
 		Color = Color3.fromRGB(88, 178, 112),
+		IndexCompletionBonus = { DamagePct = 0.12, HPPct = 0.10, RewardGems = 250, RewardTowerCoin = 25000 },
 	},
 	OnePiece = {
-		Id = "OnePiece" :: Types.WorldId,
-		DisplayName = "Grand Seas",
-		UnlockGold = 250000,
-		Order = 2,
-		SpawnPosition = Vector3.new(4200, 5, 0),
-		EggPosition = Vector3.new(4218, 5, -18),
-		BossPosition = Vector3.new(4345, 5, 0),
-		MobZones = {
-			Vector3.new(4255, 5, -28),
-			Vector3.new(4285, 5, 24),
-			Vector3.new(4312, 5, -18),
-		},
-		RegularEnemy = {
-			EnemyId = "OP_PirateOfficer",
-			Name = "Donquixote Officer",
-			MaxHP = 4200,
-			Damage = 95,
-			GoldReward = 850,
-			ExpReward = 260,
-			RespawnSeconds = 4,
-			CountPerZone = 4,
-			Color = Color3.fromRGB(230, 118, 86),
-		},
-		Boss = {
-			EnemyId = "Boss_Doflamingo_Awakened",
-			Name = "Doflamingo Awakened",
-			MaxHP = 125000,
-			Damage = 320,
-			GoldReward = 26000,
-			ExpReward = 4200,
-			RespawnSeconds = 10,
-			DropMaterial = "HakiCrystal",
-			DropChance = 0.65,
-			DropMin = 1,
-			DropMax = 2,
-			Color = Color3.fromRGB(255, 102, 168),
-		},
-		IndexCompletionBonus = {
-			DamagePct = 0.18,
-			HPPct = 0.15,
-			RewardGems = 500,
-			RewardGold = 180000,
-		},
+		Id = "OnePiece" :: Types.AnimeSeries,
+		DisplayName = "One Piece",
 		Color = Color3.fromRGB(64, 152, 224),
+		IndexCompletionBonus = { DamagePct = 0.18, HPPct = 0.15, RewardGems = 400, RewardTowerCoin = 65000 },
 	},
 	JujutsuKaisen = {
-		Id = "JujutsuKaisen" :: Types.WorldId,
-		DisplayName = "Cursed Tokyo",
-		UnlockGold = 5000000,
-		Order = 3,
-		SpawnPosition = Vector3.new(5100, 5, 0),
-		EggPosition = Vector3.new(5118, 5, -18),
-		BossPosition = Vector3.new(5245, 5, 0),
-		MobZones = {
-			Vector3.new(5155, 5, -28),
-			Vector3.new(5185, 5, 24),
-			Vector3.new(5212, 5, -18),
-		},
-		RegularEnemy = {
-			EnemyId = "JJK_CursedSpirit",
-			Name = "Grade-1 Curse",
-			MaxHP = 65000,
-			Damage = 480,
-			GoldReward = 14500,
-			ExpReward = 1900,
-			RespawnSeconds = 4,
-			CountPerZone = 4,
-			Color = Color3.fromRGB(115, 76, 156),
-		},
-		Boss = {
-			EnemyId = "Boss_Mahoraga_General",
-			Name = "Eight-Handled Mahoraga",
-			MaxHP = 1950000,
-			Damage = 1450,
-			GoldReward = 420000,
-			ExpReward = 28000,
-			RespawnSeconds = 10,
-			DropMaterial = "CursedFinger",
-			DropChance = 0.65,
-			DropMin = 1,
-			DropMax = 2,
-			Color = Color3.fromRGB(232, 222, 178),
-		},
-		IndexCompletionBonus = {
-			DamagePct = 0.25,
-			HPPct = 0.20,
-			RewardGems = 1000,
-			RewardGold = 1200000,
-		},
-		Color = Color3.fromRGB(116, 62, 128),
+		Id = "JujutsuKaisen" :: Types.AnimeSeries,
+		DisplayName = "Jujutsu Kaisen",
+		Color = Color3.fromRGB(168, 85, 247),
+		IndexCompletionBonus = { DamagePct = 0.25, HPPct = 0.20, RewardGems = 650, RewardTowerCoin = 150000 },
 	},
-	MiningZone = {
-		Id = "MiningZone" :: Types.WorldId,
-		DisplayName = "Crystal Mine",
-		UnlockGold = 0,
-		Order = 4,
-		SpawnPosition = Vector3.new(0, 5, 1350),
-		Color = Color3.fromRGB(110, 96, 82),
+	Multiverse = {
+		Id = "Multiverse" :: Types.AnimeSeries,
+		DisplayName = "Anime Multiverse",
+		Color = Color3.fromRGB(238, 142, 58),
+		IndexCompletionBonus = { DamagePct = 0.22, HPPct = 0.18, RewardGems = 550, RewardTowerCoin = 120000 },
 	},
+} :: { [Types.AnimeSeries]: {
+	Id: Types.AnimeSeries, DisplayName: string, Color: Color3,
+	IndexCompletionBonus: { DamagePct: number, HPPct: number, RewardGems: number, RewardTowerCoin: number },
+} }
+
+local lobbyAnchors = {
+	Summon = Vector3.new(360, 140, -808),
+	Tower = Vector3.new(360, 140, 84),
+	Forge = Vector3.new(-416, 140, 0),
+	Trials = Vector3.new(1101, 140, 0),
+	Plaza = Vector3.new(360, 140, 96),
+	Upgrade = Vector3.new(360, 140, 771),
 }
 
-GameConfig.WorldOrder = { "Lobby", "DragonBall", "OnePiece", "JujutsuKaisen", "MiningZone" } :: { Types.WorldId }
+GameConfig.Lobby = {
+	SpawnPosition = lobbyAnchors.Plaza + Vector3.new(0, 5, 0),
+	TowerPortalPosition = lobbyAnchors.Tower,
+	UpgradePosition = lobbyAnchors.Upgrade,
+	BannerAltarPosition = lobbyAnchors.Summon + Vector3.new(0, 4, -33),
+}
 
-GameConfig.DungeonArenas = {
-	Trial = Vector3.new(-1400, 5, 0),
-	Raid = Vector3.new(-1400, 5, 1400),
+GameConfig.LobbyTravel = {
+	{ Id = "Summon", Name = "Summon Sanctuary", Hint = "Summon units", Icon = "Store_RemoteSummon", Zone = "SummonSanctuary", Point = lobbyAnchors.Summon, Face = -Vector3.zAxis },
+	{ Id = "Tower", Name = "Central Tower", Hint = "Floor 1 entrance", Icon = "Achieve_Trial", Zone = "SpawnPlaza", Point = lobbyAnchors.Tower, Face = -Vector3.zAxis },
+	{ Id = "Forge", Name = "Forge Island", Hint = "Weapons and equipment", Icon = "Item_MasterHammer", Zone = "ForgeIsland", Point = lobbyAnchors.Forge, Face = -Vector3.xAxis },
+	{ Id = "Trials", Name = "Challenge Tower", Hint = "Play Hub: Tower & Raids", Icon = "Profile_BestFloor", Zone = "ChallengeTower", Point = lobbyAnchors.Trials, Face = Vector3.xAxis },
+	{ Id = "Upgrade", Name = "Upgrade Island", Hint = "Traits, Soul Tower & Evolution", Icon = "Achieve_Trial", Zone = "UpgradeIsland", Point = lobbyAnchors.Upgrade, Face = Vector3.zAxis },
+	{ Id = "Plaza", Name = "Spawn Plaza", Hint = "Return to the plaza", Icon = "Profile_Checkpoint", Zone = "SpawnPlaza", Point = lobbyAnchors.Plaza, Face = -Vector3.zAxis },
 }
 
 local function makeUnit(def: Types.UnitDefinition): Types.UnitDefinition
+	local tactical = TacticalRoster[def.Id]
+	if tactical then
+		def.Role = tactical.Role
+		def.AttackRangeType = tactical.AttackRangeType
+		def.AttackRangeStuds = tactical.AttackRangeStuds
+		def.TargetPriority = tactical.TargetPriority
+		def.BaseHP = tactical.BaseHP
+		def.BaseDamage = tactical.BaseDamage
+		def.BaseSpeed = tactical.BaseSpeed
+		def.CritRate = tactical.CritRate
+		def.CritDamage = tactical.CritDamage
+		def.Skill = tactical.Skill
+		def.Passive = tactical.Passive
+		def.SkillName = tactical.Skill.Name
+		def.SkillDuration = tactical.Skill.Duration
+		def.SkillTarget = if tactical.Skill.Shape == "Single" then "Single" else "AoE"
+		local multSum = 0
+		for _, hit in tactical.Skill.Hits do
+			multSum += hit.Multiplier
+		end
+		def.SkillMultiplier = multSum
+		def.SkillAoERadius = tactical.Skill.Radius or 0
+		def.PassiveName = tactical.Passive.Name
+		def.PassiveType = "Tactical"
+		def.PassiveValue = 0
+	end
 	return def
 end
 
--- 27 Base Units + 15 Evolved Units + 3 World Craft Units = 45 Definitions
+-- 26 base units across four series for the hourly banner and Tower floors 1–60.
 local unitList: { Types.UnitDefinition } = {
-	-- ================= MAP 1: DRAGON BALL =================
 	makeUnit({
-		Id = "DB_Krillin", Name = "Krillin", WorldId = "DragonBall", CharacterKey = "DB_Krillin",
-		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 140, BaseDamage = 24, BaseSpeed = 16, CritRate = 0.05, CritDamage = 1.5,
-		SkillName = "Destructo Disc", SkillTarget = "Single", SkillMultiplier = 2.20, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Focused Ki", PassiveType = "CritRate", PassiveValue = 0.03,
-		PrimaryColor = Color3.fromRGB(235, 118, 42), AccentColor = Color3.fromRGB(255, 224, 120),
-	}),
-	makeUnit({
-		Id = "DB_Yamcha", Name = "Master Roshi", WorldId = "DragonBall", CharacterKey = "DB_Yamcha",
-		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 135, BaseDamage = 26, BaseSpeed = 17, CritRate = 0.06, CritDamage = 1.5,
-		SkillName = "Evil Containment Wave", SkillTarget = "Single", SkillMultiplier = 2.30, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Desert Agility", PassiveType = "SpeedPct", PassiveValue = 0.05,
-		PrimaryColor = Color3.fromRGB(224, 102, 52), AccentColor = Color3.fromRGB(64, 98, 178),
-	}),
-	makeUnit({
-		Id = "DB_Tien", Name = "Tien Shinhan", WorldId = "DragonBall", CharacterKey = "DB_Tien",
-		Rarity = "Uncommon", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 185, BaseDamage = 34, BaseSpeed = 16, CritRate = 0.06, CritDamage = 1.5,
-		SkillName = "Tri-Beam", SkillTarget = "AoE", SkillMultiplier = 1.90, SkillAoERadius = 22,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Third Eye", PassiveType = "DamagePct", PassiveValue = 0.05,
-		PrimaryColor = Color3.fromRGB(64, 152, 92), AccentColor = Color3.fromRGB(240, 212, 110),
-	}),
-	makeUnit({
-		Id = "DB_Piccolo", Name = "Piccolo", WorldId = "DragonBall", CharacterKey = "DB_Piccolo",
-		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 260, BaseDamage = 52, BaseSpeed = 17, CritRate = 0.08, CritDamage = 1.55,
-		SkillName = "Special Beam Cannon", SkillTarget = "Single", SkillMultiplier = 3.10, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Namekian Regen", PassiveType = "HPPct", PassiveValue = 0.08,
-		PrimaryColor = Color3.fromRGB(92, 186, 98), AccentColor = Color3.fromRGB(142, 82, 188),
-	}),
-	makeUnit({
-		Id = "DB_Gohan", Name = "Son Gohan", WorldId = "DragonBall", CharacterKey = "DB_Gohan",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "DB_Gohan_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 5, EvolutionGoldCost = 35000,
-		BaseHP = 360, BaseDamage = 78, BaseSpeed = 18, CritRate = 0.10, CritDamage = 1.60,
-		SkillName = "Father-Son Kamehameha", SkillTarget = "AoE", SkillMultiplier = 2.80, SkillAoERadius = 26,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Hidden Potential", PassiveType = "DamagePct", PassiveValue = 0.08,
-		PrimaryColor = Color3.fromRGB(122, 74, 190), AccentColor = Color3.fromRGB(255, 224, 96),
-	}),
-	makeUnit({
-		Id = "DB_Gohan_Evo", Name = "Gohan (Beast)", WorldId = "DragonBall", CharacterKey = "DB_Gohan",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 620, BaseDamage = 142, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.75,
-		SkillName = "Special Beast Cannon", SkillTarget = "AoE", SkillMultiplier = 4.20, SkillAoERadius = 30,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Awakened Wrath", PassiveType = "DamagePct", PassiveValue = 0.14,
-		PrimaryColor = Color3.fromRGB(220, 226, 238), AccentColor = Color3.fromRGB(225, 58, 92),
-	}),
-	makeUnit({
-		Id = "DB_Trunks", Name = "Trunks", WorldId = "DragonBall", CharacterKey = "DB_Trunks",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "DB_Trunks_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 5, EvolutionGoldCost = 35000,
-		BaseHP = 340, BaseDamage = 86, BaseSpeed = 19, CritRate = 0.12, CritDamage = 1.65,
-		SkillName = "Burning Attack", SkillTarget = "Single", SkillMultiplier = 3.60, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Sword Mastery", PassiveType = "CritRate", PassiveValue = 0.06,
-		PrimaryColor = Color3.fromRGB(78, 128, 214), AccentColor = Color3.fromRGB(186, 152, 238),
-	}),
-	makeUnit({
-		Id = "DB_Trunks_Evo", Name = "Trunks (SSJ Rage)", WorldId = "DragonBall", CharacterKey = "DB_Trunks",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 590, BaseDamage = 158, BaseSpeed = 21, CritRate = 0.16, CritDamage = 1.80,
-		SkillName = "Sword of Hope", SkillTarget = "Single", SkillMultiplier = 5.40, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Hope Edge", PassiveType = "CritRate", PassiveValue = 0.10,
-		PrimaryColor = Color3.fromRGB(98, 162, 245), AccentColor = Color3.fromRGB(255, 232, 92),
-	}),
-	makeUnit({
-		Id = "DB_Vegeta", Name = "Vegeta", WorldId = "DragonBall", CharacterKey = "DB_Vegeta",
-		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "DB_Vegeta_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 10, EvolutionGoldCost = 90000,
-		BaseHP = 620, BaseDamage = 155, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.70,
-		SkillName = "Final Flash", SkillTarget = "AoE", SkillMultiplier = 3.80, SkillAoERadius = 28,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Saiyan Pride", PassiveType = "DamagePct", PassiveValue = 0.12,
-		PrimaryColor = Color3.fromRGB(48, 86, 188), AccentColor = Color3.fromRGB(255, 214, 72),
-	}),
-	makeUnit({
-		Id = "DB_Vegeta_Evo", Name = "Vegeta (Ultra Ego)", WorldId = "DragonBall", CharacterKey = "DB_Vegeta",
-		Rarity = "Legendary", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1100, BaseDamage = 290, BaseSpeed = 22, CritRate = 0.18, CritDamage = 1.85,
-		SkillName = "Hakai Final Flash", SkillTarget = "AoE", SkillMultiplier = 5.70, SkillAoERadius = 34,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "God of Destruction Aura", PassiveType = "DamagePct", PassiveValue = 0.20,
-		PrimaryColor = Color3.fromRGB(142, 62, 206), AccentColor = Color3.fromRGB(255, 198, 72),
-	}),
-	makeUnit({
-		Id = "DB_Goku", Name = "Son Goku", WorldId = "DragonBall", CharacterKey = "DB_Goku",
+		Id = "Gojo", Name = "Gojo", Series = "JujutsuKaisen", CharacterKey = "Gojo",
 		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "DB_Goku_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 18, EvolutionGoldCost = 220000,
-		BaseHP = 1150, BaseDamage = 320, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.80,
-		SkillName = "Kamehameha", SkillTarget = "AoE", SkillMultiplier = 5.20, SkillAoERadius = 34, SkillDuration = 4.00,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 1550, BaseDamage = 355, BaseSpeed = 24, CritRate = 0.18, CritDamage = 1.88,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Limit Breaker", PassiveType = "DamagePct", PassiveValue = 0.16,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(56, 189, 248), AccentColor = Color3.fromRGB(168, 85, 247),
+	}),
+	makeUnit({
+		Id = "Sukuna", Name = "Sukuna", Series = "JujutsuKaisen", CharacterKey = "Sukuna",
+		Rarity = "Secret", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 2650, BaseDamage = 580, BaseSpeed = 24, CritRate = 0.20, CritDamage = 1.98,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(220, 38, 38), AccentColor = Color3.fromRGB(24, 24, 32),
+	}),
+	makeUnit({
+		Id = "Luffy", Name = "Luffy", Series = "OnePiece", CharacterKey = "Luffy",
+		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 540, BaseDamage = 118, BaseSpeed = 20, CritRate = 0.12, CritDamage = 1.66,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(220, 52, 52), AccentColor = Color3.fromRGB(248, 204, 72),
+	}),
+	makeUnit({
+		Id = "Zoro", Name = "Zoro", Series = "OnePiece", CharacterKey = "Zoro",
+		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 520, BaseDamage = 126, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.70,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(46, 168, 92), AccentColor = Color3.fromRGB(168, 85, 247),
+	}),
+	makeUnit({
+		Id = "Sanji", Name = "Sanji", Series = "OnePiece", CharacterKey = "Sanji",
+		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 345, BaseDamage = 74, BaseSpeed = 21, CritRate = 0.10, CritDamage = 1.62,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(38, 44, 62), AccentColor = Color3.fromRGB(255, 168, 52),
+	}),
+	makeUnit({
+		Id = "Dio", Name = "Dio", Series = "Multiverse", CharacterKey = "Dio",
+		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 900, BaseDamage = 205, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.78,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(238, 198, 54), AccentColor = Color3.fromRGB(48, 180, 96),
+	}),
+	makeUnit({
+		Id = "Goku", Name = "Goku", Series = "DragonBall", CharacterKey = "Goku",
+		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 1540, BaseDamage = 350, BaseSpeed = 24, CritRate = 0.18, CritDamage = 1.86,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
 		PrimaryColor = Color3.fromRGB(238, 114, 38), AccentColor = Color3.fromRGB(82, 182, 255),
 	}),
 	makeUnit({
-		Id = "DB_Goku_Evo", Name = "Goku (True Ultra Instinct)", WorldId = "DragonBall", CharacterKey = "DB_Goku",
-		Rarity = "Mythical", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 2150, BaseDamage = 610, BaseSpeed = 25, CritRate = 0.22, CritDamage = 2.00,
-		SkillName = "Divine Kamehameha", SkillTarget = "AoE", SkillMultiplier = 7.60, SkillAoERadius = 40,
+		Id = "Vegeta", Name = "Vegeta", Series = "DragonBall", CharacterKey = "Vegeta",
+		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 890, BaseDamage = 200, BaseSpeed = 22, CritRate = 0.15, CritDamage = 1.76,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Autonomous Reflex", PassiveType = "DamagePct", PassiveValue = 0.26,
-		PrimaryColor = Color3.fromRGB(218, 228, 245), AccentColor = Color3.fromRGB(115, 206, 255),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(48, 86, 188), AccentColor = Color3.fromRGB(255, 214, 72),
 	}),
 	makeUnit({
-		Id = "DB_Broly", Name = "Broly", WorldId = "DragonBall", CharacterKey = "DB_Broly",
-		Rarity = "Secret", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "DB_Broly_Evo", EvolutionMaterial = "SaiyanCore", EvolutionMaterialCount = 30, EvolutionGoldCost = 550000,
-		BaseHP = 2200, BaseDamage = 590, BaseSpeed = 21, CritRate = 0.18, CritDamage = 1.90,
-		SkillName = "Omega Blaster", SkillTarget = "AoE", SkillMultiplier = 7.50, SkillAoERadius = 38,
+		Id = "Ichigo", Name = "Ichigo", Series = "Multiverse", CharacterKey = "Ichigo",
+		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 530, BaseDamage = 124, BaseSpeed = 21, CritRate = 0.13, CritDamage = 1.68,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Legendary Berserker", PassiveType = "DamagePct", PassiveValue = 0.22,
-		PrimaryColor = Color3.fromRGB(68, 212, 92), AccentColor = Color3.fromRGB(180, 255, 118),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(24, 26, 36), AccentColor = Color3.fromRGB(245, 124, 42),
 	}),
 	makeUnit({
-		Id = "DB_Broly_Evo", Name = "Broly (Full Power LSSJ)", WorldId = "DragonBall", CharacterKey = "DB_Broly",
-		Rarity = "Secret", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 4200, BaseDamage = 1140, BaseSpeed = 24, CritRate = 0.24, CritDamage = 2.15,
-		SkillName = "Gigantic Roar", SkillTarget = "AoE", SkillMultiplier = 10.80, SkillAoERadius = 44,
+		Id = "Aizen", Name = "Aizen", Series = "Multiverse", CharacterKey = "Aizen",
+		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 1520, BaseDamage = 345, BaseSpeed = 23, CritRate = 0.17, CritDamage = 1.85,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Infinite Rage", PassiveType = "DamagePct", PassiveValue = 0.34,
-		PrimaryColor = Color3.fromRGB(52, 238, 108), AccentColor = Color3.fromRGB(245, 255, 138),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(236, 240, 248), AccentColor = Color3.fromRGB(138, 72, 220),
 	}),
-
-	-- ================= MAP 2: ONE PIECE =================
 	makeUnit({
-		Id = "OP_Usopp", Name = "Usopp", WorldId = "OnePiece", CharacterKey = "OP_Usopp",
+		Id = "Bulma", Name = "Bulma", Series = "DragonBall", CharacterKey = "Bulma",
 		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 320, BaseDamage = 62, BaseSpeed = 17, CritRate = 0.08, CritDamage = 1.55,
-		SkillName = "Fire Bird Star", SkillTarget = "Single", SkillMultiplier = 2.30, SkillAoERadius = 0,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 150, BaseDamage = 28, BaseSpeed = 17, CritRate = 0.06, CritDamage = 1.50,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Sniper Sight", PassiveType = "CritRate", PassiveValue = 0.04,
-		PrimaryColor = Color3.fromRGB(146, 118, 72), AccentColor = Color3.fromRGB(255, 168, 52),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(72, 188, 214), AccentColor = Color3.fromRGB(242, 132, 176),
 	}),
 	makeUnit({
-		Id = "OP_Chopper", Name = "Tony Tony Chopper", WorldId = "OnePiece", CharacterKey = "OP_Chopper",
+		Id = "Chopper", Name = "Chopper", Series = "OnePiece", CharacterKey = "Chopper",
 		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 380, BaseDamage = 55, BaseSpeed = 17, CritRate = 0.05, CritDamage = 1.50,
-		SkillName = "Rumble Guard Heal", SkillTarget = "AoE", SkillMultiplier = 1.60, SkillAoERadius = 24,
-		SkillHealPercent = 0.08, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Ship Doctor", PassiveType = "HPPct", PassiveValue = 0.08,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 175, BaseDamage = 25, BaseSpeed = 16, CritRate = 0.05, CritDamage = 1.50,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
 		PrimaryColor = Color3.fromRGB(238, 124, 166), AccentColor = Color3.fromRGB(110, 198, 255),
 	}),
 	makeUnit({
-		Id = "OP_Nami", Name = "Nami", WorldId = "OnePiece", CharacterKey = "OP_Nami",
+		Id = "Sakura", Name = "Sakura", Series = "Multiverse", CharacterKey = "Sakura",
 		Rarity = "Uncommon", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 450, BaseDamage = 88, BaseSpeed = 18, CritRate = 0.08, CritDamage = 1.55,
-		SkillName = "Zeus Thunder Tempo", SkillTarget = "AoE", SkillMultiplier = 2.10, SkillAoERadius = 25,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 220, BaseDamage = 44, BaseSpeed = 18, CritRate = 0.07, CritDamage = 1.54,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Navigator Gold", PassiveType = "GoldPct", PassiveValue = 0.08,
-		PrimaryColor = Color3.fromRGB(245, 138, 56), AccentColor = Color3.fromRGB(255, 232, 92),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(242, 116, 164), AccentColor = Color3.fromRGB(220, 48, 72),
 	}),
 	makeUnit({
-		Id = "OP_Sanji", Name = "Vinsmoke Sanji", WorldId = "OnePiece", CharacterKey = "OP_Sanji",
-		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 640, BaseDamage = 138, BaseSpeed = 20, CritRate = 0.10, CritDamage = 1.65,
-		SkillName = "Ifrit Jambe", SkillTarget = "Single", SkillMultiplier = 3.30, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Sky Walk", PassiveType = "SpeedPct", PassiveValue = 0.08,
-		PrimaryColor = Color3.fromRGB(38, 44, 62), AccentColor = Color3.fromRGB(82, 186, 255),
-	}),
-	makeUnit({
-		Id = "OP_Law", Name = "Trafalgar Law", WorldId = "OnePiece", CharacterKey = "OP_Law",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "OP_Law_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 5, EvolutionGoldCost = 140000,
-		BaseHP = 880, BaseDamage = 195, BaseSpeed = 19, CritRate = 0.12, CritDamage = 1.70,
-		SkillName = "Room: Gamma Knife", SkillTarget = "AoE", SkillMultiplier = 3.10, SkillAoERadius = 28,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Ope-Ope Precision", PassiveType = "CritDamage", PassiveValue = 0.12,
-		PrimaryColor = Color3.fromRGB(228, 198, 64), AccentColor = Color3.fromRGB(92, 224, 245),
-	}),
-	makeUnit({
-		Id = "OP_Law_Evo", Name = "Law (K-Room Awakened)", WorldId = "OnePiece", CharacterKey = "OP_Law",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1580, BaseDamage = 365, BaseSpeed = 21, CritRate = 0.16, CritDamage = 1.85,
-		SkillName = "Puncture Wille", SkillTarget = "AoE", SkillMultiplier = 4.65, SkillAoERadius = 32,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Surgical Rupture", PassiveType = "CritDamage", PassiveValue = 0.20,
-		PrimaryColor = Color3.fromRGB(240, 212, 72), AccentColor = Color3.fromRGB(115, 245, 255),
-	}),
-	makeUnit({
-		Id = "OP_Zoro", Name = "Roronoa Zoro", WorldId = "OnePiece", CharacterKey = "OP_Zoro",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "OP_Zoro_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 5, EvolutionGoldCost = 140000,
-		BaseHP = 920, BaseDamage = 215, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.75,
-		SkillName = "Three Thousand Worlds", SkillTarget = "AoE", SkillMultiplier = 3.40, SkillAoERadius = 27,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Enma Slash", PassiveType = "DamagePct", PassiveValue = 0.10,
-		PrimaryColor = Color3.fromRGB(54, 178, 86), AccentColor = Color3.fromRGB(154, 72, 212),
-	}),
-	makeUnit({
-		Id = "OP_Zoro_Evo", Name = "Zoro (King of Hell)", WorldId = "OnePiece", CharacterKey = "OP_Zoro",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1660, BaseDamage = 410, BaseSpeed = 22, CritRate = 0.18, CritDamage = 1.90,
-		SkillName = "Dragon Damnation", SkillTarget = "AoE", SkillMultiplier = 5.10, SkillAoERadius = 32,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Conqueror Coating", PassiveType = "DamagePct", PassiveValue = 0.18,
-		PrimaryColor = Color3.fromRGB(48, 218, 98), AccentColor = Color3.fromRGB(186, 82, 245),
-	}),
-	makeUnit({
-		Id = "OP_Shanks", Name = "Shanks", WorldId = "OnePiece", CharacterKey = "OP_Shanks",
-		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "OP_Shanks_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 10, EvolutionGoldCost = 360000,
-		BaseHP = 1520, BaseDamage = 410, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.80,
-		SkillName = "Divine Departure", SkillTarget = "AoE", SkillMultiplier = 4.40, SkillAoERadius = 32,
-		SkillHealPercent = nil, SkillStunSec = 1.0, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Emperor Haki", PassiveType = "DamagePct", PassiveValue = 0.15,
-		PrimaryColor = Color3.fromRGB(198, 46, 56), AccentColor = Color3.fromRGB(255, 86, 86),
-	}),
-	makeUnit({
-		Id = "OP_Shanks_Evo", Name = "Shanks (Emperor Peak)", WorldId = "OnePiece", CharacterKey = "OP_Shanks",
-		Rarity = "Legendary", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 2780, BaseDamage = 770, BaseSpeed = 24, CritRate = 0.21, CritDamage = 1.95,
-		SkillName = "Kamusari Sovereign", SkillTarget = "AoE", SkillMultiplier = 6.50, SkillAoERadius = 36,
-		SkillHealPercent = nil, SkillStunSec = 1.5, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Observation Killer", PassiveType = "DamagePct", PassiveValue = 0.24,
-		PrimaryColor = Color3.fromRGB(224, 38, 48), AccentColor = Color3.fromRGB(255, 128, 128),
-	}),
-	makeUnit({
-		Id = "OP_Luffy", Name = "Monkey D. Luffy", WorldId = "OnePiece", CharacterKey = "OP_Luffy",
-		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "OP_Luffy_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 18, EvolutionGoldCost = 750000,
-		BaseHP = 2850, BaseDamage = 790, BaseSpeed = 23, CritRate = 0.18, CritDamage = 1.85,
-		SkillName = "Red Roc", SkillTarget = "AoE", SkillMultiplier = 5.60, SkillAoERadius = 36,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Drums of Liberation", PassiveType = "DamagePct", PassiveValue = 0.18,
-		PrimaryColor = Color3.fromRGB(238, 62, 62), AccentColor = Color3.fromRGB(245, 245, 255),
-	}),
-	makeUnit({
-		Id = "OP_Luffy_Evo", Name = "Luffy (Gear 5 Nika)", WorldId = "OnePiece", CharacterKey = "OP_Luffy",
-		Rarity = "Mythical", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 5300, BaseDamage = 1520, BaseSpeed = 26, CritRate = 0.24, CritDamage = 2.05,
-		SkillName = "Dawn Bajrang Impact", SkillTarget = "AoE", SkillMultiplier = 8.40, SkillAoERadius = 42,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Sun God Joyboy", PassiveType = "DamagePct", PassiveValue = 0.28,
-		PrimaryColor = Color3.fromRGB(248, 248, 255), AccentColor = Color3.fromRGB(255, 214, 96),
-	}),
-	makeUnit({
-		Id = "OP_Kaido", Name = "Kaido", WorldId = "OnePiece", CharacterKey = "OP_Kaido",
-		Rarity = "Secret", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "OP_Kaido_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 30, EvolutionGoldCost = 1650000,
-		BaseHP = 5600, BaseDamage = 1480, BaseSpeed = 21, CritRate = 0.19, CritDamage = 1.95,
-		SkillName = "Thunder Bagua", SkillTarget = "AoE", SkillMultiplier = 8.00, SkillAoERadius = 40,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Strongest Creature", PassiveType = "DamagePct", PassiveValue = 0.24,
-		PrimaryColor = Color3.fromRGB(82, 128, 212), AccentColor = Color3.fromRGB(168, 85, 247),
-	}),
-	makeUnit({
-		Id = "OP_Kaido_Evo", Name = "Kaido (Flame Dragon)", WorldId = "OnePiece", CharacterKey = "OP_Kaido",
-		Rarity = "Secret", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 10400, BaseDamage = 2850, BaseSpeed = 24, CritRate = 0.25, CritDamage = 2.20,
-		SkillName = "Rising Dragon Flame Bagua", SkillTarget = "AoE", SkillMultiplier = 11.60, SkillAoERadius = 46,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Azure Dragon Scales", PassiveType = "DamagePct", PassiveValue = 0.36,
-		PrimaryColor = Color3.fromRGB(255, 92, 42), AccentColor = Color3.fromRGB(255, 216, 78),
-	}),
-
-	-- ================= MAP 3: JUJUTSU KAISEN =================
-	makeUnit({
-		Id = "JJK_Miwa", Name = "Maki Zenin", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Miwa",
-		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Miwa_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 2, EvolutionGoldCost = 45000,
-		BaseHP = 780, BaseDamage = 165, BaseSpeed = 18, CritRate = 0.08, CritDamage = 1.55,
-		SkillName = "New Shadow Quick Draw", SkillTarget = "Single", SkillMultiplier = 2.40, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Simple Domain", PassiveType = "HPPct", PassiveValue = 0.06,
-		PrimaryColor = Color3.fromRGB(78, 168, 224), AccentColor = Color3.fromRGB(214, 232, 255),
-	}),
-	makeUnit({
-		Id = "JJK_Miwa_Evo", Name = "Maki Zenin (Awakened)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Miwa",
-		Rarity = "Common", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1420, BaseDamage = 310, BaseSpeed = 20, CritRate = 0.12, CritDamage = 1.70,
-		SkillName = "Split Soul Quick Draw", SkillTarget = "Single", SkillMultiplier = 3.60, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Awakened Restriction", PassiveType = "HPPct", PassiveValue = 0.12,
-		PrimaryColor = Color3.fromRGB(88, 188, 245), AccentColor = Color3.fromRGB(235, 245, 255),
-	}),
-	makeUnit({
-		Id = "JJK_Panda", Name = "Panda", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Panda",
-		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 920, BaseDamage = 158, BaseSpeed = 17, CritRate = 0.07, CritDamage = 1.55,
-		SkillName = "Gorilla Unblockable Beat", SkillTarget = "Single", SkillMultiplier = 2.50, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Three Cores", PassiveType = "HPPct", PassiveValue = 0.10,
-		PrimaryColor = Color3.fromRGB(235, 235, 240), AccentColor = Color3.fromRGB(36, 38, 46),
-	}),
-	makeUnit({
-		Id = "JJK_Nobara", Name = "Nobara Kugisaki", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Nobara",
+		Id = "Neji", Name = "Neji", Series = "Multiverse", CharacterKey = "Neji",
 		Rarity = "Uncommon", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Nobara_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 3, EvolutionGoldCost = 90000,
-		BaseHP = 1040, BaseDamage = 225, BaseSpeed = 19, CritRate = 0.10, CritDamage = 1.60,
-		SkillName = "Hairpin Resonance", SkillTarget = "AoE", SkillMultiplier = 2.30, SkillAoERadius = 26,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 215, BaseDamage = 46, BaseSpeed = 19, CritRate = 0.09, CritDamage = 1.56,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Straw Doll Link", PassiveType = "CritRate", PassiveValue = 0.05,
-		PrimaryColor = Color3.fromRGB(168, 92, 62), AccentColor = Color3.fromRGB(255, 118, 162),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(232, 236, 244), AccentColor = Color3.fromRGB(168, 184, 218),
 	}),
 	makeUnit({
-		Id = "JJK_Nobara_Evo", Name = "Nobara Kugisaki (Resonance)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Nobara",
-		Rarity = "Uncommon", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1920, BaseDamage = 430, BaseSpeed = 21, CritRate = 0.14, CritDamage = 1.75,
-		SkillName = "Black Flash Resonance", SkillTarget = "AoE", SkillMultiplier = 3.50, SkillAoERadius = 30,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Soul Hairpin", PassiveType = "CritRate", PassiveValue = 0.09,
-		PrimaryColor = Color3.fromRGB(186, 102, 72), AccentColor = Color3.fromRGB(255, 138, 186),
-	}),
-	makeUnit({
-		Id = "JJK_Nanami", Name = "Kento Nanami", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Nanami",
-		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1520, BaseDamage = 350, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.75,
-		SkillName = "7:3 Ratio Collapse", SkillTarget = "Single", SkillMultiplier = 3.80, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Overtime Binding Vow", PassiveType = "CritDamage", PassiveValue = 0.14,
-		PrimaryColor = Color3.fromRGB(214, 192, 118), AccentColor = Color3.fromRGB(68, 138, 212),
-	}),
-	makeUnit({
-		Id = "JJK_Inumaki", Name = "Toge Inumaki", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Inumaki",
-		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 1480, BaseDamage = 335, BaseSpeed = 21, CritRate = 0.13, CritDamage = 1.75,
-		SkillName = "Cursed Speech: Blast Away", SkillTarget = "AoE", SkillMultiplier = 3.20, SkillAoERadius = 28,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Snake Eyes & Fangs", PassiveType = "DamagePct", PassiveValue = 0.11,
-		PrimaryColor = Color3.fromRGB(228, 232, 245), AccentColor = Color3.fromRGB(168, 92, 235),
-	}),
-	makeUnit({
-		Id = "JJK_Megumi", Name = "Megumi Fushiguro", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Megumi",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Megumi_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 5, EvolutionGoldCost = 420000,
-		BaseHP = 2100, BaseDamage = 490, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.75,
-		SkillName = "Chimera Shadow Garden", SkillTarget = "AoE", SkillMultiplier = 3.50, SkillAoERadius = 30,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Ten Shadows", PassiveType = "DamagePct", PassiveValue = 0.12,
-		PrimaryColor = Color3.fromRGB(36, 42, 66), AccentColor = Color3.fromRGB(98, 66, 178),
-	}),
-	makeUnit({
-		Id = "JJK_Megumi_Evo", Name = "Megumi (Domain Ten Shadows)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Megumi",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 3850, BaseDamage = 930, BaseSpeed = 22, CritRate = 0.18, CritDamage = 1.90,
-		SkillName = "Shadow Shikigami Swarm", SkillTarget = "AoE", SkillMultiplier = 5.25, SkillAoERadius = 35,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Abyssal Shadows", PassiveType = "DamagePct", PassiveValue = 0.20,
-		PrimaryColor = Color3.fromRGB(24, 28, 48), AccentColor = Color3.fromRGB(132, 92, 232),
-	}),
-	makeUnit({
-		Id = "JJK_Yuji", Name = "Yuji Itadori", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuji",
-		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Yuji_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 5, EvolutionGoldCost = 420000,
-		BaseHP = 2240, BaseDamage = 540, BaseSpeed = 22, CritRate = 0.16, CritDamage = 1.80,
-		SkillName = "Black Flash", SkillTarget = "Single", SkillMultiplier = 4.50, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Sparks of Black", PassiveType = "CritRate", PassiveValue = 0.08,
-		PrimaryColor = Color3.fromRGB(224, 78, 92), AccentColor = Color3.fromRGB(32, 24, 38),
-	}),
-	makeUnit({
-		Id = "JJK_Yuji_Evo", Name = "Yuji (Awakened Shrine)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuji",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = "JJK_Yuji_Evo2", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 12, EvolutionGoldCost = 1200000,
-		BaseHP = 4100, BaseDamage = 1020, BaseSpeed = 24, CritRate = 0.22, CritDamage = 2.00,
-		SkillName = "Soul Dismantle Black Flash", SkillTarget = "Single", SkillMultiplier = 6.75, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Consecutive Black Flash", PassiveType = "CritRate", PassiveValue = 0.14,
-		PrimaryColor = Color3.fromRGB(242, 68, 86), AccentColor = Color3.fromRGB(255, 198, 212),
-	}),
-	makeUnit({
-		Id = "JJK_Yuji_Evo2", Name = "Yuji (Awakened Modulo)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuji",
-		Rarity = "Epic", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 6400, BaseDamage = 1650, BaseSpeed = 26, CritRate = 0.27, CritDamage = 2.20,
-		SkillName = "Modulo Shrine Black Flash", SkillTarget = "Single", SkillMultiplier = 9.20, SkillAoERadius = 0,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Soul Resonance Awakening", PassiveType = "CritRate", PassiveValue = 0.20,
-		PrimaryColor = Color3.fromRGB(255, 58, 92), AccentColor = Color3.fromRGB(255, 224, 148),
-	}),
-	makeUnit({
-		Id = "JJK_Yuta", Name = "Yuta Okkotsu", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuta",
-		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Yuta_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 10, EvolutionGoldCost = 950000,
-		BaseHP = 3650, BaseDamage = 980, BaseSpeed = 23, CritRate = 0.18, CritDamage = 1.85,
-		SkillName = "Pure Love Beam", SkillTarget = "AoE", SkillMultiplier = 4.80, SkillAoERadius = 34,
-		SkillHealPercent = 0.04, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Boundless Cursed Energy", PassiveType = "DamagePct", PassiveValue = 0.16,
-		PrimaryColor = Color3.fromRGB(238, 240, 248), AccentColor = Color3.fromRGB(168, 72, 232),
-	}),
-	makeUnit({
-		Id = "JJK_Yuta_Evo", Name = "Yuta (Rika Manifested)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Yuta",
-		Rarity = "Legendary", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 6800, BaseDamage = 1860, BaseSpeed = 25, CritRate = 0.22, CritDamage = 2.00,
-		SkillName = "Authentic Mutual Love", SkillTarget = "AoE", SkillMultiplier = 7.20, SkillAoERadius = 38,
-		SkillHealPercent = 0.07, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Queen of Curses", PassiveType = "DamagePct", PassiveValue = 0.25,
-		PrimaryColor = Color3.fromRGB(255, 255, 255), AccentColor = Color3.fromRGB(198, 92, 255),
-	}),
-	makeUnit({
-		Id = "JJK_Gojo", Name = "Satoru Gojo", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Gojo",
+		Id = "Muzan", Name = "Muzan", Series = "Multiverse", CharacterKey = "Muzan",
 		Rarity = "Mythical", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Gojo_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 18, EvolutionGoldCost = 2100000,
-		BaseHP = 6900, BaseDamage = 1920, BaseSpeed = 25, CritRate = 0.20, CritDamage = 1.95,
-		SkillName = "Hollow Purple", SkillTarget = "AoE", SkillMultiplier = 6.20, SkillAoERadius = 42, SkillDuration = 4.00,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 1580, BaseDamage = 348, BaseSpeed = 23, CritRate = 0.17, CritDamage = 1.86,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Six Eyes Infinity", PassiveType = "DamagePct", PassiveValue = 0.20,
-		PrimaryColor = Color3.fromRGB(54, 152, 245), AccentColor = Color3.fromRGB(186, 78, 255),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(34, 26, 42), AccentColor = Color3.fromRGB(220, 38, 78),
 	}),
 	makeUnit({
-		Id = "JJK_Gojo_Evo", Name = "Gojo (Unlimited Void)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Gojo",
-		Rarity = "Mythical", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = "JJK_Gojo_Evo2", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 30, EvolutionGoldCost = 5000000,
-		BaseHP = 12800, BaseDamage = 3680, BaseSpeed = 28, CritRate = 0.26, CritDamage = 2.15,
-		SkillName = "Unlimited Hollow Purple", SkillTarget = "AoE", SkillMultiplier = 9.30, SkillAoERadius = 56, SkillDuration = 3.80,
+		Id = "Akainu", Name = "Akainu", Series = "OnePiece", CharacterKey = "Akainu",
+		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 940, BaseDamage = 210, BaseSpeed = 20, CritRate = 0.14, CritDamage = 1.76,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Honored One", PassiveType = "DamagePct", PassiveValue = 0.32,
-		PrimaryColor = Color3.fromRGB(110, 206, 255), AccentColor = Color3.fromRGB(218, 128, 255),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(198, 38, 38), AccentColor = Color3.fromRGB(255, 116, 32),
 	}),
 	makeUnit({
-		Id = "JJK_Gojo_Evo2", Name = "Gojo (Endless)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Gojo",
-		Rarity = "Mythical", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 21500, BaseDamage = 6400, BaseSpeed = 30, CritRate = 0.32, CritDamage = 2.40,
-		SkillName = "Domain Expansion: Unlimited Void", SkillTarget = "AoE", SkillMultiplier = 12.60, SkillAoERadius = 64, SkillDuration = 5.80,
-		SkillHealPercent = nil, SkillStunSec = 2.5, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Limitless Transcendence", PassiveType = "DamagePct", PassiveValue = 0.44,
-		PrimaryColor = Color3.fromRGB(145, 224, 255), AccentColor = Color3.fromRGB(238, 168, 255),
+		Id = "Garou", Name = "Garou", Series = "Multiverse", CharacterKey = "Garou",
+		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 880, BaseDamage = 212, BaseSpeed = 23, CritRate = 0.16, CritDamage = 1.78,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(36, 38, 52), AccentColor = Color3.fromRGB(96, 182, 255),
 	}),
 	makeUnit({
-		Id = "JJK_Sukuna", Name = "Ryomen Sukuna", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Sukuna",
+		Id = "Saitama", Name = "Saitama", Series = "Multiverse", CharacterKey = "Saitama",
 		Rarity = "Secret", IsEvolvedForm = false, IsBaseIndexUnit = true,
-		EvolvesTo = "JJK_Sukuna_Evo", EvolutionMaterial = "CursedFinger", EvolutionMaterialCount = 30, EvolutionGoldCost = 4500000,
-		BaseHP = 13200, BaseDamage = 3550, BaseSpeed = 24, CritRate = 0.22, CritDamage = 2.05,
-		SkillName = "Malevolent Shrine", SkillTarget = "AoE", SkillMultiplier = 8.80, SkillAoERadius = 42,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = 0.35, SkillBleedSec = 4,
-		PassiveName = "King of Curses", PassiveType = "DamagePct", PassiveValue = 0.26,
-		PrimaryColor = Color3.fromRGB(188, 38, 52), AccentColor = Color3.fromRGB(255, 86, 108),
-	}),
-	makeUnit({
-		Id = "JJK_Sukuna_Evo", Name = "Sukuna (Heian True Form)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Sukuna",
-		Rarity = "Secret", IsEvolvedForm = true, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 24500, BaseDamage = 6850, BaseSpeed = 27, CritRate = 0.28, CritDamage = 2.30,
-		SkillName = "World Cutting Dismantle", SkillTarget = "AoE", SkillMultiplier = 12.80, SkillAoERadius = 48,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = 0.50, SkillBleedSec = 5,
-		PassiveName = "Calamity Incarnate", PassiveType = "DamagePct", PassiveValue = 0.40,
-		PrimaryColor = Color3.fromRGB(212, 24, 42), AccentColor = Color3.fromRGB(255, 168, 68),
-	}),
-
-	-- ================= 3 WORLD CRAFT UNITS =================
-	makeUnit({
-		Id = "DB_Vegito_Craft", Name = "Vegito Blue (Craft)", WorldId = "DragonBall", CharacterKey = "DB_Vegito_Craft",
-		Rarity = "Craft", IsEvolvedForm = false, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 3400, BaseDamage = 880, BaseSpeed = 24, CritRate = 0.22, CritDamage = 2.05,
-		SkillName = "Final Kamehameha", SkillTarget = "AoE", SkillMultiplier = 8.40, SkillAoERadius = 40,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 2700, BaseDamage = 600, BaseSpeed = 25, CritRate = 0.22, CritDamage = 2.05,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Potara Fusion", PassiveType = "DamagePct", PassiveValue = 0.28,
-		PrimaryColor = Color3.fromRGB(48, 168, 255), AccentColor = Color3.fromRGB(255, 212, 68),
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(245, 206, 46), AccentColor = Color3.fromRGB(220, 42, 42),
 	}),
 	makeUnit({
-		Id = "OP_Roger_Craft", Name = "Gol D. Roger (Craft)", WorldId = "OnePiece", CharacterKey = "OP_Roger_Craft",
-		Rarity = "Craft", IsEvolvedForm = false, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 7800, BaseDamage = 2150, BaseSpeed = 25, CritRate = 0.24, CritDamage = 2.10,
-		SkillName = "Pirate King Kamusari", SkillTarget = "AoE", SkillMultiplier = 9.20, SkillAoERadius = 42,
-		SkillHealPercent = nil, SkillStunSec = 1.2, SkillBleedPercent = nil, SkillBleedSec = nil,
-		PassiveName = "Will of D.", PassiveType = "DamagePct", PassiveValue = 0.32,
-		PrimaryColor = Color3.fromRGB(212, 54, 54), AccentColor = Color3.fromRGB(255, 206, 72),
+		Id = "ZeroTwo", Name = "Zero Two", Series = "Multiverse", CharacterKey = "ZeroTwo",
+		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 340, BaseDamage = 72, BaseSpeed = 20, CritRate = 0.10, CritDamage = 1.60,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(224, 48, 72), AccentColor = Color3.fromRGB(255, 168, 198),
 	}),
 	makeUnit({
-		Id = "JJK_Toji_Craft", Name = "Toji Fushiguro (Craft)", WorldId = "JujutsuKaisen", CharacterKey = "JJK_Toji_Craft",
-		Rarity = "Craft", IsEvolvedForm = false, IsBaseIndexUnit = false,
-		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionGoldCost = nil,
-		BaseHP = 18500, BaseDamage = 5200, BaseSpeed = 28, CritRate = 0.28, CritDamage = 2.25,
-		SkillName = "Inverted Spear Blitz", SkillTarget = "AoE", SkillMultiplier = 10.60, SkillAoERadius = 44,
-		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = 0.35, SkillBleedSec = 4,
-		PassiveName = "Heavenly Restriction", PassiveType = "CritDamage", PassiveValue = 0.35,
-		PrimaryColor = Color3.fromRGB(48, 52, 64), AccentColor = Color3.fromRGB(168, 224, 255),
+		Id = "Genos", Name = "Genos", Series = "Multiverse", CharacterKey = "Genos",
+		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 335, BaseDamage = 76, BaseSpeed = 20, CritRate = 0.11, CritDamage = 1.62,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(48, 54, 68), AccentColor = Color3.fromRGB(255, 186, 48),
+	}),
+	makeUnit({
+		Id = "Gon", Name = "Gon", Series = "Multiverse", CharacterKey = "Gon",
+		Rarity = "Uncommon", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 225, BaseDamage = 45, BaseSpeed = 19, CritRate = 0.08, CritDamage = 1.55,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(52, 176, 86), AccentColor = Color3.fromRGB(245, 196, 54),
+	}),
+	makeUnit({
+		Id = "Killua", Name = "Killua", Series = "Multiverse", CharacterKey = "Killua",
+		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 505, BaseDamage = 128, BaseSpeed = 23, CritRate = 0.14, CritDamage = 1.70,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(124, 204, 255), AccentColor = Color3.fromRGB(232, 240, 255),
+	}),
+	makeUnit({
+		Id = "MrSatan", Name = "Mr. Satan", Series = "DragonBall", CharacterKey = "MrSatan",
+		Rarity = "Common", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 160, BaseDamage = 26, BaseSpeed = 16, CritRate = 0.06, CritDamage = 1.50,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(156, 78, 52), AccentColor = Color3.fromRGB(238, 198, 72),
+	}),
+	makeUnit({
+		Id = "MajinBuu", Name = "Majin Buu", Series = "DragonBall", CharacterKey = "MajinBuu",
+		Rarity = "Legendary", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 960, BaseDamage = 198, BaseSpeed = 21, CritRate = 0.14, CritDamage = 1.75,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(245, 148, 192), AccentColor = Color3.fromRGB(242, 244, 250),
+	}),
+	makeUnit({
+		Id = "Choso", Name = "Choso", Series = "JujutsuKaisen", CharacterKey = "Choso",
+		Rarity = "Rare", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 355, BaseDamage = 75, BaseSpeed = 19, CritRate = 0.10, CritDamage = 1.62,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(148, 28, 42), AccentColor = Color3.fromRGB(232, 216, 196),
+	}),
+	makeUnit({
+		Id = "KanekiKen", Name = "Kaneki Ken", Series = "Multiverse", CharacterKey = "KanekiKen",
+		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
+		EvolvesTo = nil, EvolutionMaterial = nil, EvolutionMaterialCount = nil, EvolutionCoinCost = nil,
+		BaseHP = 525, BaseDamage = 125, BaseSpeed = 21, CritRate = 0.13, CritDamage = 1.68,
+		SkillName = "Basic Strike", SkillTarget = "Single", SkillMultiplier = 1.50, SkillAoERadius = 0, SkillDuration = 1.00,
+		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
+		PassiveName = "Battle Spirit", PassiveType = "DamagePct", PassiveValue = 0.05,
+		PrimaryColor = Color3.fromRGB(32, 32, 42), AccentColor = Color3.fromRGB(216, 38, 52),
 	}),
 }
 
@@ -713,72 +386,28 @@ for _, u in ipairs(unitList) do
 	GameConfig.Units[u.Name] = u
 end
 
-GameConfig.CraftRecipes = {
-	DragonBall = {
-		ResultUnitId = "DB_Vegito_Craft",
-		RequiredMythicalCount = 4,
-		RequiredTrialShards = 150,
-		RequiredRaidShards = 40,
-		RequiredMaterialId = "SaiyanCore",
-		RequiredMaterialCount = 20,
-		GoldCost = 300000,
-	},
-	OnePiece = {
-		ResultUnitId = "OP_Roger_Craft",
-		RequiredMythicalCount = 4,
-		RequiredTrialShards = 300,
-		RequiredRaidShards = 85,
-		RequiredMaterialId = "HakiCrystal",
-		RequiredMaterialCount = 20,
-		GoldCost = 1200000,
-	},
-	JujutsuKaisen = {
-		ResultUnitId = "JJK_Toji_Craft",
-		RequiredMythicalCount = 4,
-		RequiredTrialShards = 500,
-		RequiredRaidShards = 150,
-		RequiredMaterialId = "CursedFinger",
-		RequiredMaterialCount = 20,
-		GoldCost = 4000000,
-	},
+GameConfig.CraftRecipes = {}
+
+GameConfig.SecretExchange = {
+	Sukuna = { ResultUnitId = "Sukuna", MaterialId = "CursedFinger", MaterialCount = 55, TowerCoinCost = 950000 },
+	Saitama = { ResultUnitId = "Saitama", MaterialId = "SaiyanCore", MaterialCount = 55, TowerCoinCost = 950000 },
 }
 
 GameConfig.Gacha = {
-	Eggs = {
-		DragonBall = {
-			WorldId = "DragonBall" :: Types.WorldId,
-			DisplayName = "Saiyan Pod Summon",
-			GemCost = 50,
-			GoldCost = 250,
-			Position = Vector3.new(1625, 5, -52),
-		},
-		OnePiece = {
-			WorldId = "OnePiece" :: Types.WorldId,
-			DisplayName = "Devil Fruit Summon",
-			GemCost = 80,
-			GoldCost = 4500,
-			Position = Vector3.new(4218, 5, -18),
-		},
-		JujutsuKaisen = {
-			WorldId = "JujutsuKaisen" :: Types.WorldId,
-			DisplayName = "Cursed Seal Summon",
-			GemCost = 120,
-			GoldCost = 75000,
-			Position = Vector3.new(5118, 5, -18),
-		},
-	},
+	HourlyBannerRarities = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical" } :: { Types.Rarity },
+	GemCostSingle = 50,
+	GemCostMulti = 450, -- 10x roll for 9x price
 	RarityWeights = {
-		{ Rarity = "Common" :: Types.Rarity, Weight = 52.0 },
-		{ Rarity = "Uncommon" :: Types.Rarity, Weight = 25.0 },
-		{ Rarity = "Rare" :: Types.Rarity, Weight = 14.0 },
-		{ Rarity = "Epic" :: Types.Rarity, Weight = 6.5 },
-		{ Rarity = "Legendary" :: Types.Rarity, Weight = 2.0 },
-		{ Rarity = "Mythical" :: Types.Rarity, Weight = 0.45 },
-		{ Rarity = "Secret" :: Types.Rarity, Weight = 0.05 }, -- Secret NEVER uses pity
+		{ Rarity = "Common" :: Types.Rarity, Weight = 45.0 },
+		{ Rarity = "Uncommon" :: Types.Rarity, Weight = 30.0 },
+		{ Rarity = "Rare" :: Types.Rarity, Weight = 15.0 },
+		{ Rarity = "Epic" :: Types.Rarity, Weight = 7.0 },
+		{ Rarity = "Legendary" :: Types.Rarity, Weight = 2.3 },
+		{ Rarity = "Mythical" :: Types.Rarity, Weight = 0.7 },
 	},
 	PityThresholds = {
-		Legendary = 50,
-		Mythical = 250,
+		Legendary = 40,
+		Mythical = 180,
 	},
 	PotentialWeights = {
 		{ Rank = "D" :: Types.RankTier, Weight = 40.0 },
@@ -800,224 +429,419 @@ GameConfig.Gacha = {
 		{ Rank = "S" :: Types.RankTier, Weight = 10.0 },
 	},
 	PotentialTransferCosts = {
-		Common = { Gold = 2500, MaterialId = "IronOre", MaterialCount = 5 },
-		Uncommon = { Gold = 7500, MaterialId = "IronOre", MaterialCount = 10 },
-		Rare = { Gold = 20000, MaterialId = "MythrilOre", MaterialCount = 8 },
-		Epic = { Gold = 65000, MaterialId = "MythrilOre", MaterialCount = 18 },
-		Legendary = { Gold = 180000, MaterialId = "CelestialOre", MaterialCount = 12 },
-		Mythical = { Gold = 450000, MaterialId = "CelestialOre", MaterialCount = 25 },
-		Secret = { Gold = 950000, MaterialId = "CelestialOre", MaterialCount = 40 },
-		Craft = { Gold = 950000, MaterialId = "CelestialOre", MaterialCount = 40 },
+		Common = { TowerCoin = 1500, MaterialId = "CopperOre", MaterialCount = 5 },
+		Uncommon = { TowerCoin = 4000, MaterialId = "IronOre", MaterialCount = 8 },
+		Rare = { TowerCoin = 12000, MaterialId = "MythrilOre", MaterialCount = 8 },
+		Epic = { TowerCoin = 35000, MaterialId = "MythrilOre", MaterialCount = 15 },
+		Legendary = { TowerCoin = 95000, MaterialId = "CelestialOre", MaterialCount = 12 },
+		Mythical = { TowerCoin = 220000, MaterialId = "CelestialOre", MaterialCount = 24 },
+		Secret = { TowerCoin = 450000, MaterialId = "VoidCrystal", MaterialCount = 30 },
+		Craft = { TowerCoin = 450000, MaterialId = "VoidCrystal", MaterialCount = 30 },
 	},
-	FeedEssenceValue = 250,
-	BaseFeedUnitEXP = {
+	UnitSalvageValues = {
 		Common = 120,
-		Uncommon = 260,
-		Rare = 600,
-		Epic = 1400,
-		Legendary = 3500,
-		Mythical = 9000,
-		Secret = 20000,
-		Craft = 20000,
-	},
+		Uncommon = 280,
+		Rare = 750,
+		Epic = 2200,
+		Legendary = 7500,
+		Mythical = 22000,
+		Secret = 60000,
+		Craft = 60000,
+	} :: { [Types.Rarity]: number },
 }
 
-GameConfig.CommanderSkills = {
-	HealShield = {
-		Id = "HealShield" :: Types.CommanderSkillId,
-		Name = "Sacred Recovery & Aegis",
-		Description = "Heals alive units for 35% Max HP and grants a 25% temporary shield.",
-		CooldownSeconds = 35,
-		HealPercent = 0.35,
-		ShieldPercent = 0.25,
-		DurationSeconds = 10,
-	},
-	RageBuff = {
-		Id = "RageBuff" :: Types.CommanderSkillId,
-		Name = "Commander Overdrive",
-		Description = "Boosts entire squad Damage and Attack Speed by 50% for 9s.",
-		CooldownSeconds = 40,
-		DamageBonus = 0.50,
-		SpeedBonus = 0.50,
-		DurationSeconds = 9, -- Within 8-10s spec
-	},
-	ShockwaveStun = {
-		Id = "ShockwaveStun" :: Types.CommanderSkillId,
-		Name = "Multiverse Shockwave",
-		Description = "Stuns all nearby enemies & Bosses within 45 studs for 2.5s.",
-		CooldownSeconds = 30,
-		Radius = 45,
-		StunSeconds = 2.5, -- Within 2-3s spec
-	},
+GameConfig.SoulTower = {
+	MaxLevel = 60,
+	MilestoneMaterials = {
+		[15] = { MaterialId = "SaiyanCore", Amount = 2 },
+		[30] = { MaterialId = "HakiCrystal", Amount = 3 },
+		[45] = { MaterialId = "CursedFinger", Amount = 4 },
+	} :: { [number]: { MaterialId: string, Amount: number } },
 }
 
+function GameConfig.SoulTower.GetUpgradeCost(currentLevel: number): (number, string?, number)
+	local lvl = math.max(1, math.floor(currentLevel))
+	local coinCost = TowerCurves.UpgradeCoin(lvl)
+	local mat = GameConfig.SoulTower.MilestoneMaterials[lvl]
+	if mat then
+		return coinCost, mat.MaterialId, mat.Amount
+	end
+	return coinCost, nil, 0
+end
+
+-- 3 Mine Zones unlocking every 20 Tower Floors (Floor 1, Floor 21, Floor 41)
 GameConfig.Mining = {
+	RaritySpeedMultiplier = {
+		Common = 1.00,
+		Uncommon = 1.15,
+		Rare = 1.35,
+		Epic = 1.60,
+		Legendary = 1.90,
+		Mythical = 2.25,
+		Secret = 2.75,
+		Craft = 2.75,
+	} :: { [string]: number },
+	MaxStorageLevel = 10,
+	MaxSpeedLevel = 10,
+	MaxSlotLevel = 4, -- Starts at 2 slots, upgrades up to 5 worker units per zone
 	Zones = {
 		[1] = {
 			ZoneIndex = 1,
-			Name = "Surface Copper Vein",
-			UnlockGold = 0,
-			RequiredPickaxeLevel = 1,
-			Center = Vector3.new(0, 5, 1380),
-			Nodes = {
-				{ NodeId = "Z1_N1", OreId = "CopperOre", Position = Vector3.new(-20, 4, 1380) },
-				{ NodeId = "Z1_N2", OreId = "CopperOre", Position = Vector3.new(0, 4, 1385) },
-				{ NodeId = "Z1_N3", OreId = "CopperOre", Position = Vector3.new(20, 4, 1380) },
-				{ NodeId = "Z1_N4", OreId = "IronOre", Position = Vector3.new(10, 4, 1370) },
+			Name = "Iron Depths (Floor 1+)",
+			UnlockFloor = 1,
+			UnlockTowerCoin = 0,
+			SpawnPosition = Vector3.new(-6000, 5, 1360),
+			Ores = {
+				{ OreId = "CopperOre", BasePerMinPerUnit = 3.0, Color = Color3.fromRGB(196, 118, 68) },
+				{ OreId = "IronOre", BasePerMinPerUnit = 1.8, Color = Color3.fromRGB(158, 168, 182) },
+			},
+			NodePositions = {
+				Vector3.new(-6022, 4, 1385),
+				Vector3.new(-6007, 4, 1392),
+				Vector3.new(-5992, 4, 1392),
+				Vector3.new(-5978, 4, 1385),
+				Vector3.new(-6000, 4, 1372),
 			},
 		},
 		[2] = {
 			ZoneIndex = 2,
-			Name = "Iron Cavern",
-			UnlockGold = 25000,
-			RequiredPickaxeLevel = 2,
-			Center = Vector3.new(0, 5, 1435),
-			Nodes = {
-				{ NodeId = "Z2_N1", OreId = "IronOre", Position = Vector3.new(-22, 4, 1435) },
-				{ NodeId = "Z2_N2", OreId = "IronOre", Position = Vector3.new(0, 4, 1440) },
-				{ NodeId = "Z2_N3", OreId = "IronOre", Position = Vector3.new(22, 4, 1435) },
-				{ NodeId = "Z2_N4", OreId = "MythrilOre", Position = Vector3.new(-8, 4, 1425) },
+			Name = "Mythril Gorge (Floor 21+)",
+			UnlockFloor = 21,
+			UnlockTowerCoin = 15000,
+			SpawnPosition = Vector3.new(-6000, 5, 1520),
+			Ores = {
+				{ OreId = "MythrilOre", BasePerMinPerUnit = 2.6, Color = Color3.fromRGB(78, 196, 224) },
+				{ OreId = "CobaltOre", BasePerMinPerUnit = 1.4, Color = Color3.fromRGB(88, 128, 255) },
+			},
+			NodePositions = {
+				Vector3.new(-6022, 4, 1545),
+				Vector3.new(-6007, 4, 1552),
+				Vector3.new(-5992, 4, 1552),
+				Vector3.new(-5978, 4, 1545),
+				Vector3.new(-6000, 4, 1532),
 			},
 		},
 		[3] = {
 			ZoneIndex = 3,
-			Name = "Mythril Depths",
-			UnlockGold = 300000,
-			RequiredPickaxeLevel = 4,
-			Center = Vector3.new(0, 5, 1490),
-			Nodes = {
-				{ NodeId = "Z3_N1", OreId = "MythrilOre", Position = Vector3.new(-22, 4, 1490) },
-				{ NodeId = "Z3_N2", OreId = "MythrilOre", Position = Vector3.new(0, 4, 1495) },
-				{ NodeId = "Z3_N3", OreId = "MythrilOre", Position = Vector3.new(22, 4, 1490) },
-				{ NodeId = "Z3_N4", OreId = "CelestialOre", Position = Vector3.new(12, 4, 1480) },
+			Name = "Void Abyss (Floor 41+)",
+			UnlockFloor = 41,
+			UnlockTowerCoin = 110000,
+			SpawnPosition = Vector3.new(-6000, 5, 1680),
+			Ores = {
+				{ OreId = "CelestialOre", BasePerMinPerUnit = 2.2, Color = Color3.fromRGB(224, 138, 255) },
+				{ OreId = "VoidCrystal", BasePerMinPerUnit = 1.1, Color = Color3.fromRGB(168, 56, 235) },
 			},
-		},
-		[4] = {
-			ZoneIndex = 4,
-			Name = "Celestial Core Abyss",
-			UnlockGold = 2500000,
-			RequiredPickaxeLevel = 7,
-			Center = Vector3.new(0, 5, 1545),
-			Nodes = {
-				{ NodeId = "Z4_N1", OreId = "CelestialOre", Position = Vector3.new(-22, 4, 1545) },
-				{ NodeId = "Z4_N2", OreId = "CelestialOre", Position = Vector3.new(0, 4, 1550) },
-				{ NodeId = "Z4_N3", OreId = "CelestialOre", Position = Vector3.new(22, 4, 1545) },
-				{ NodeId = "Z4_N4", OreId = "CelestialOre", Position = Vector3.new(-10, 4, 1535) },
+			NodePositions = {
+				Vector3.new(-6022, 4, 1705),
+				Vector3.new(-6007, 4, 1712),
+				Vector3.new(-5992, 4, 1712),
+				Vector3.new(-5978, 4, 1705),
+				Vector3.new(-6000, 4, 1692),
 			},
 		},
 	},
 	Ores = {
-		CopperOre = { Name = "Copper Ore", BaseYield = 2, RareDropOre = "IronOre", RareChance = 0.15, GoldBonus = 30, Color = Color3.fromRGB(196, 118, 68) },
-		IronOre = { Name = "Iron Ore", BaseYield = 2, RareDropOre = "MythrilOre", RareChance = 0.15, GoldBonus = 120, Color = Color3.fromRGB(158, 168, 182) },
-		MythrilOre = { Name = "Mythril Ore", BaseYield = 2, RareDropOre = "CelestialOre", RareChance = 0.14, GoldBonus = 600, Color = Color3.fromRGB(78, 196, 224) },
-		CelestialOre = { Name = "Celestial Ore", BaseYield = 2, RareDropOre = "CelestialOre", RareChance = 0.25, GoldBonus = 2400, Color = Color3.fromRGB(224, 138, 255) },
-	},
-	Pickaxes = {
-		[1] = { Level = 1, Name = "Stone Pickaxe", YieldMultiplier = 1.0, RareBonus = 0.00, UpgradeGold = 0 },
-		[2] = { Level = 2, Name = "Copper Pickaxe", YieldMultiplier = 1.2, RareBonus = 0.03, UpgradeGold = 5000 },
-		[3] = { Level = 3, Name = "Iron Pickaxe", YieldMultiplier = 1.4, RareBonus = 0.06, UpgradeGold = 18000 },
-		[4] = { Level = 4, Name = "Steel Pickaxe", YieldMultiplier = 1.7, RareBonus = 0.10, UpgradeGold = 65000 },
-		[5] = { Level = 5, Name = "Mythril Pickaxe", YieldMultiplier = 2.0, RareBonus = 0.14, UpgradeGold = 180000 },
-		[6] = { Level = 6, Name = "Obsidian Pickaxe", YieldMultiplier = 2.4, RareBonus = 0.18, UpgradeGold = 450000 },
-		[7] = { Level = 7, Name = "Starlight Pickaxe", YieldMultiplier = 2.9, RareBonus = 0.22, UpgradeGold = 1100000 },
-		[8] = { Level = 8, Name = "Dragonbone Pickaxe", YieldMultiplier = 3.5, RareBonus = 0.26, UpgradeGold = 2800000 },
-		[9] = { Level = 9, Name = "Void Crystal Pickaxe", YieldMultiplier = 4.2, RareBonus = 0.30, UpgradeGold = 6500000 },
-		[10] = { Level = 10, Name = "Multiverse Drill", YieldMultiplier = 5.0, RareBonus = 0.35, UpgradeGold = 15000000 },
+		CopperOre = { Name = "Copper Ore", Tier = 1, Color = Color3.fromRGB(196, 118, 68) },
+		IronOre = { Name = "Iron Ore", Tier = 1, Color = Color3.fromRGB(158, 168, 182) },
+		MythrilOre = { Name = "Mythril Ore", Tier = 2, Color = Color3.fromRGB(78, 196, 224) },
+		CobaltOre = { Name = "Cobalt Ore", Tier = 2, Color = Color3.fromRGB(88, 128, 255) },
+		CelestialOre = { Name = "Celestial Ore", Tier = 3, Color = Color3.fromRGB(224, 138, 255) },
+		VoidCrystal = { Name = "Void Crystal", Tier = 3, Color = Color3.fromRGB(168, 56, 235) },
 	},
 }
 
+function GameConfig.Mining.GetZoneSlotCap(slotLevel: number): number
+	return math.clamp(1 + math.max(1, math.floor(slotLevel)), 2, 5)
+end
+
+function GameConfig.Mining.GetZoneStorageCap(zoneIndex: number, storageLevel: number): number
+	local base = if zoneIndex == 1 then 80 elseif zoneIndex == 2 then 70 else 60
+	return base + (math.max(1, math.floor(storageLevel)) - 1) * 45
+end
+
+function GameConfig.Mining.GetSpeedMultiplier(speedLevel: number): number
+	return 1 + (math.max(1, math.floor(speedLevel)) - 1) * 0.25
+end
+
+function GameConfig.Mining.GetUpgradeCost(zoneIndex: number, statType: string, currentLevel: number): number
+	local tierMult = if zoneIndex == 1 then 1 elseif zoneIndex == 2 then 4.5 else 16
+	local base = if statType == "SlotLevel" then 2500 elseif statType == "StorageLevel" then 1200 else 1500
+	return math.floor(base * tierMult * (1.55 ^ (math.max(1, currentLevel) - 1)))
+end
+
+GameConfig.Consumables = {
+	LuckPotion_30m = { Name = "Fortune Draught", DurationSec = 1800, Target = "Self" },
+	DamagePotion_30m = { Name = "Battle Draught", DurationSec = 1800, Target = "Self" },
+	CoinPotion_30m = { Name = "Prosperity Draught", DurationSec = 1800, Target = "Self" },
+	SwiftnessElixir_30m = { Name = "Swiftness Elixir", DurationSec = 1800, Target = "Self" },
+	BossSlayerTonic_30m = { Name = "Boss Slayer Tonic", DurationSec = 1800, Target = "Self" },
+	ForgeProtectionScroll = { Name = "Forge Protection Scroll", Target = "Equipment" },
+	StatRerollCrystal = { Name = "Stat Reroll Crystal", Target = "Unit" },
+	PotentialScroll = { Name = "Potential Scroll", Target = "Unit" },
+	BattleDropPack_Fire = { Name = "Inferno Drop Pack (+3)", Target = "BattleSupply" },
+	BattleDropPack_Frost = { Name = "Glacier Drop Pack (+3)", Target = "BattleSupply" },
+	BattleDropPack_Storm = { Name = "Storm Energy Pack (+3)", Target = "BattleSupply" },
+	ChapterSupplyCrate = { Name = "Chapter Supply Crate", Target = "Crate" },
+	BossRelicCrate = { Name = "Boss Relic Crate", Target = "Crate" },
+} :: Types.Consumables
+
+-- Three craftable slots (Weapon, Necklace, Relic).
 GameConfig.Forge = {
-	ForgeCost = {
-		Gold = 1200, -- TowerCoin cost
-		Materials = {
-			CopperOre = 6,
-			IronOre = 3,
+	SavedSlots = { "Weapon", "Necklace", "Relic" } :: { Types.EquipmentSlot },
+	Slots = { "Weapon", "Necklace", "Relic" } :: { Types.EquipmentSlot },
+	MaxForgeLevel = 30,
+	ForgeLevelStatBonusPerLevel = 0.05, -- +5% Base Stat per Forge Level
+	MaterialTiers = {
+		[1] = {
+			Tier = 1,
+			Name = "Tier 1 (Iron & Copper)",
+			RequiredForgeLevel = 1,
+			RequiredTowerFloor = 1,
+			TowerCoinCost = 1800,
+			PrimaryOre = "CopperOre",
+			SecondaryOre = "IronOre",
+			CraftMaterials = { CopperOre = 10, IronOre = 6 } :: { [string]: number },
+			ForgeXP = 25,
+			SalvageTowerCoin = 750,
+			SalvageOreId = "CopperOre",
+			SalvageOreCount = 4,
+			Templates = {
+				Weapon = { EquipId = "Wep_T1_IronBlade", Name = "Forged Iron Blade", BaseStat = 45 },
+				Necklace = { EquipId = "Neck_T1_CopperCharm", Name = "Copper Rune Charm", BaseStat = 35 },
+				Relic = { EquipId = "Relic_T1_BloodVial", Name = "Blood Vial", BaseStat = 30 },
+			} :: { [Types.EquipmentSlot]: { EquipId: string, Name: string, BaseStat: number } },
+		},
+		[2] = {
+			Tier = 2,
+			Name = "Tier 2 (Mythril & Cobalt)",
+			RequiredForgeLevel = 3,
+			RequiredTowerFloor = 21,
+			TowerCoinCost = 14000,
+			PrimaryOre = "MythrilOre",
+			SecondaryOre = "CobaltOre",
+			CraftMaterials = { MythrilOre = 12, CobaltOre = 8 } :: { [string]: number },
+			ForgeXP = 65,
+			SalvageTowerCoin = 5500,
+			SalvageOreId = "MythrilOre",
+			SalvageOreCount = 5,
+			Templates = {
+				Weapon = { EquipId = "Wep_T2_MythrilCleaver", Name = "Mythril Soul Cleaver", BaseStat = 155 },
+				Necklace = { EquipId = "Neck_T2_MythrilPendant", Name = "Mythril Spirit Pendant", BaseStat = 120 },
+				Relic = { EquipId = "Relic_T2_Bastion", Name = "Bastion Seal", BaseStat = 95 },
+			} :: { [Types.EquipmentSlot]: { EquipId: string, Name: string, BaseStat: number } },
+		},
+		[3] = {
+			Tier = 3,
+			Name = "Tier 3 (Celestial & Void)",
+			RequiredForgeLevel = 6,
+			RequiredTowerFloor = 41,
+			TowerCoinCost = 85000,
+			PrimaryOre = "CelestialOre",
+			SecondaryOre = "VoidCrystal",
+			CraftMaterials = { CelestialOre = 14, VoidCrystal = 8 } :: { [string]: number },
+			ForgeXP = 150,
+			SalvageTowerCoin = 32000,
+			SalvageOreId = "CelestialOre",
+			SalvageOreCount = 6,
+			Templates = {
+				Weapon = { EquipId = "Wep_T3_CelestialEdge", Name = "Celestial Void Edge", BaseStat = 420 },
+				Necklace = { EquipId = "Neck_T3_VoidHeart", Name = "Void Sovereign Heart", BaseStat = 320 },
+				Relic = { EquipId = "Relic_T3_StarDial", Name = "Star Dial", BaseStat = 260 },
+			} :: { [Types.EquipmentSlot]: { EquipId: string, Name: string, BaseStat: number } },
 		},
 	},
-	-- Simplified Equipment: 2 slots only (Weapon & Armor), NO rarity tiers
-	Slots = { "Weapon", "Armor" } :: { Types.EquipmentSlot },
-	EquipmentTemplates = {
-		Weapon = {
-			Standard = { EquipId = "Wep_Standard_Blade", Name = "Tower Forged Blade", BaseStat = 45 },
-		},
-		Armor = {
-			Standard = { EquipId = "Arm_Standard_Plate", Name = "Tower Forged Armor", BaseStat = 220 },
-		},
-	},
-	SalvageReturns = {
-		Standard = { Gold = 600, MaterialId = "CopperOre", MaterialCount = 3 },
-		Rare = { Gold = 600, MaterialId = "CopperOre", MaterialCount = 3 },
-		Epic = { Gold = 1200, MaterialId = "IronOre", MaterialCount = 4 },
-		Mythical = { Gold = 2500, MaterialId = "MythrilOre", MaterialCount = 5 },
+	NecklaceEffects = {
+		{ Id = "Neck_Vampiric", Name = "Lifesteal Edge", DamagePct = 0.08, HPPct = 0.00, CritRateBonus = 0.00 },
+		{ Id = "Neck_Precision", Name = "Eagle Precision", DamagePct = 0.04, HPPct = 0.00, CritRateBonus = 0.08 },
+		{ Id = "Neck_Vitality", Name = "Titan Heart", DamagePct = 0.00, HPPct = 0.18, CritRateBonus = 0.00 },
+		{ Id = "Neck_Berserker", Name = "Berserk Crest", DamagePct = 0.15, HPPct = 0.05, CritRateBonus = 0.04 },
 	},
 	Hammers = {
-		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10, RankUpBonus = 0 },
-		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 22, RankUpBonus = 0 },
-		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (No Drop)", SuccessBonus = 0, RankUpBonus = 0 },
+		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10 },
+		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 20 },
+		AstralHammer = { Id = "AstralHammer", Name = "Astral Forge Hammer", SuccessBonus = 35 },
 	},
-	EnhanceCosts = {
-		[0] = { Gold = 300, OreId = "CopperOre", OreCount = 2 },
-		[1] = { Gold = 550, OreId = "CopperOre", OreCount = 3 },
-		[2] = { Gold = 900, OreId = "CopperOre", OreCount = 5 },
-		[3] = { Gold = 1500, OreId = "IronOre", OreCount = 3 },
-		[4] = { Gold = 2400, OreId = "IronOre", OreCount = 5 },
-		[5] = { Gold = 3800, OreId = "MythrilOre", OreCount = 3 },
-		[6] = { Gold = 5600, OreId = "MythrilOre", OreCount = 5 },
-		[7] = { Gold = 8500, OreId = "CelestialOre", OreCount = 3 },
-		[8] = { Gold = 13000, OreId = "CelestialOre", OreCount = 5 },
-		[9] = { Gold = 20000, OreId = "CelestialOre", OreCount = 8 },
+	-- +0 -> +7 Base Enhance Costs (multiplied by Tier multiplier & uses item's own Tier Ores)
+	EnhanceBaseCosts = {
+		[0] = { BaseTowerCoin = 900, PrimaryOreCount = 3, SecondaryOreCount = 1 },
+		[1] = { BaseTowerCoin = 1600, PrimaryOreCount = 5, SecondaryOreCount = 2 },
+		[2] = { BaseTowerCoin = 2800, PrimaryOreCount = 7, SecondaryOreCount = 3 },
+		[3] = { BaseTowerCoin = 5000, PrimaryOreCount = 10, SecondaryOreCount = 5 },
+		[4] = { BaseTowerCoin = 8800, PrimaryOreCount = 14, SecondaryOreCount = 7 },
+		[5] = { BaseTowerCoin = 15000, PrimaryOreCount = 18, SecondaryOreCount = 10 },
+		[6] = { BaseTowerCoin = 26000, PrimaryOreCount = 24, SecondaryOreCount = 14 },
 	},
-	-- Simplified 3-Outcome Enhance Matrix (+0 -> +10): Success / Maintain / MinusOne (0% Destroyed)
+	EnhanceTierCoinMultiplier = {
+		[1] = 1.0,
+		[2] = 3.5,
+		[3] = 10.0,
+	},
+	-- Strictly 3 outcomes (+0 -> +7): Fail (-1), Maintain (0), Success (+1)
 	EnhanceMatrix = {
-		[0] = { Destroyed = 0, MinusOne = 0,  Maintain = 15, Success = 85, RankUp = 0 },
-		[1] = { Destroyed = 0, MinusOne = 0,  Maintain = 20, Success = 80, RankUp = 0 },
-		[2] = { Destroyed = 0, MinusOne = 0,  Maintain = 25, Success = 75, RankUp = 0 },
-		[3] = { Destroyed = 0, MinusOne = 15, Maintain = 25, Success = 60, RankUp = 0 },
-		[4] = { Destroyed = 0, MinusOne = 20, Maintain = 25, Success = 55, RankUp = 0 },
-		[5] = { Destroyed = 0, MinusOne = 25, Maintain = 30, Success = 45, RankUp = 0 },
-		[6] = { Destroyed = 0, MinusOne = 30, Maintain = 30, Success = 40, RankUp = 0 },
-		[7] = { Destroyed = 0, MinusOne = 35, Maintain = 30, Success = 35, RankUp = 0 },
-		[8] = { Destroyed = 0, MinusOne = 40, Maintain = 32, Success = 28, RankUp = 0 },
-		[9] = { Destroyed = 0, MinusOne = 45, Maintain = 33, Success = 22, RankUp = 0 },
+		[0] = { Fail = 0, Maintain = 10, Success = 90 },
+		[1] = { Fail = 0, Maintain = 20, Success = 80 },
+		[2] = { Fail = 10, Maintain = 25, Success = 65 },
+		[3] = { Fail = 18, Maintain = 30, Success = 52 },
+		[4] = { Fail = 26, Maintain = 32, Success = 42 },
+		[5] = { Fail = 34, Maintain = 34, Success = 32 },
+		[6] = { Fail = 42, Maintain = 36, Success = 22 },
 	},
 }
 
-GameConfig.Dungeon = {
-	Trial = {
-		DurationSeconds = 1500, -- 25 minutes total
-		BaseWaveEnemyHP = 600,
-		BaseWaveEnemyDamage = 28,
-		WaveGrowthFactor = 1.24,
-		EnemiesPerWave = 5,
-		ShardsPerWaveBase = 4,
+function GameConfig.Forge.GetRequiredForgeXP(forgeLevel: number): number
+	return math.floor(80 * (1.28 ^ (math.max(1, forgeLevel) - 1)))
+end
+
+function GameConfig.Forge.GetEnhanceCost(tier: number, enhanceLevel: number): { TowerCoin: number, PrimaryOreId: string, PrimaryOreCount: number, SecondaryOreId: string, SecondaryOreCount: number }?
+	local tierCfg = GameConfig.Forge.MaterialTiers[tier]
+	local lvlCfg = GameConfig.Forge.EnhanceBaseCosts[enhanceLevel]
+	if not tierCfg or not lvlCfg then
+		return nil
+	end
+	local coinMult = GameConfig.Forge.EnhanceTierCoinMultiplier[tier] or 1.0
+	return {
+		TowerCoin = math.floor(lvlCfg.BaseTowerCoin * coinMult + 0.5),
+		PrimaryOreId = tierCfg.PrimaryOre,
+		PrimaryOreCount = lvlCfg.PrimaryOreCount,
+		SecondaryOreId = tierCfg.SecondaryOre,
+		SecondaryOreCount = lvlCfg.SecondaryOreCount,
+	}
+end
+
+-- Endless Tactical Tower (v1 Floors 1 -> 60)
+GameConfig.Tower = {
+	MaxFloor = 60,
+	BossInterval = 15,
+	Checkpoints = { 1, 16, 31, 46 },
+	Grid = {
+		Rows = 6,
+		Cols = 10,
+		PlayerMaxCol = 5,
+		TileSize = 6.5,
 	},
-	TrialShop = {
-		RaidTicket = { Id = "RaidTicket", Name = "Raid Entry Ticket", CostTrialShards = 25, Type = "Currency", Key = "RaidTickets", Amount = 1 },
-		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", CostTrialShards = 40, Type = "Material", Key = "IronHammer", Amount = 1 },
-		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", CostTrialShards = 90, Type = "Material", Key = "MasterHammer", Amount = 1 },
-		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer", CostTrialShards = 120, Type = "Material", Key = "ProtectionHammer", Amount = 1 },
-		ExpEssencePack = { Id = "ExpEssencePack", Name = "EXP Essence (x10)", CostTrialShards = 35, Type = "Currency", Key = "ExpEssence", Amount = 10 },
+	RoomWeights = {
+		Monster = 62,
+		Event = 23,
+		TreasureChallenge = 15,
 	},
-	Raid = {
-		DurationSeconds = 600, -- 10 minutes
-		TicketCost = 1,
-		Difficulties = {
-			Normal = { Name = "Normal", HPMult = 1.0, DamageMult = 1.0, ShardMult = 1.0, MaterialBonus = 1 },
-			Nightmare = { Name = "Nightmare", HPMult = 2.4, DamageMult = 1.65, ShardMult = 2.2, MaterialBonus = 3 },
+	ObstacleLayouts = {
+		{
+			Id = "TwinPillars",
+			Name = "Twin Obsidian Pillars",
+			Cells = { { Row = 2, Col = 4 }, { Row = 5, Col = 4 }, { Row = 2, Col = 7 }, { Row = 5, Col = 7 } },
 		},
-		WorldBosses = {
-			DragonBall = { BossId = "Raid_Frieza_Golden", Name = "Golden Frieza Raid", BaseHP = 35000, BaseDamage = 110, BaseRaidShards = 25, EvoMaterial = "SaiyanCore" },
-			OnePiece = { BossId = "Raid_BigMom_Soul", Name = "Big Mom Soul Raid", BaseHP = 520000, BaseDamage = 480, BaseRaidShards = 55, EvoMaterial = "HakiCrystal" },
-			JujutsuKaisen = { BossId = "Raid_Kenjaku_Merger", Name = "Kenjaku Merger Raid", BaseHP = 6500000, BaseDamage = 1900, BaseRaidShards = 110, EvoMaterial = "CursedFinger" },
+		{
+			Id = "CenterMonolith",
+			Name = "Central Monolith",
+			Cells = { { Row = 3, Col = 5 }, { Row = 4, Col = 5 }, { Row = 3, Col = 6 }, { Row = 4, Col = 6 } },
 		},
+		{
+			Id = "ChokepointGate",
+			Name = "Ancient Chokepoint",
+			Cells = { { Row = 1, Col = 5 }, { Row = 2, Col = 5 }, { Row = 5, Col = 5 }, { Row = 6, Col = 5 } },
+		},
+		{
+			Id = "DiagonalCover",
+			Name = "Diagonal Ruins",
+			Cells = { { Row = 2, Col = 3 }, { Row = 3, Col = 5 }, { Row = 4, Col = 6 }, { Row = 5, Col = 8 } },
+		},
+		{
+			Id = "SplitBarricades",
+			Name = "Split Barricades",
+			Cells = { { Row = 1, Col = 4 }, { Row = 3, Col = 4 }, { Row = 4, Col = 7 }, { Row = 6, Col = 7 } },
+		},
+		{
+			Id = "FortressCorners",
+			Name = "Bastion Corners",
+			Cells = { { Row = 1, Col = 5 }, { Row = 6, Col = 5 }, { Row = 2, Col = 8 }, { Row = 5, Col = 8 } },
+		},
+		{
+			Id = "CrossMaze",
+			Name = "Shattered Cross",
+			Cells = { { Row = 2, Col = 5 }, { Row = 5, Col = 5 }, { Row = 3, Col = 3 }, { Row = 4, Col = 8 } },
+		},
+		{
+			Id = "SideFlanks",
+			Name = "Flank Walls",
+			Cells = { { Row = 1, Col = 3 }, { Row = 1, Col = 6 }, { Row = 6, Col = 3 }, { Row = 6, Col = 6 } },
+		},
+	},
+	Bosses = {
+		[15] = {
+			BossId = "Boss_IronComet", Name = "Iron Comet", Series = "DragonBall", Color = GameConfig.SeriesInfo.DragonBall.Color,
+			BonusTowerCoin = 2500, BonusGems = 15, EvoMaterial = "SaiyanCore", EvoMaterialCount = 2,
+			SecretDropUnitId = "Saitama", SecretDropChance = 0.001,
+		},
+		[30] = {
+			BossId = "Boss_TideMarshal", Name = "Tide Marshal", Series = "OnePiece", Color = GameConfig.SeriesInfo.OnePiece.Color,
+			BonusTowerCoin = 7500, BonusGems = 30, EvoMaterial = "HakiCrystal", EvoMaterialCount = 3,
+			SecretDropUnitId = "Sukuna", SecretDropChance = 0.002,
+		},
+		[45] = {
+			BossId = "Boss_VeilKeeper", Name = "Veil Keeper", Series = "JujutsuKaisen", Color = GameConfig.SeriesInfo.JujutsuKaisen.Color,
+			BonusTowerCoin = 16000, BonusGems = 45, EvoMaterial = "CursedFinger", EvoMaterialCount = 4,
+			SecretDropUnitId = "Sukuna", SecretDropChance = 0.0035,
+		},
+		[60] = {
+			BossId = "Boss_StarEater", Name = "Star Eater", Series = "Multiverse", Color = GameConfig.SeriesInfo.Multiverse.Color,
+			BonusTowerCoin = 32000, BonusGems = 70, EvoMaterial = "CursedFinger", EvoMaterialCount = 5,
+			SecretDropUnitId = "Saitama", SecretDropChance = 0.005,
+		},
+	} :: { [number]: Types.TowerBoss },
+	Events = {
+		{ Id = "BlessingShrine", Name = "Ancient Blessing Shrine", Category = "Buff", Description = "Choose 1 of 3 permanent run blessings for this climb." },
+		{ Id = "ArcaneGridTiles", Name = "Arcane Grid Tiles", Category = "Tactical", Description = "Next floor spawns 2 empowered Rune Tiles (+60% DMG / +50% HP)." },
+		{ Id = "PhantomAlly", Name = "Phantom Reinforcements", Category = "Tactical", Description = "Borrow a temporary Mythical ally (+1 extra slot) for 3 floors." },
+		{ Id = "HyperchargeSeal", Name = "Hypercharge Seal", Category = "Tactical", Description = "Ultimates charge 2x faster (4 attacks instead of 8) for 3 floors." },
+		{ Id = "SiegeBreaker", Name = "Siege Breaker Sanctuary", Category = "Tactical", Description = "Units strike over obstacles and gain +25% AoE for 5 floors." },
+		{ Id = "WanderingMerchant", Name = "Wandering Merchant", Category = "Economy", Description = "Spend TowerCoin on discounted run buffs, ores, or Gems." },
+		{ Id = "HiddenCrystalVein", Name = "Hidden Crystal Vein", Category = "Economy", Description = "Harvest a cluster of high-tier Mine ores & TowerCoin." },
+		{ Id = "MysteryVault", Name = "3-Chest Mystery Vault", Category = "Economy", Description = "Pick 1 of 3 locked chests (Copper, Silver, or risky Gold)." },
+		{ Id = "NomadBlacksmith", Name = "Nomad Blacksmith", Category = "Economy", Description = "Free guaranteed +1 Enhance (max +7) on an equipped item, or gain ores." },
+		{ Id = "CoinFountain", Name = "TowerCoin Fountain", Category = "Economy", Description = "Toss TowerCoin for a chance at 2x-3x TowerCoin, Gems, or a buff." },
+		{ Id = "CursedAltar", Name = "Cursed Altar", Category = "Risk", Description = "Accept a 3-floor curse (stronger enemies or fewer tiles) for Gems + huge buff." },
+		{ Id = "MimicAmbush", Name = "Mimic Ambush", Category = "Risk", Description = "A disguised chest erupts into an Elite Mimic! Defeat it for 2x loot." },
+		{ Id = "SuddenDeath", Name = "Sudden Death Arena", Category = "Risk", Description = "20s blitz: both sides deal +100% damage. Win for a large Gem payout." },
+		{ Id = "WheelOfFate", Name = "Wheel of Fate", Category = "Risk", Description = "Spin free for Gems, TowerCoin, Ores, or a forced Elite duel." },
+		{ Id = "PactOfGreed", Name = "Pact of Greed", Category = "Risk", Description = "Lose 25% Max HP for 3 floors to gain +150% TowerCoin drops." },
+		{ Id = "RiftSummonGate", Name = "Rift Summon Gate", Category = "Special", Description = "Pay TowerCoin or Gems for a chance at a Secret or Rare-Mythical Unit." },
+		{ Id = "MirrorDuel", Name = "Mirror Illusion Duel", Category = "Special", Description = "Battle shadow clones of your own squad for Gems & Evolution materials." },
+		{ Id = "SpeedBlitz", Name = "15s Speed Blitz", Category = "Special", Description = "Clear a swarm in 15 seconds to earn scaling TowerCoin & Gems." },
+		{ Id = "SoulEcho", Name = "Soul Echo Pedestal", Category = "Special", Description = "Gain +10 temporary Soul Tower Levels for the rest of this climb." },
+		{ Id = "LoneWolfTrial", Name = "Lone Wolf Statue", Category = "Special", Description = "Fight the next floor with max 2 Units for 3x rewards, or take safe coins." },
 	},
 }
+
+function GameConfig.Tower.BuildEnemyPools(): { [Types.AnimeSeries]: { string } }
+	local pools: { [Types.AnimeSeries]: { string } } = {}
+	for series in GameConfig.SeriesInfo do
+		pools[series] = {}
+	end
+	for id, def in GameConfig.Units do
+		local pool = pools[def.Series]
+		if pool and def.Id == id and def.IsBaseIndexUnit and not def.IsEvolvedForm then
+			table.insert(pool, id)
+		end
+	end
+	for _, pool in pools do
+		table.sort(pool)
+	end
+	return pools
+end
+
+function GameConfig.Tower.GetFloorEnemyStats(floor: number, roomType: Types.TowerRoomType): (number, number, number)
+	return TowerCurves.GetFloorEnemyStats(floor, roomType)
+end
+
+function GameConfig.Tower.GetFloorClearRewards(floor: number, roomType: Types.TowerRoomType): (number, number)
+	return TowerCurves.GetFloorClearRewards(floor, roomType)
+end
 
 GameConfig.Achievements = {
 	Playtime = {
 		Branch = "Playtime" :: Types.AchievementBranch,
 		Title = "Veteran Timekeeper",
-		RewardStatLabel = "Gacha Luck Bonus",
+		RewardStatLabel = "Banner Luck Bonus",
 		Tiers = {
 			{ Threshold = 600, BonusValue = 0.05, GemsReward = 50 },
 			{ Threshold = 3600, BonusValue = 0.12, GemsReward = 150 },
@@ -1026,7 +850,7 @@ GameConfig.Achievements = {
 	},
 	Kills = {
 		Branch = "Kills" :: Types.AchievementBranch,
-		Title = "Multiverse Slayer",
+		Title = "Tower Slayer",
 		RewardStatLabel = "Global Squad Damage",
 		Tiers = {
 			{ Threshold = 50, BonusValue = 0.05, GemsReward = 50 },
@@ -1034,118 +858,108 @@ GameConfig.Achievements = {
 			{ Threshold = 1500, BonusValue = 0.25, GemsReward = 450 },
 		},
 	},
-	Trial = {
-		Branch = "Trial" :: Types.AchievementBranch,
+	TowerFloor = {
+		Branch = "TowerFloor" :: Types.AchievementBranch,
 		Title = "Tower Conqueror",
-		RewardStatLabel = "Extra Squad Slots + Speed + Egg Speed + Commander Skill Lv",
+		RewardStatLabel = "TowerCoin Drop Bonus",
 		Tiers = {
-			{ Threshold = 5, BonusValue = 1, SpeedBonus = 0.08, EggSpeedBonus = 0.10, GemsReward = 100 },  -- +1 Squad Slot
-			{ Threshold = 15, BonusValue = 1, SpeedBonus = 0.16, EggSpeedBonus = 0.20, GemsReward = 250 }, -- +1 Squad Slot
-			{ Threshold = 30, BonusValue = 2, SpeedBonus = 0.25, EggSpeedBonus = 0.35, GemsReward = 600 }, -- +2 Squad Slots
+			{ Threshold = 15, BonusValue = 0.10, GemsReward = 120 },
+			{ Threshold = 30, BonusValue = 0.22, GemsReward = 260 },
+			{ Threshold = 60, BonusValue = 0.40, GemsReward = 650 },
 		},
 	},
-	Eggs = {
-		Branch = "Eggs" :: Types.AchievementBranch,
+	Summons = {
+		Branch = "Summons" :: Types.AchievementBranch,
 		Title = "Grand Summoner",
-		RewardStatLabel = "Unit Bag Capacity + Egg Open Speed",
+		RewardStatLabel = "Unit Bag Capacity",
 		Tiers = {
-			{ Threshold = 50, BagBonus = 25, EggSpeedBonus = 0.10, GemsReward = 50 },
-			{ Threshold = 300, BagBonus = 75, EggSpeedBonus = 0.22, GemsReward = 150 },
-			{ Threshold = 1500, BagBonus = 150, EggSpeedBonus = 0.40, GemsReward = 450 },
+			{ Threshold = 25, BagBonus = 25, GemsReward = 50 },
+			{ Threshold = 150, BagBonus = 75, GemsReward = 150 },
+			{ Threshold = 600, BagBonus = 150, GemsReward = 450 },
 		},
 	},
-	Raids = {
-		Branch = "Raids" :: Types.AchievementBranch,
-		Title = "Raid Vanguard",
-		RewardStatLabel = "Bonus Raid Shards %",
+	TowerBosses = {
+		Branch = "TowerBosses" :: Types.AchievementBranch,
+		Title = "Boss Vanguard",
+		RewardStatLabel = "Squad Max HP %",
 		Tiers = {
-			{ Threshold = 3, BonusValue = 0.15, GemsReward = 75 },
-			{ Threshold = 15, BonusValue = 0.35, GemsReward = 225 },
-			{ Threshold = 50, BonusValue = 0.70, GemsReward = 600 },
+			{ Threshold = 3, BonusValue = 0.08, GemsReward = 90 },
+			{ Threshold = 12, BonusValue = 0.18, GemsReward = 240 },
+			{ Threshold = 35, BonusValue = 0.35, GemsReward = 600 },
+		},
+	},
+	UnitIndex = {
+		Branch = "UnitIndex" :: Types.AchievementBranch,
+		Title = "Unit Collector",
+		RewardStatLabel = "Global Squad DMG & HP",
+		Tiers = {
+			{ Threshold = 5, BonusValue = 0.05, GemsReward = 100 },
+			{ Threshold = 12, BonusValue = 0.12, GemsReward = 250 },
+			{ Threshold = 20, BonusValue = 0.20, GemsReward = 500 },
+			{ Threshold = 26, BonusValue = 0.35, GemsReward = 1000 },
 		},
 	},
 }
 
 GameConfig.Monetization = {
-	GroupId = 0, -- Replace with live Roblox Group ID before publishing
+	GroupId = 0,
 	Gamepasses = {
-		GP_ExtraSquadSlots = { Key = "GP_ExtraSquadSlots", GamepassId = 100001, Name = "+2 Squad Slots", Robux = 399, Description = "Carry +2 additional Units in your Active Squad." },
-		GP_RemoteEggAndMulti = { Key = "GP_RemoteEggAndMulti", GamepassId = 100002, Name = "Remote UI & 3x Egg Open", Robux = 449, Description = "Open Eggs from anywhere via UI and hatch 3x faster." },
-		GP_LuckyMiner = { Key = "GP_LuckyMiner", GamepassId = 100003, Name = "Lucky Miner", Robux = 249, Description = "2x Rare Ore drop chance in Crystal Mine." },
-		GP_FastTeleportVIP = { Key = "GP_FastTeleportVIP", GamepassId = 100004, Name = "Instant Teleport VIP", Robux = 149, Description = "Instant Teleport across all unlocked Worlds & Lobby." },
-		GP_AutoClick = { Key = "GP_AutoClick", GamepassId = 100005, Name = "Auto-Click", Robux = 199, Description = "Unlocks the Auto-Click toggle button for automatic continuous combat clicks." },
+		GP_ExtraSquadSlots = { Key = "GP_ExtraSquadSlots", GamepassId = 100001, Name = "+1 Squad Slot", Robux = 399, Description = "Deploy 5 Units instead of 4 on the Tower Tactical Grid." },
+		GP_RemoteEggAndMulti = { Key = "GP_RemoteEggAndMulti", GamepassId = 100002, Name = "Remote Summon & Multi", Robux = 449, Description = "Open Hourly Banner anywhere and summon 10x faster." },
+		GP_LuckyMiner = { Key = "GP_LuckyMiner", GamepassId = 100003, Name = "Lucky Harvester", Robux = 249, Description = "1.5x Raid Material & AFK Dispatch yield (fair boost)." },
 	},
 	DevProducts = {
-		DP_ShopMythicUnit = { Key = "DP_ShopMythicUnit", ProductId = 200001, Name = "Special Mythic Bundle (Goku)", Robux = 799, GrantUnitId = "DB_Goku" },
+		DP_ShopMythicUnit = { Key = "DP_ShopMythicUnit", ProductId = 200001, Name = "Special Mythic Bundle (Goku)", Robux = 799, GrantUnitId = "Goku" },
 		DP_LuckPotion30m = { Key = "DP_LuckPotion30m", ProductId = 200002, Name = "2x Luck Potion (30m)", Robux = 99, BuffKey = "LuckBuff", BonusValue = 1.0, DurationSec = 1800 },
 		DP_DamagePotion30m = { Key = "DP_DamagePotion30m", ProductId = 200003, Name = "2x Damage Potion (30m)", Robux = 99, BuffKey = "DamageBuff", BonusValue = 1.0, DurationSec = 1800 },
-		DP_InstantRevive = { Key = "DP_InstantRevive", ProductId = 200004, Name = "Instant Squad Revive", Robux = 49 },
 		DP_ServerBuff15m = { Key = "DP_ServerBuff15m", ProductId = 200005, Name = "Server-Wide +50% Luck & Damage (15m)", Robux = 299, DurationSec = 900 },
-		DP_ResourceBundle = { Key = "DP_ResourceBundle", ProductId = 200006, Name = "Starter Resource Pack", Robux = 199, Gold = 100000, Gems = 500, ExpEssence = 30 },
-		DP_ProtectionHammerPack = { Key = "DP_ProtectionHammerPack", ProductId = 200007, Name = "3x Protection Hammer", Robux = 149, MaterialId = "ProtectionHammer", Amount = 3 },
+		DP_ResourceBundle = { Key = "DP_ResourceBundle", ProductId = 200006, Name = "Starter Tower Pack", Robux = 199, TowerCoin = 50000, Gems = 500 },
 		DP_ResetPotentialBPlus = { Key = "DP_ResetPotentialBPlus", ProductId = 200008, Name = "Guaranteed B+ Potential Reset (Max 5/day)", Robux = 2000 },
 	},
 }
 
 GameConfig.Retention = {
 	DailyLoginRewards = {
-		[1] = { Gold = 5000, Gems = 50, ExpEssence = 5 },
-		[2] = { Gold = 12000, Gems = 80, MaterialId = "IronOre", MaterialCount = 10 },
-		[3] = { Gold = 25000, Gems = 120, RaidTickets = 1 },
-		[4] = { Gold = 45000, Gems = 160, ExpEssence = 15 },
-		[5] = { Gold = 80000, Gems = 220, MaterialId = "IronHammer", MaterialCount = 2 },
-		[6] = { Gold = 150000, Gems = 300, RaidTickets = 2 },
-		[7] = { Gold = 350000, Gems = 600, MaterialId = "ProtectionHammer", MaterialCount = 1 },
+		[1] = { TowerCoin = 2500, Gems = 60 },
+		[2] = { TowerCoin = 5500, Gems = 90, MaterialId = "IronOre", MaterialCount = 12 },
+		[3] = { TowerCoin = 10000, Gems = 130, MaterialId = "IronHammer", MaterialCount = 1 },
+		[4] = { TowerCoin = 18000, Gems = 175, MaterialId = "MythrilOre", MaterialCount = 10 },
+		[5] = { TowerCoin = 32000, Gems = 240, MaterialId = "IronHammer", MaterialCount = 2 },
+		[6] = { TowerCoin = 55000, Gems = 320, MaterialId = "CelestialOre", MaterialCount = 8 },
+		[7] = { TowerCoin = 120000, Gems = 650, MaterialId = "MasterHammer", MaterialCount = 1 },
 	},
 	OnlineMilestones = {
-		[1] = { Seconds = 300, Gold = 3000, Gems = 30 },
-		[2] = { Seconds = 900, Gold = 8000, Gems = 60 },
-		[3] = { Seconds = 1800, Gold = 18000, Gems = 100, ExpEssence = 5 },
-		[4] = { Seconds = 2700, Gold = 35000, Gems = 150, RaidTickets = 1 },
-		[5] = { Seconds = 3600, Gold = 65000, Gems = 220, MaterialId = "IronHammer", MaterialCount = 1 },
-		[6] = { Seconds = 5400, Gold = 120000, Gems = 400, MaterialId = "ProtectionHammer", MaterialCount = 1 },
+		[1] = { Seconds = 300, TowerCoin = 1500, Gems = 40 },
+		[2] = { Seconds = 900, TowerCoin = 4000, Gems = 75 },
+		[3] = { Seconds = 1800, TowerCoin = 9000, Gems = 120, MaterialId = "CopperOre", MaterialCount = 15 },
+		[4] = { Seconds = 2700, TowerCoin = 16000, Gems = 175, MaterialId = "MythrilOre", MaterialCount = 10 },
+		[5] = { Seconds = 3600, TowerCoin = 28000, Gems = 250, MaterialId = "IronHammer", MaterialCount = 1 },
+		[6] = { Seconds = 5400, TowerCoin = 55000, Gems = 450, MaterialId = "MasterHammer", MaterialCount = 1 },
 	},
 	Codes = {
-		RELEASE2026 = { Gold = 10000, Gems = 150, ExpEssence = 10, Description = "Launch Celebration" },
-		MULTIVERSE = { Gold = 25000, Gems = 250, RaidTickets = 1, Description = "Squad Launch Bonus" },
-		THIENMENH = { Gold = 15000, Gems = 200, MaterialId = "IronHammer", MaterialCount = 1, Description = "Potential S Blessing" },
-		ANIMEV1 = { Gold = 30000, Gems = 300, ExpEssence = 15, Description = "Alpha v1.0 Code" },
-		TEST1TY = { Gold = 1000000000, Description = "Test Summon 1B Gold" },
+		RELEASE2026 = { TowerCoin = 10000, Gems = 200, Description = "Tower v2 Launch" },
+		TOWERV2 = { TowerCoin = 25000, Gems = 350, MaterialId = "IronHammer", MaterialCount = 1, Description = "Tower Overhaul Gift" },
+		THIENMENH = { TowerCoin = 15000, Gems = 200, MaterialId = "IronHammer", MaterialCount = 1, Description = "Potential S Blessing" },
 		ANGUYET = {
-			Gold = 999999999,
+			TowerCoin = 999999999,
 			Gems = 999999,
-			ExpEssence = 9999,
-			RaidTickets = 99,
-			TrialShards = 99999,
-			RaidShards = 99999,
 			UnlockAllDevTestKit = true,
-			Description = "Full Tester Kit (All Units, Gear, Materials, Worlds, Achievements & Passes)",
-		},
-		["1"] = {
-			Gold = 999999999,
-			Gems = 999999,
-			ExpEssence = 9999,
-			RaidTickets = 99,
-			TrialShards = 99999,
-			RaidShards = 99999,
-			UnlockAllDevTestKit = true,
-			Description = "Full Tester Kit (All Units, Gear, Materials, Worlds, Achievements & Passes)",
+			Description = "Full Tester Kit (100% Items, All Units, +7 Tier3 Gear & Relics, Forge Lv30, Mine 1-3, Tower 60, Soul Lv60 & Passes)",
 		},
 	},
 	GroupReward = {
-		Gold = 15000,
+		TowerCoin = 12000,
 		Gems = 200,
-		ExpEssence = 10,
 	},
 	UpdateLog = {
 		{
-			Version = "v1.0 Alpha",
-			Date = "2026-11-18",
+			Version = "v2.0 Tower Overhaul",
+			Date = "2026-11-29",
 			Highlights = {
-				"3 Anime Worlds (Dragon Ball, One Piece, Jujutsu Kaisen) with 27 Base Units + 15 Evolved + 3 Craft Units.",
-				"S-Rank Destiny Aura & Evolution Altar for S-Potential Level 50 Units.",
-				"Crystal Mine (4 Zones), Forge & +10 Equipment Enhancing with Protection Hammers.",
-				"25m Trial Tower, 10m Co-op Raid, 5 Achievement Branches & 3 Lobby Leaderboards.",
+				"New Tactical Tower Core Mode (Floors 1-60): Free 6x10 Grid, Obstacles, Isometric 45-60 deg Camera & Direct View!",
+				"20 Randomized Event Floors, Treasure Challenge Rooms & Boss Chests every 15 Floors.",
+				"Dual Economy (TowerCoin & Gems), Rarity-less Forge (+0 to +7, 2 Slots), and 3 Idle/3D Mine Zones every 20 Floors.",
+				"Hourly Rotating 6-Unit Banner, Soul Tower Global Unit Leveling, and Secret Boss Drops.",
 			},
 		},
 	},
@@ -1189,61 +1003,32 @@ export type UnitCatalogAppearance = {
 }
 
 local unitCatalogPresets: { UnitCatalogAppearance } = {
-	-- WORLD 1: DRAGON BALL (15)
-	{ Name = "Krillin", UnitId = "DB_Krillin", SkinRGB = { 255, 204, 153 }, AssetIds = { 104645564461966, 2256407279, 14342198314 } },
-	{ Name = "Master Roshi", UnitId = "DB_Yamcha", SkinRGB = { 245, 195, 145 }, AssetIds = { 118877114093347, 14861199916, 9352486466, 75884664222506 } },
-	{ Name = "Tien Shinhan", UnitId = "DB_Tien", SkinRGB = { 255, 204, 153 }, AssetIds = { 18235028558, 108254121204028, 117852005267350, 104245420056725 } },
-	{ Name = "Piccolo", UnitId = "DB_Piccolo", SkinRGB = { 108, 173, 86 }, AssetIds = { 91466637719574, 127092871579933, 73175159878234 } },
-	{ Name = "Son Gohan", UnitId = "DB_Gohan", SkinRGB = { 255, 204, 153 }, AssetIds = { 97272390057900, 18554751184, 120452184814646 } },
-	{ Name = "Trunks", UnitId = "DB_Trunks", SkinRGB = { 255, 204, 153 }, AssetIds = { 120591732592777, 91121901346089, 122741087434917 } },
-	{ Name = "Vegeta", UnitId = "DB_Vegeta", SkinRGB = { 255, 204, 153 }, AssetIds = { 127092653544317, 85674925186178, 14666096813 } },
-	{ Name = "Son Goku", UnitId = "DB_Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 82333180216925, 96497381305117, 71990683757339 } },
-	{ Name = "Broly", UnitId = "DB_Broly", SkinRGB = { 255, 204, 153 }, HeightScale = 1.15, WidthScale = 1.15, DepthScale = 1.15, AssetIds = { 138938039783482, 136336763181916, 124212180467933 } },
-	{ Name = "Gohan (Beast)", UnitId = "DB_Gohan_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 79470120760095, 84868846124832 } },
-	{ Name = "Trunks (SSJ Rage)", UnitId = "DB_Trunks_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 127025134248415, 126220863912942, 122741087434917 } },
-	{ Name = "Vegeta (Ultra Ego)", UnitId = "DB_Vegeta_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 72562462931884, 114826025641330 } },
-	{ Name = "Goku (True Ultra Instinct)", UnitId = "DB_Goku_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 82445422806109, 137185727086294 } },
-	{ Name = "Broly (Full Power LSSJ)", UnitId = "DB_Broly_Evo", SkinRGB = { 255, 204, 153 }, HeightScale = 1.30, WidthScale = 1.30, DepthScale = 1.25, AssetIds = { 14865845244, 18988448056, 106515549983807, 139989671600496 } },
-	{ Name = "Vegito Blue (Craft)", UnitId = "DB_Vegito_Craft", SkinRGB = { 255, 204, 153 }, AssetIds = { 119242370276615, 14874733938 } },
-
-	-- WORLD 2: ONE PIECE (15)
-	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 145, 96, 58 }, HeightScale = 0.68, WidthScale = 0.72, DepthScale = 0.72, HeadScale = 1.15, AssetIds = { 18310774732, 10110954459, 99848092054973, 15536737169, 11286830654, 14931847423, 127793625735770 } },
-	{ Name = "Usopp", UnitId = "OP_Usopp", SkinRGB = { 224, 172, 125 }, AssetIds = { 99618248423107, 18432111231, 78283132764712, 129904806290606 } },
-	{ Name = "Nami", UnitId = "OP_Nami", SkinRGB = { 255, 214, 175 }, AssetIds = { 111479297799485, 13831317509, 113766154629598 } },
-	{ Name = "Vinsmoke Sanji", UnitId = "OP_Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 120554445799423, 96638229183657, 11866221970, 11866165737 } },
-	{ Name = "Roronoa Zoro", UnitId = "OP_Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 106015270969672, 123980084419632, 93867718711908 } },
-	{ Name = "Trafalgar Law", UnitId = "OP_Law", SkinRGB = { 245, 204, 165 }, AssetIds = { 18431191930, 18490481214, 11711377231, 8407882432, 16158423028 } },
-	{ Name = "Shanks", UnitId = "OP_Shanks", SkinRGB = { 245, 195, 145 }, AssetIds = { 76695117442647, 71402746564964 } },
-	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 127186147980443, 11287069795, 5985245189 } },
-	{ Name = "Kaido", UnitId = "OP_Kaido", SkinRGB = { 236, 198, 172 }, HeightScale = 1.25, WidthScale = 1.25, DepthScale = 1.20, AssetIds = { 10519756986, 10519690736, 73548455410574, 18298053359, 14074918576 } },
-	{ Name = "Zoro (King of Hell)", UnitId = "OP_Zoro_Evo", SkinRGB = { 245, 195, 145 }, AssetIds = { 92409624012659, 130107925566093 } },
-	{ Name = "Law (K-Room Awakened)", UnitId = "OP_Law_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 17315737685, 114573891727126, 18431191930, 18490481214 } },
-	{ Name = "Shanks (Emperor Peak)", UnitId = "OP_Shanks_Evo", SkinRGB = { 245, 195, 145 }, AssetIds = { 76695117442647, 71402746564964, 92229436283263 } },
-	{ Name = "Luffy (Gear 5 Nika)", UnitId = "OP_Luffy_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 97973319336436, 123205686489747, 18310260076 } },
-	{ Name = "Kaido (Flame Dragon)", UnitId = "OP_Kaido_Evo", SkinRGB = { 98, 152, 198 }, HeightScale = 1.32, WidthScale = 1.28, DepthScale = 1.22, HeadScale = 1.20, HideHead = true, AssetIds = { 13393860119, 13394386185, 122775735616582, 73548455410574 } },
-	{ Name = "Gol D. Roger (Craft)", UnitId = "OP_Roger_Craft", SkinRGB = { 245, 195, 145 }, AssetIds = { 129497413098312, 139646340082898 } },
-
-	-- WORLD 3: JUJUTSU KAISEN (20)
-	{ Name = "Maki Zenin", UnitId = "JJK_Miwa", SkinRGB = { 255, 214, 175 }, AssetIds = { 78126951622973, 71090545949787, 121924921438425 } },
-	{ Name = "Maki Zenin (Awakened)", UnitId = "JJK_Miwa_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 73652389755439, 83919080623443 } },
-	{ Name = "Panda", UnitId = "JJK_Panda", SkinRGB = { 245, 245, 245 }, HeightScale = 1.10, WidthScale = 1.25, DepthScale = 1.20, AssetIds = { 113006153719065 } },
-	{ Name = "Nobara Kugisaki", UnitId = "JJK_Nobara", SkinRGB = { 255, 214, 175 }, AssetIds = { 134543629288297, 73954877805551 } },
-	{ Name = "Nobara Kugisaki (Resonance)", UnitId = "JJK_Nobara_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 124225809098917, 134543629288297 } },
-	{ Name = "Kento Nanami", UnitId = "JJK_Nanami", SkinRGB = { 255, 214, 175 }, AssetIds = { 122307046160935, 71794184232439 } },
-	{ Name = "Toge Inumaki", UnitId = "JJK_Inumaki", SkinRGB = { 255, 224, 195 }, AssetIds = { 14446008171, 14311153985, 18760113524, 138830815138752, 15879653659 } },
-	{ Name = "Yuji Itadori", UnitId = "JJK_Yuji", SkinRGB = { 255, 204, 153 }, AssetIds = { 120695442879498, 129549040706540 } },
-	{ Name = "Megumi Fushiguro", UnitId = "JJK_Megumi", SkinRGB = { 255, 214, 175 }, AssetIds = { 121924921438425, 120704096633811 } },
-	{ Name = "Yuta Okkotsu", UnitId = "JJK_Yuta", SkinRGB = { 255, 224, 195 }, AssetIds = { 131483293957581 } },
-	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, HeightScale = 1.04, AssetIds = { 82573054695332, 71870047537288, 71023850356588, 10648397049 } },
-	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 97855210944184, 109762034115705, 7537254771, 138613905978966 } },
-	{ Name = "Yuji (Awakened Shrine)", UnitId = "JJK_Yuji_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 111632122771206, 83504051965579 } },
-	{ Name = "Yuji (Awakened Modulo)", UnitId = "JJK_Yuji_Evo2", SkinRGB = { 255, 204, 153 }, AssetIds = { 126400472166698, 120098409109966 } },
-	{ Name = "Megumi (Domain Ten Shadows)", UnitId = "JJK_Megumi_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 137194209870396, 92678610755954 } },
-	{ Name = "Yuta (Rika Manifested)", UnitId = "JJK_Yuta_Evo", SkinRGB = { 255, 224, 195 }, AssetIds = { 131483293957581, 81556242454626 } },
-	{ Name = "Gojo (Unlimited Void)", UnitId = "JJK_Gojo_Evo", SkinRGB = { 255, 224, 195 }, HeightScale = 1.04, AssetIds = { 98032645218655, 91604975341591, 5962476931, 136851027199889 } },
-	{ Name = "Gojo (Endless)", UnitId = "JJK_Gojo_Evo2", SkinRGB = { 255, 224, 195 }, HeightScale = 1.06, AssetIds = { 13832915407, 89102709242660, 17198503985, 5962476931, 10648397049 } },
-	{ Name = "Sukuna (Heian True Form)", UnitId = "JJK_Sukuna_Evo", SkinRGB = { 255, 204, 153 }, HeightScale = 1.20, WidthScale = 1.15, DepthScale = 1.15, AssetIds = { 93854185966457, 127365554084349, 108589174485398, 89050371388807 } },
-	{ Name = "Toji Fushiguro (Craft)", UnitId = "JJK_Toji_Craft", SkinRGB = { 255, 204, 153 }, AssetIds = { 129930609392095, 90428659106422 } },
+	{ Name = "Gojo", UnitId = "Gojo", SkinRGB = { 255, 224, 195 }, AssetIds = { 103636355370328, 128009218102809 } },
+	{ Name = "Sukuna", UnitId = "Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 71171803693116, 129919938135436 } },
+	{ Name = "Luffy", UnitId = "Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 127970573755611, 124033234986279, 71929502200328 } },
+	{ Name = "Zoro", UnitId = "Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 93867718711908, 110905360203600, 133136035533182 } },
+	{ Name = "Sanji", UnitId = "Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 136922368797356, 119655471606101 } },
+	{ Name = "Dio", UnitId = "Dio", SkinRGB = { 255, 220, 185 }, AssetIds = { 75622042436892, 85154600332207 } },
+	{ Name = "Goku", UnitId = "Goku", SkinRGB = { 255, 204, 153 }, AssetIds = { 79204903898153, 97138707442332 } },
+	{ Name = "Vegeta", UnitId = "Vegeta", SkinRGB = { 255, 204, 153 }, AssetIds = { 139094692617223, 133345012311528, 112372784549595 } },
+	{ Name = "Ichigo", UnitId = "Ichigo", SkinRGB = { 255, 214, 175 }, AssetIds = { 74140902862344, 132131725139971 } },
+	{ Name = "Aizen", UnitId = "Aizen", SkinRGB = { 255, 220, 190 }, AssetIds = { 113791945784424, 89473849353109 } },
+	{ Name = "Bulma", UnitId = "Bulma", SkinRGB = { 255, 220, 190 }, AssetIds = { 137838352254266, 110770389107587, 15491349257, 15491354673 } },
+	{ Name = "Chopper", UnitId = "Chopper", SkinRGB = { 185, 130, 85 }, HeightScale = 0.65, WidthScale = 0.70, DepthScale = 0.70, HeadScale = 1.15, AssetIds = { 200588069368412 } },
+	{ Name = "Sakura", UnitId = "Sakura", SkinRGB = { 255, 220, 190 }, AssetIds = { 98981684201612, 11642612890 } },
+	{ Name = "Neji", UnitId = "Neji", SkinRGB = { 255, 220, 190 }, AssetIds = { 90934143398739, 113828810858051, 13398420635 } },
+	{ Name = "Muzan", UnitId = "Muzan", SkinRGB = { 246, 236, 232 }, AssetIds = { 71789649449151, 81941880489376 } },
+	{ Name = "Akainu", UnitId = "Akainu", SkinRGB = { 235, 185, 145 }, AssetIds = { 79882729725972, 110673065756347 } },
+	{ Name = "Garou", UnitId = "Garou", SkinRGB = { 255, 214, 175 }, AssetIds = { 130954317197327, 132293106522796 } },
+	{ Name = "Saitama", UnitId = "Saitama", SkinRGB = { 255, 214, 175 }, AssetIds = { 122053120925592, 98621610725859 } },
+	{ Name = "Zero Two", UnitId = "ZeroTwo", SkinRGB = { 255, 224, 200 }, AssetIds = { 79287771547007, 93206934885023 } },
+	{ Name = "Genos", UnitId = "Genos", SkinRGB = { 255, 220, 190 }, AssetIds = { 137140894587604, 134219485113164 } },
+	{ Name = "Gon", UnitId = "Gon", SkinRGB = { 255, 214, 175 }, AssetIds = { 115623167476736, 114288646664526 } },
+	{ Name = "Killua", UnitId = "Killua", SkinRGB = { 255, 224, 200 }, AssetIds = { 136721084109107, 14936089117 } },
+	{ Name = "Mr. Satan", UnitId = "MrSatan", SkinRGB = { 240, 190, 148 }, AssetIds = { 101071210369189, 15972543170, 16781779269 } },
+	{ Name = "Majin Buu", UnitId = "MajinBuu", SkinRGB = { 245, 165, 195 }, AssetIds = { 81545138764704, 15560259057 } },
+	{ Name = "Choso", UnitId = "Choso", SkinRGB = { 250, 220, 198 }, AssetIds = { 136507081694668, 113761976174910 } },
+	{ Name = "Kaneki Ken", UnitId = "KanekiKen", SkinRGB = { 248, 228, 215 }, AssetIds = { 76233156234306, 101281621243056 } },
 }
 
 local unitCatalogByKey: { [string]: UnitCatalogAppearance } = {}
@@ -1259,93 +1044,27 @@ GameConfig.UnitCatalogAppearances = {
 	ByKey = unitCatalogByKey,
 }
 
-GameConfig.UnitSkillDurations = {
-	-- World 1: Dragon Ball
-	DB_Krillin = 2.40,
-	DB_Yamcha = 2.60,
-	DB_Tien = 2.70,
-	DB_Piccolo = 2.90,
-	DB_Gohan = 3.10,
-	DB_Gohan_Evo = 3.50,
-	DB_Trunks = 3.00,
-	DB_Trunks_Evo = 3.50,
-	DB_Vegeta = 3.40,
-	DB_Vegeta_Evo = 3.60,
-	DB_Goku = 4.00,
-	DB_Goku_Evo = 3.80,
-	DB_Broly = 3.50,
-	DB_Broly_Evo = 3.80,
-	DB_Vegito_Craft = 3.80,
+GameConfig.UnitSkillDurations = {} :: { [string]: number }
 
-	-- World 2: One Piece
-	OP_Usopp = 2.40,
-	OP_Chopper = 2.50,
-	OP_Nami = 2.70,
-	OP_Sanji = 3.00,
-	OP_Law = 3.10,
-	OP_Law_Evo = 3.50,
-	OP_Zoro = 3.10,
-	OP_Zoro_Evo = 3.60,
-	OP_Shanks = 3.40,
-	OP_Shanks_Evo = 3.70,
-	OP_Luffy = 3.40,
-	OP_Luffy_Evo = 3.80,
-	OP_Kaido = 3.50,
-	OP_Kaido_Evo = 3.80,
-	OP_Roger_Craft = 3.80,
+GameConfig.RANGED_STANDOFF_UNITS = {} :: { [string]: boolean }
 
-	-- World 3: Jujutsu Kaisen
-	JJK_Miwa = 2.40,
-	JJK_Miwa_Evo = 2.90,
-	JJK_Panda = 2.50,
-	JJK_Nobara = 2.70,
-	JJK_Nobara_Evo = 3.20,
-	JJK_Nanami = 3.00,
-	JJK_Inumaki = 3.00,
-	JJK_Megumi = 3.20,
-	JJK_Megumi_Evo = 3.60,
-	JJK_Yuji = 3.10,
-	JJK_Yuji_Evo = 3.50,
-	JJK_Yuji_Evo2 = 3.80,
-	JJK_Yuta = 3.50,
-	JJK_Yuta_Evo = 3.80,
-	JJK_Gojo = 4.00,
-	JJK_Gojo_Evo = 3.80,
-	JJK_Gojo_Evo2 = 5.80,
-	JJK_Sukuna = 3.70,
-	JJK_Sukuna_Evo = 3.90,
-	JJK_Toji_Craft = 3.80,
-} :: { [string]: number }
+local RANGED_STANDOFF_IDS = {
+	Bulma = true,
+	ZeroTwo = true,
+	Genos = true,
+	Choso = true,
+	Vegeta = true,
+	Akainu = true,
+	Gojo = true,
+	Aizen = true,
+}
 
-GameConfig.RANGED_STANDOFF_UNITS = {
-	DB_Tien = true,
-	DB_Piccolo = true,
-	DB_Gohan = true,
-	DB_Gohan_Evo = true,
-	DB_Vegeta = true,
-	DB_Vegeta_Evo = true,
-	DB_Goku = true,
-	DB_Goku_Evo = true,
-	DB_Broly = true,
-	DB_Broly_Evo = true,
-	DB_Vegito_Craft = true,
-	OP_Usopp = true,
-	OP_Nami = true,
-	OP_Law = true,
-	OP_Law_Evo = true,
-	JJK_Nobara = true,
-	JJK_Nobara_Evo = true,
-	JJK_Inumaki = true,
-	JJK_Megumi = true,
-	JJK_Megumi_Evo = true,
-	JJK_Yuta = true,
-	JJK_Yuta_Evo = true,
-	JJK_Gojo = true,
-	JJK_Gojo_Evo = true,
-	JJK_Gojo_Evo2 = true,
-	JJK_Sukuna = true,
-	JJK_Sukuna_Evo = true,
-} :: { [string]: boolean }
+for id, def in TacticalRoster do
+	GameConfig.UnitSkillDurations[id] = def.Skill.Duration
+	if RANGED_STANDOFF_IDS[id] then
+		GameConfig.RANGED_STANDOFF_UNITS[id] = true
+	end
+end
 
 function GameConfig.GetUnitSkillDuration(unitId: string): number
 	local mapped = GameConfig.UnitSkillDurations[unitId]
@@ -1378,7 +1097,6 @@ function GameConfig.ComputeCombatEngagePos(
 		angle = -halfSpread + (2 * halfSpread * t)
 	end
 
-	-- Ranged units fight up close (5.0-6.1 studs) for basic attacks and backstep to 16.0-18.5 studs only during skills
 	local useRangedStandoff = (isCastingSkill == true)
 		and (unitId ~= nil)
 		and (GameConfig.RANGED_STANDOFF_UNITS[unitId] == true)
@@ -1387,132 +1105,6 @@ function GameConfig.ComputeCombatEngagePos(
 		else (5.0 + ((slotIndex % 2) * 1.1))
 	local offset = (dir * math.cos(angle) + right * math.sin(angle)) * engageRadius
 	return enemyPos + offset
-end
-
--- ============================================================================
--- IDLE AFK UNIT MINE, TOWER SHOP, SELL VALUES & UNIT TACTICAL ROLES
--- ============================================================================
-GameConfig.IdleMine = {
-	Zones = {
-		[1] = {
-			ZoneIndex = 1, Name = "Saiyan Crater", RequiredClearedFloor = 0,
-			MaxSlotsInZone = 4, BonusWorldId = "DragonBall", WorldBonusMult = 1.50,
-			PrimaryOreId = "CopperOre", BaseTowerCoinPerPowerHr = 12, BaseOrePerPowerHr = 0.65, BaseExpPerPowerHr = 0.25,
-			Center = Vector3.new(0, 5, 1380),
-		},
-		[2] = {
-			ZoneIndex = 2, Name = "Grand Sea Reef", RequiredClearedFloor = 10,
-			MaxSlotsInZone = 4, BonusWorldId = "OnePiece", WorldBonusMult = 1.50,
-			PrimaryOreId = "IronOre", BaseTowerCoinPerPowerHr = 24, BaseOrePerPowerHr = 0.60, BaseExpPerPowerHr = 0.45,
-			Center = Vector3.new(0, 5, 1435),
-		},
-		[3] = {
-			ZoneIndex = 3, Name = "Cursed Cavern", RequiredClearedFloor = 20,
-			MaxSlotsInZone = 4, BonusWorldId = "JujutsuKaisen", WorldBonusMult = 1.50,
-			PrimaryOreId = "MythrilOre", BaseTowerCoinPerPowerHr = 45, BaseOrePerPowerHr = 0.55, BaseExpPerPowerHr = 0.75,
-			Center = Vector3.new(0, 5, 1490),
-		},
-		[4] = {
-			ZoneIndex = 4, Name = "Multiverse Core", RequiredClearedFloor = 30,
-			MaxSlotsInZone = 4, BonusWorldId = "ALL", WorldBonusMult = 1.25,
-			PrimaryOreId = "CelestialOre", BaseTowerCoinPerPowerHr = 85, BaseOrePerPowerHr = 0.50, BaseExpPerPowerHr = 1.20,
-			Center = Vector3.new(0, 5, 1545),
-		},
-	},
-	RarityBasePower = {
-		Common = 10,
-		Uncommon = 14,
-		Rare = 20,
-		Epic = 30,
-		Legendary = 45,
-		Mythical = 65,
-		Secret = 85,
-		Craft = 80,
-	} :: { [Types.Rarity]: number },
-	StarMultipliers = {
-		[1] = 1.0,
-		[2] = 1.5,
-		[3] = 2.2,
-		[4] = 3.2,
-		[5] = 4.5,
-	} :: { [number]: number },
-	StarMergeCosts = {
-		-- Dupes required to reach next star (1->2: 1 dupe, 2->3: 2 dupes, 3->4: 3 dupes, 4->5: 4 dupes)
-		[1] = { DupesRequired = 1, TowerCoinCost = 200 },
-		[2] = { DupesRequired = 2, TowerCoinCost = 500 },
-		[3] = { DupesRequired = 3, TowerCoinCost = 1200 },
-		[4] = { DupesRequired = 4, TowerCoinCost = 2500 },
-	} :: { [number]: { DupesRequired: number, TowerCoinCost: number } },
-	MineLevelUpgrades = {
-		[1] = { Level = 1, YieldMult = 1.00, TowerCoinCost = 0, OreId = "CopperOre", OreCount = 0 },
-		[2] = { Level = 2, YieldMult = 1.25, TowerCoinCost = 1200, OreId = "CopperOre", OreCount = 15 },
-		[3] = { Level = 3, YieldMult = 1.55, TowerCoinCost = 3200, OreId = "IronOre", OreCount = 20 },
-		[4] = { Level = 4, YieldMult = 1.95, TowerCoinCost = 7500, OreId = "MythrilOre", OreCount = 25 },
-		[5] = { Level = 5, YieldMult = 2.50, TowerCoinCost = 16000, OreId = "CelestialOre", OreCount = 30 },
-	},
-	StorageLevelUpgrades = {
-		[1] = { Level = 1, CapHours = 8,  TowerCoinCost = 0, OreId = "CopperOre", OreCount = 0 },
-		[2] = { Level = 2, CapHours = 10, TowerCoinCost = 1000, OreId = "CopperOre", OreCount = 12 },
-		[3] = { Level = 3, CapHours = 12, TowerCoinCost = 2800, OreId = "IronOre", OreCount = 18 },
-		[4] = { Level = 4, CapHours = 14, TowerCoinCost = 6500, OreId = "MythrilOre", OreCount = 22 },
-		[5] = { Level = 5, CapHours = 16, TowerCoinCost = 14000, OreId = "CelestialOre", OreCount = 25 },
-	},
-}
-
--- TowerCoin Shop (Basic Items, Consumables, PotentialStone, Hammers)
-GameConfig.TowerShop = {
-	DamagePotion = { Id = "DamagePotion", Name = "Damage Potion (+20% Run DMG)", CostTowerCoin = 450, ItemType = "Material", Key = "DamagePotion", Amount = 1 },
-	DropPotion = { Id = "DropPotion", Name = "Drop Potion (+30% Drop Rate)", CostTowerCoin = 400, ItemType = "Material", Key = "DropPotion", Amount = 1 },
-	MineBoostPotion = { Id = "MineBoostPotion", Name = "Mine Boost Potion (2x 30m)", CostTowerCoin = 650, ItemType = "Material", Key = "MineBoostPotion", Amount = 1 },
-	BuffRerollScroll = { Id = "BuffRerollScroll", Name = "Buff Reroll Scroll", CostTowerCoin = 350, ItemType = "Material", Key = "BuffRerollScroll", Amount = 1 },
-	PotentialStone = { Id = "PotentialStone", Name = "Potential Stone (Reroll D-S)", CostTowerCoin = 1200, ItemType = "Material", Key = "PotentialStone", Amount = 1 },
-	IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", CostTowerCoin = 500, ItemType = "Material", Key = "IronHammer", Amount = 1 },
-	MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", CostTowerCoin = 1400, ItemType = "Material", Key = "MasterHammer", Amount = 1 },
-	ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (No Drop)", CostTowerCoin = 1800, ItemType = "Material", Key = "ProtectionHammer", Amount = 1 },
-	ExpEssencePack = { Id = "ExpEssencePack", Name = "EXP Essence (x5)", CostTowerCoin = 600, ItemType = "Currency", Key = "ExpEssence", Amount = 5 },
-}
-
--- Sell values (TowerCoin per unit) for Quick-Sell of Monster Drops & Surplus Ores
-GameConfig.MaterialSellValues = {
-	-- Ores
-	CopperOre = 18, IronOre = 42, MythrilOre = 95, CelestialOre = 220,
-	-- Bracket 1 Drops (Floors 1-10)
-	SlimeGel = 22, GoblinEar = 28, BrokenDagger = 45, CrudeArrowhead = 35, BoneFragment = 40,
-	-- Bracket 2 Drops (Floors 11-20)
-	OrcTusk = 75, CrudeIronScrap = 65, IronBucklerShard = 85, CursedBone = 90, GhoulClaw = 95, MinotaurHorn = 220,
-	-- Bracket 3 Drops (Floors 21-30)
-	VampireFang = 145, BloodVial = 175, GargoyleWingStone = 155, TrollBlood = 165, Ectoplasm = 180, LordsBloodGem = 480,
-	-- Bracket 4 Drops (Floors 31-40)
-	BlackIronPlate = 260, ShadowEssence = 285, LichPhylacteryShard = 310, ObsidianCore = 320, AncientGrimoire = 680,
-	-- Bracket 5 Drops (Floors 41-50)
-	HellfireFang = 440, DemonHorn = 490, WyvernScale = 540, DragonScale = 950, DragonHeart = 1450,
-} :: { [string]: number }
-
-GameConfig.UnitSellValues = {
-	Common = 60, Uncommon = 140, Rare = 320, Epic = 750, Legendary = 1800, Mythical = 4500, Secret = 10000, Craft = 10000,
-} :: { [Types.Rarity]: number }
-
--- Assign Tactical Grid CombatRole & AttackRangeCells to all Anime Units
-local TANK_UNIT_KEYS: { [string]: boolean } = {
-	DB_Piccolo = true, DB_Broly = true, OP_Chopper = true, OP_Kaido = true, JJK_Panda = true,
-}
-local ASSASSIN_UNIT_KEYS: { [string]: boolean } = {
-	DB_Trunks = true, OP_Sanji = true, OP_Zoro = true, OP_Shanks = true, JJK_Miwa = true, JJK_Toji_Craft = true,
-}
-for _, u in ipairs(unitList) do
-	if GameConfig.RANGED_STANDOFF_UNITS[u.Id] then
-		u.CombatRole = "Ranged"
-		u.AttackRangeCells = 4
-	elseif TANK_UNIT_KEYS[u.CharacterKey] then
-		u.CombatRole = "Tank"
-		u.AttackRangeCells = 1
-	elseif ASSASSIN_UNIT_KEYS[u.CharacterKey] then
-		u.CombatRole = "Assassin"
-		u.AttackRangeCells = 1
-	else
-		u.CombatRole = "Fighter"
-		u.AttackRangeCells = 1
-	end
 end
 
 return GameConfig

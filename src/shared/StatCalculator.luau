@@ -2,17 +2,17 @@
 
 local Types = require(script.Parent.Types)
 local GameConfig = require(script.Parent.GameConfig)
+local TacticalStats = require(script.Parent.TacticalStats)
+local TraitCatalog = require(script.Parent.TraitCatalog)
 
 local StatCalculator = {}
 
 export type AchievementBonusSummary = {
 	LuckBonus: number,
 	DamagePct: number,
-	ExtraSquadSlots: number,
-	MoveSpeedBonus: number,
-	EggSpeedBonus: number,
+	TowerCoinPct: number,
 	ExtraUnitBagSlots: number,
-	RaidShardBonusPct: number,
+	HPPct: number,
 }
 
 export type IndexBonusSummary = {
@@ -22,12 +22,11 @@ export type IndexBonusSummary = {
 
 export type UnitGearBonusSummary = {
 	WeaponDamage: number,
-	ArmorHP: number,
-	BootsSpeed: number,
 	NecklaceBaseBonus: number,
 	NecklaceDamagePct: number,
 	NecklaceHPPct: number,
 	NecklaceCritRate: number,
+	RelicHP: number,
 }
 
 export type CalculatedUnitStats = {
@@ -39,106 +38,36 @@ export type CalculatedUnitStats = {
 }
 
 export type EnhanceOdds = {
-	Destroyed: number,
-	MinusOne: number,
+	Fail: number,
 	Maintain: number,
 	Success: number,
-	RankUp: number,
 }
 
-local RANK_MULTIPLIERS: { [Types.RankTier]: number } = {
-	D = 0.85,
-	C = 1.00,
-	B = 1.15,
-	A = 1.35,
-	S = 1.60,
-}
-
-local POTENTIAL_GROWTH_RATES: { [Types.RankTier]: number } = {
-	D = 0.04,
-	C = 0.06,
-	B = 0.085,
-	A = 0.115,
-	S = 0.16,
-}
-
--- 1. Individual Stat Rank Multiplier M_rank(r)
 function StatCalculator.GetRankMultiplier(rank: Types.RankTier): number
-	return RANK_MULTIPLIERS[rank] or 1.00
+	return TacticalStats.GetRankMultiplier(rank)
 end
 
--- 2a. Potential per-level growth rate g(p)
 function StatCalculator.GetPotentialGrowthRate(potential: Types.RankTier): number
-	return POTENTIAL_GROWTH_RATES[potential] or 0.04
+	return TacticalStats.GetPotentialGrowthRate(potential, false)
 end
 
--- 2a-bis. Star multiplier for both Combat & Idle Mining (1*..5*)
-function StatCalculator.GetStarMultiplier(stars: number?): number
-	local s = math.clamp(math.floor(stars or 1), 1, GameConfig.ServerLimits.MaxUnitStars or 5)
-	return GameConfig.IdleMine.StarMultipliers[s] or 1.0
-end
-
-function StatCalculator.GetCombatStarMultiplier(stars: number?): number
-	local s = math.clamp(math.floor(stars or 1), 1, GameConfig.ServerLimits.MaxUnitStars or 5)
-	return 1 + (s - 1) * 0.18
-end
-
--- Idle Mine Power: BaseRarity * StarMult * WorldBonus * MineLevelMult
-function StatCalculator.CalculateUnitMiningPower(unit: Types.UnitInstance, zoneIndex: number, mineLevel: number): number
-	local def = GameConfig.Units[unit.UnitId]
-	local rarity: Types.Rarity = if def then def.Rarity else "Common"
-	local basePower = GameConfig.IdleMine.RarityBasePower[rarity] or 10
-	local starMult = StatCalculator.GetStarMultiplier(unit.Stars)
-	local zoneCfg = GameConfig.IdleMine.Zones[zoneIndex]
-	local worldBonus = 1.0
-	if zoneCfg and def then
-		if zoneCfg.BonusWorldId == "ALL" or zoneCfg.BonusWorldId == def.WorldId then
-			worldBonus = zoneCfg.WorldBonusMult or 1.0
-		end
-	end
-	local lvCfg = GameConfig.IdleMine.MineLevelUpgrades[math.clamp(math.floor(mineLevel or 1), 1, #GameConfig.IdleMine.MineLevelUpgrades)]
-	local mineLvMult = if lvCfg then lvCfg.YieldMult else 1.0
-	return basePower * starMult * worldBonus * mineLvMult
-end
-
--- 2b. Level growth factor G_level(L, p) = 1 + (L - 1) * g(p)
 function StatCalculator.GetLevelMultiplier(level: number, potential: Types.RankTier): number
-	local clampedLevel = math.clamp(math.floor(level), 1, GameConfig.ServerLimits.MaxUnitLevel)
-	return 1 + (clampedLevel - 1) * StatCalculator.GetPotentialGrowthRate(potential)
+	return TacticalStats.GetLevelMultiplier(level, potential, false)
 end
 
--- 2c. Required EXP for next level (1 <= L < 50): floor(100 * L^1.65)
-function StatCalculator.GetRequiredEXP(level: number): number
-	local clampedLevel = math.clamp(math.floor(level), 1, GameConfig.ServerLimits.MaxUnitLevel - 1)
-	return math.floor(100 * (clampedLevel ^ 1.65))
-end
-
--- EXP granted when sacrificing a fodder unit in Feed/Fuse
-function StatCalculator.GetFeedEXPValue(unit: Types.UnitInstance): number
-	local def = GameConfig.Units[unit.UnitId]
-	local rarity: Types.Rarity = if def then def.Rarity else "Common"
-	local baseVal = GameConfig.Gacha.BaseFeedUnitEXP[rarity] or 120
-	local storedTransfer = math.floor(math.max(0, unit.EXP) * 0.80)
-	local levelBonus = (math.max(1, unit.Level) - 1) * 140
-	return baseVal + storedTransfer + levelBonus
-end
-
--- 3. Enhanced Equipment Stat V_gear(k) = B_gear * (1 + 0.15*k + 0.02*k^2), k in [0, 10]
--- Note: EquipmentInstance.BonusStatValue stores the base stat B_gear at +0.
+-- Enhanced Equipment Stat V_gear(k) = B_gear * (1 + 0.10*k + 0.01*k^2), k in [0, 7]
 function StatCalculator.GetEnhancedGearStat(baseStat: number, enhanceLevel: number): number
 	local k = math.clamp(math.floor(enhanceLevel), 0, GameConfig.ServerLimits.MaxEnhanceLevel)
-	return baseStat * (1 + 0.15 * k + 0.02 * (k * k))
+	return TacticalStats.GetEnhancedGearStat(baseStat, k, false)
 end
 
 function StatCalculator.GetAchievementBonuses(profile: Types.PlayerProfileData): AchievementBonusSummary
 	local summary: AchievementBonusSummary = {
 		LuckBonus = 0,
 		DamagePct = 0,
-		ExtraSquadSlots = 0,
-		MoveSpeedBonus = 0,
-		EggSpeedBonus = 0,
+		TowerCoinPct = 0,
 		ExtraUnitBagSlots = 0,
-		RaidShardBonusPct = 0,
+		HPPct = 0,
 	}
 
 	local claimed = profile.Achievements and profile.Achievements.ClaimedTiers
@@ -162,30 +91,36 @@ function StatCalculator.GetAchievementBonuses(profile: Types.PlayerProfileData):
 		end
 	end
 
-	local trialTier = claimed.Trial or 0
-	if trialTier > 0 then
-		local t = GameConfig.Achievements.Trial.Tiers[math.min(trialTier, #GameConfig.Achievements.Trial.Tiers)]
+	local towerTier = claimed.TowerFloor or 0
+	if towerTier > 0 then
+		local t = GameConfig.Achievements.TowerFloor.Tiers[math.min(towerTier, #GameConfig.Achievements.TowerFloor.Tiers)]
 		if t then
-			summary.ExtraSquadSlots += t.BonusValue or 0
-			summary.MoveSpeedBonus += t.SpeedBonus or 0
-			summary.EggSpeedBonus += t.EggSpeedBonus or 0
+			summary.TowerCoinPct += t.BonusValue or 0
 		end
 	end
 
-	local eggTier = claimed.Eggs or 0
-	if eggTier > 0 then
-		local t = GameConfig.Achievements.Eggs.Tiers[math.min(eggTier, #GameConfig.Achievements.Eggs.Tiers)]
+	local summonTier = claimed.Summons or 0
+	if summonTier > 0 then
+		local t = GameConfig.Achievements.Summons.Tiers[math.min(summonTier, #GameConfig.Achievements.Summons.Tiers)]
 		if t then
 			summary.ExtraUnitBagSlots += t.BagBonus or 0
-			summary.EggSpeedBonus += t.EggSpeedBonus or 0
 		end
 	end
 
-	local raidTier = claimed.Raids or 0
-	if raidTier > 0 then
-		local t = GameConfig.Achievements.Raids.Tiers[math.min(raidTier, #GameConfig.Achievements.Raids.Tiers)]
+	local bossTier = claimed.TowerBosses or 0
+	if bossTier > 0 then
+		local t = GameConfig.Achievements.TowerBosses.Tiers[math.min(bossTier, #GameConfig.Achievements.TowerBosses.Tiers)]
 		if t then
-			summary.RaidShardBonusPct += t.BonusValue or 0
+			summary.HPPct += t.BonusValue or 0
+		end
+	end
+
+	local indexTier = claimed.UnitIndex or 0
+	if indexTier > 0 and GameConfig.Achievements.UnitIndex then
+		local t = GameConfig.Achievements.UnitIndex.Tiers[math.min(indexTier, #GameConfig.Achievements.UnitIndex.Tiers)]
+		if t then
+			summary.DamagePct += t.BonusValue or 0
+			summary.HPPct += t.BonusValue or 0
 		end
 	end
 
@@ -195,19 +130,13 @@ end
 function StatCalculator.GetIndexBonuses(profile: Types.PlayerProfileData): IndexBonusSummary
 	local damagePct = 0
 	local hpPct = 0
-	local claimedWorlds = profile.ClaimedWorldIndexRewards
-	if claimedWorlds then
-		if claimedWorlds.DragonBall then
-			damagePct += GameConfig.Worlds.DragonBall.IndexCompletionBonus.DamagePct
-			hpPct += GameConfig.Worlds.DragonBall.IndexCompletionBonus.HPPct
-		end
-		if claimedWorlds.OnePiece then
-			damagePct += GameConfig.Worlds.OnePiece.IndexCompletionBonus.DamagePct
-			hpPct += GameConfig.Worlds.OnePiece.IndexCompletionBonus.HPPct
-		end
-		if claimedWorlds.JujutsuKaisen then
-			damagePct += GameConfig.Worlds.JujutsuKaisen.IndexCompletionBonus.DamagePct
-			hpPct += GameConfig.Worlds.JujutsuKaisen.IndexCompletionBonus.HPPct
+	local claimedSeries = profile.ClaimedSeriesIndexRewards
+	if claimedSeries then
+		for seriesId, info in pairs(GameConfig.SeriesInfo) do
+			if (claimedSeries :: { [string]: boolean })[seriesId] then
+				damagePct += info.IndexCompletionBonus.DamagePct
+				hpPct += info.IndexCompletionBonus.HPPct
+			end
 		end
 	end
 	return {
@@ -219,12 +148,11 @@ end
 function StatCalculator.GetUnitGearBonuses(unit: Types.UnitInstance, profile: Types.PlayerProfileData): UnitGearBonusSummary
 	local gearSummary: UnitGearBonusSummary = {
 		WeaponDamage = 0,
-		ArmorHP = 0,
-		BootsSpeed = 0,
 		NecklaceBaseBonus = 0,
 		NecklaceDamagePct = 0,
 		NecklaceHPPct = 0,
 		NecklaceCritRate = 0,
+		RelicHP = 0,
 	}
 
 	local equips = profile.Equipments
@@ -238,19 +166,76 @@ function StatCalculator.GetUnitGearBonuses(unit: Types.UnitInstance, profile: Ty
 		gearSummary.WeaponDamage = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
 	end
 
-	if map.Armor and equips[map.Armor] then
-		local item = equips[map.Armor]
-		gearSummary.ArmorHP = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
+	if map.Necklace and equips[map.Necklace] then
+		local item = equips[map.Necklace]
+		gearSummary.NecklaceBaseBonus = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
+		local enhanceScale = 1 + 0.08 * math.clamp(item.EnhanceLevel, 0, GameConfig.ServerLimits.MaxEnhanceLevel)
+		if item.SpecialEffectId then
+			for _, eff in ipairs(GameConfig.Forge.NecklaceEffects) do
+				if eff.Id == item.SpecialEffectId then
+					gearSummary.NecklaceDamagePct = eff.DamagePct * enhanceScale
+					gearSummary.NecklaceHPPct = eff.HPPct * enhanceScale
+					gearSummary.NecklaceCritRate = eff.CritRateBonus * enhanceScale
+					break
+				end
+			end
+		end
+	end
+
+	if map.Relic and equips[map.Relic] then
+		local item = equips[map.Relic]
+		gearSummary.RelicHP = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel) * 3
 	end
 
 	return gearSummary
 end
 
--- 4a. Final Unit Stats (matches Section 3.4 equations)
+export type UnitTraitBonusSummary = {
+	DamagePct: number,
+	HPPct: number,
+	SpeedPct: number,
+	CritRate: number,
+	CritDamage: number,
+}
+
+function StatCalculator.GetUnitTraitBonuses(unit: Types.UnitInstance): UnitTraitBonusSummary
+	local out: UnitTraitBonusSummary = {
+		DamagePct = 0,
+		HPPct = 0,
+		SpeedPct = 0,
+		CritRate = 0,
+		CritDamage = 0,
+	}
+	local traits = unit.Traits
+	if type(traits) ~= "table" then
+		return out
+	end
+	local seen: { [string]: boolean } = {}
+	for i = 1, math.min(TraitCatalog.MAX_SLOTS, #traits) do
+		local traitId = traits[i]
+		if type(traitId) == "string" and not seen[traitId] then
+			seen[traitId] = true
+			local def = TraitCatalog.Get(traitId)
+			if def and def.StatMods then
+				out.DamagePct += def.StatMods.DamagePct or 0
+				out.HPPct += def.StatMods.HPPct or 0
+				out.SpeedPct += def.StatMods.SpeedPct or 0
+				out.CritRate += def.StatMods.CritRate or 0
+				out.CritDamage += def.StatMods.CritDamage or 0
+			end
+		end
+	end
+	return out
+end
+
 function StatCalculator.CalculateUnitFinalStats(
 	unit: Types.UnitInstance,
 	profile: Types.PlayerProfileData,
-	cmdDamageBuff: number?
+	runDamageBuff: number?,
+	tempSoulLevels: number?,
+	runHPPct: number?,
+	runSpeedPct: number?,
+	runCritBonus: number?
 ): CalculatedUnitStats
 	local def = GameConfig.Units[unit.UnitId]
 	if not def then
@@ -263,7 +248,8 @@ function StatCalculator.CalculateUnitFinalStats(
 		}
 	end
 
-	local levelMult = StatCalculator.GetLevelMultiplier(unit.Level, unit.Potential)
+	local effectiveLevel = math.max(1, (profile.SoulTowerLevel or 1) + math.max(0, tempSoulLevels or 0))
+	local levelMult = StatCalculator.GetLevelMultiplier(effectiveLevel, unit.Potential)
 	local dmgRankMult = StatCalculator.GetRankMultiplier(unit.StatRanks.Damage)
 	local hpRankMult = StatCalculator.GetRankMultiplier(unit.StatRanks.HP)
 	local spdRankMult = StatCalculator.GetRankMultiplier(unit.StatRanks.Speed)
@@ -271,25 +257,30 @@ function StatCalculator.CalculateUnitFinalStats(
 	local ach = StatCalculator.GetAchievementBonuses(profile)
 	local idx = StatCalculator.GetIndexBonuses(profile)
 	local gear = StatCalculator.GetUnitGearBonuses(unit, profile)
+	local traitBonus = StatCalculator.GetUnitTraitBonuses(unit)
 
-	local passiveDmg = if def.PassiveType == "DamagePct" then def.PassiveValue else 0
-	local passiveHP = if def.PassiveType == "HPPct" then def.PassiveValue else 0
-	local passiveSpeed = if def.PassiveType == "SpeedPct" then def.PassiveValue else 0
-	local passiveCritRate = if def.PassiveType == "CritRate" then def.PassiveValue else 0
-	local passiveCritDmg = if def.PassiveType == "CritDamage" then def.PassiveValue else 0
+	local passiveDmg = if not def.Passive and def.PassiveType == "DamagePct" then def.PassiveValue else 0
+	local passiveHP = if not def.Passive and def.PassiveType == "HPPct" then def.PassiveValue else 0
+	local passiveSpeed = if not def.Passive and def.PassiveType == "SpeedPct" then def.PassiveValue else 0
+	local passiveCritRate = if not def.Passive and def.PassiveType == "CritRate" then def.PassiveValue else 0
+	local passiveCritDmg = if not def.Passive and def.PassiveType == "CritDamage" then def.PassiveValue else 0
 
-	local betaCmd = math.max(0, cmdDamageBuff or 0)
-	local starMult = StatCalculator.GetCombatStarMultiplier(unit.Stars)
+	local bonusDmg = math.max(0, runDamageBuff or 0)
+	local bonusHP = runHPPct or 0
+	local bonusSpd = math.max(0, runSpeedPct or 0)
+	local bonusCrit = math.max(0, runCritBonus or 0)
 
-	local rawDamage = def.BaseDamage * dmgRankMult * levelMult * starMult + gear.WeaponDamage
-	local finalDamage = rawDamage * (1 + idx.DamagePct + ach.DamagePct + passiveDmg) * (1 + betaCmd)
+	local rawDamage = def.BaseDamage * dmgRankMult * levelMult + gear.WeaponDamage + (gear.NecklaceBaseBonus * 0.5)
+	local dmgMult = math.max(0.25, 1 + idx.DamagePct + ach.DamagePct + gear.NecklaceDamagePct + passiveDmg + traitBonus.DamagePct)
+	local finalDamage = rawDamage * dmgMult * (1 + bonusDmg)
 
-	local rawHP = def.BaseHP * hpRankMult * levelMult * starMult + gear.ArmorHP
-	local finalHP = rawHP * (1 + idx.HPPct + passiveHP)
+	local rawHP = def.BaseHP * hpRankMult * levelMult + (gear.NecklaceBaseBonus * 2.2) + gear.RelicHP
+	local hpMult = math.max(0.25, 1 + idx.HPPct + ach.HPPct + gear.NecklaceHPPct + passiveHP + traitBonus.HPPct + bonusHP)
+	local finalHP = rawHP * hpMult
 
-	local finalSpeed = (def.BaseSpeed * spdRankMult) * (1 + passiveSpeed)
-	local finalCritRate = math.clamp(def.CritRate + passiveCritRate, 0, 0.95)
-	local finalCritDamage = math.max(1.2, def.CritDamage + passiveCritDmg)
+	local finalSpeed = (def.BaseSpeed * spdRankMult) * math.max(0.35, 1 + passiveSpeed + traitBonus.SpeedPct + bonusSpd)
+	local finalCritRate = math.clamp(def.CritRate + gear.NecklaceCritRate + passiveCritRate + traitBonus.CritRate + bonusCrit, 0, 0.95)
+	local finalCritDamage = math.max(1.2, def.CritDamage + passiveCritDmg + traitBonus.CritDamage)
 
 	return {
 		Damage = math.max(1, math.floor(finalDamage + 0.5)),
@@ -298,31 +289,6 @@ function StatCalculator.CalculateUnitFinalStats(
 		CritRate = finalCritRate,
 		CritDamage = finalCritDamage,
 	}
-end
-
--- 4b. Commander Click Damage: D_click = max(5, 0.25 * sum_{u in AliveSquad} D_final(u))
-function StatCalculator.CalculateCommanderClickDamage(
-	profile: Types.PlayerProfileData,
-	runtimeStates: { [string]: Types.UnitCombatRuntimeState }?,
-	cmdDamageBuff: number?
-): number
-	local sumAliveDamage = 0
-	for _, unitGUID in ipairs(profile.ActiveSquad) do
-		local unit = profile.Units[unitGUID]
-		if unit then
-			local isAlive = true
-			if runtimeStates and runtimeStates[unitGUID] then
-				if runtimeStates[unitGUID].IsKnockedOut or runtimeStates[unitGUID].CurrentHP <= 0 then
-					isAlive = false
-				end
-			end
-			if isAlive then
-				local stats = StatCalculator.CalculateUnitFinalStats(unit, profile, cmdDamageBuff)
-				sumAliveDamage += stats.Damage
-			end
-		end
-	end
-	return math.max(5, math.floor(0.25 * sumAliveDamage))
 end
 
 function StatCalculator.CalculateSquadTotalPower(profile: Types.PlayerProfileData): number
@@ -343,54 +309,48 @@ local function roundOdds1Decimal(v: number): number
 	return math.floor(v * 10 + 0.5) / 10
 end
 
--- 5. Simplified 3-Outcome Enhance Odds (+0 -> +10): Success / Maintain / MinusOne (0% Destroyed, 0% RankUp)
-function StatCalculator.GetEnhanceOddsWithCap(
-	enhanceLevel: number,
-	hammerBonus: number,
-	_rankUpBonus: number?,
-	useProtection: boolean?
-): EnhanceOdds
+-- Strictly 3-outcome Blacksmith probability matrix (+0 -> +7): Fail (-1), Maintain (0), Success (+1)
+function StatCalculator.GetEnhanceOdds(enhanceLevel: number, hammerBonus: number?): EnhanceOdds
 	local k = math.clamp(math.floor(enhanceLevel), 0, GameConfig.ServerLimits.MaxEnhanceLevel - 1)
 	local baseRow = GameConfig.Forge.EnhanceMatrix[k]
 	if not baseRow then
-		baseRow = { Destroyed = 0, MinusOne = 45, Maintain = 33, Success = 22, RankUp = 0 }
+		baseRow = { Fail = 42, Maintain = 36, Success = 22 }
 	end
 
-	local minusOne = math.max(0, baseRow.MinusOne or 0)
+	local fail = math.max(0, baseRow.Fail or 0)
 	local maintain = math.max(0, baseRow.Maintain or 0)
 	local success = math.max(0, baseRow.Success or 0)
 
-	local rawSuccessShift = math.max(0, hammerBonus or 0)
-	local pool = maintain + minusOne
-	if pool > 0 and rawSuccessShift > 0 then
-		local successGain = math.min(pool, rawSuccessShift)
-		local scale = math.max(0, pool - successGain) / pool
+	local shift = math.max(0, hammerBonus or 0)
+	local pool = fail + maintain
+	if pool > 0 and shift > 0 then
+		local gain = math.min(pool, shift)
+		local scale = (pool - gain) / pool
+		fail = fail * scale
 		maintain = maintain * scale
-		minusOne = minusOne * scale
-		success += successGain
+		success += gain
 	end
 
-	-- ProtectionHammer prevents dropping -1 (shifts MinusOne into Maintain)
-	if useProtection then
-		maintain += minusOne
-		minusOne = 0
-	end
-
-	minusOne = roundOdds1Decimal(minusOne)
+	fail = roundOdds1Decimal(fail)
 	maintain = roundOdds1Decimal(maintain)
 	success = roundOdds1Decimal(success)
 
-	local diff = roundOdds1Decimal(100 - (minusOne + maintain + success))
+	local total = roundOdds1Decimal(fail + maintain + success)
+	local diff = roundOdds1Decimal(100 - total)
 	if diff ~= 0 then
-		maintain = math.max(0, roundOdds1Decimal(maintain + diff))
+		if maintain + diff >= 0 then
+			maintain = roundOdds1Decimal(maintain + diff)
+		elseif success + diff >= 0 then
+			success = roundOdds1Decimal(success + diff)
+		else
+			fail = math.max(0, roundOdds1Decimal(fail + diff))
+		end
 	end
 
 	return {
-		Destroyed = 0,
-		MinusOne = minusOne,
+		Fail = fail,
 		Maintain = maintain,
 		Success = success,
-		RankUp = 0,
 	}
 end
 

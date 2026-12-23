@@ -1,6 +1,7 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -11,187 +12,200 @@ local AnimeIcons = require(script.Parent.AnimeIcons)
 local LivingUIMotion = require(script.Parent.LivingUIMotion)
 local PortraitAndIconRenderer = require(script.Parent.PortraitAndIconRenderer)
 local UIComponents = require(script.Parent.UIComponents)
+local UITheme = require(script.Parent.UITheme)
+local GlassPrimitives = require(script.Parent.InventoryHub.GlassPrimitives)
 
 type StoreTab = "Gamepasses" | "Boosts" | "Codes"
 
-type GamepassCardSpec = {
-	Key: string,
-	Title: string,
-	TagPill: string,
-	BadgeText: string,
-	ArtKey: string,
-	NeonColor: Color3,
-	TopHue: Color3,
-	BottomHue: Color3,
-	TintBg: Color3,
-	FallbackRobux: number,
-	Featured: boolean?,
-	Description: string,
-	Tags: { UIComponents.TooltipTag },
+type FlatTabHandle = {
+	SetActive: (active: boolean) -> (),
+	Button: TextButton,
 }
 
-type BoostCardSpec = {
+type CardSpec = {
 	Key: string,
 	Title: string,
-	TagPill: string,
 	BadgeText: string,
 	ArtKey: string,
 	NeonColor: Color3,
 	TopHue: Color3,
 	BottomHue: Color3,
 	TintBg: Color3,
+	FallbackRobux: number?,
 	Featured: boolean?,
 	IsMythic: boolean?,
+	UnitPreviewId: string?,
 	Subtitle: string,
+	Perks: { string },
 	Description: string,
 	Tags: { UIComponents.TooltipTag },
+	ActionPayloadKey: "Key" | "ProductKey",
 }
 
-local GAMEPASS_CARDS: { GamepassCardSpec } = {
+local GAMEPASS_CARDS: { CardSpec } = {
 	{
 		Key = "GP_ExtraSquadSlots",
 		Title = "+1 Squad Slot",
-		TagPill = "Deploy 5 Units",
-		BadgeText = "BEST",
+		BadgeText = "BEST SELLER",
 		ArtKey = "Store_SquadSlots",
-		NeonColor = Color3.fromHex("#38BDF8"),
-		TopHue = Color3.fromHex("#0EA5E9"),
-		BottomHue = Color3.fromHex("#075985"),
-		TintBg = Color3.fromHex("#081722"),
+		NeonColor = AnimeTheme.Colors.AccentCyan,
+		TopHue = UITheme.Palette.Accents.Cyan.Base,
+		BottomHue = UITheme.Palette.Accents.Cyan.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
 		FallbackRobux = 399,
 		Featured = true,
+		Subtitle = "PERMANENT PASS",
+		Perks = { "Deploy 5 Units instead of 4", "Major Tower DPS & wave surge" },
 		Description = "Deploy 5 Units instead of 4 on the Tower Tactical Grid for higher squad DPS and survivability.",
 		Tags = {
-			{ Text = "PERMANENT", Color = Color3.fromHex("#38BDF8") },
-			{ Text = "5-UNIT SQUAD", Color = Color3.fromHex("#4ADE80") },
+			{ Text = "PERMANENT", Color = AnimeTheme.Colors.AccentCyan },
+			{ Text = "5-UNIT SQUAD", Color = AnimeTheme.Colors.TextGreen },
 		},
+		ActionPayloadKey = "Key",
 	},
 	{
 		Key = "GP_RemoteEggAndMulti",
 		Title = "Remote Banner",
-		TagPill = "Summon Anywhere",
-		BadgeText = "10x FAST",
+		BadgeText = "MOST POPULAR",
 		ArtKey = "Store_RemoteSummon",
-		NeonColor = Color3.fromHex("#C084FC"),
-		TopHue = Color3.fromHex("#A855F7"),
-		BottomHue = Color3.fromHex("#4C1D95"),
-		TintBg = Color3.fromHex("#160B24"),
+		NeonColor = AnimeTheme.Colors.AccentViolet,
+		TopHue = UITheme.Palette.Accents.Purple.Base,
+		BottomHue = UITheme.Palette.Accents.Purple.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
 		FallbackRobux = 449,
 		Featured = true,
+		Subtitle = "PERMANENT PASS",
+		Perks = { "Summon from anywhere in world", "10x instant pull animation speed" },
 		Description = "Open the Hourly Rotating Banner anywhere and summon 10x faster without visiting the Altar.",
 		Tags = {
-			{ Text = "PERMANENT", Color = Color3.fromHex("#C084FC") },
-			{ Text = "REMOTE 10X", Color = Color3.fromHex("#FACC15") },
+			{ Text = "PERMANENT", Color = AnimeTheme.Colors.AccentViolet },
+			{ Text = "REMOTE 10X", Color = AnimeTheme.Colors.AccentGold },
 		},
+		ActionPayloadKey = "Key",
 	},
 	{
 		Key = "GP_LuckyMiner",
 		Title = "Lucky Miner",
-		TagPill = "2x Mine Yield",
-		BadgeText = "2x YIELD",
+		BadgeText = "1.5x YIELD",
 		ArtKey = "Store_MineOre",
-		NeonColor = Color3.fromHex("#FB923C"),
-		TopHue = Color3.fromHex("#F97316"),
-		BottomHue = Color3.fromHex("#7C2D12"),
-		TintBg = Color3.fromHex("#1E1007"),
+		NeonColor = UITheme.Palette.Accents.Bronze.Base,
+		TopHue = UITheme.Palette.Accents.Bronze.Base,
+		BottomHue = UITheme.Palette.Accents.Bronze.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
 		FallbackRobux = 249,
-		Description = "Permanently doubles ore and crystal production yield across all 3 Mine Zones.",
+		Featured = false,
+		Subtitle = "PERMANENT PASS",
+		Perks = { "+50% Ore yield across 3 Mines", "Faster Forge +7 progression" },
+		Description = "Permanently boosts ore and crystal production yield by +50% across all 3 Mine Zones.",
 		Tags = {
-			{ Text = "PERMANENT", Color = Color3.fromHex("#FB923C") },
-			{ Text = "2X MINE ORE", Color = Color3.fromHex("#4ADE80") },
+			{ Text = "PERMANENT", Color = UITheme.Palette.Accents.Bronze.Base },
+			{ Text = "1.5X MINE ORE", Color = AnimeTheme.Colors.TextGreen },
 		},
+		ActionPayloadKey = "Key",
 	},
 }
 
-local BOOST_CARDS: { BoostCardSpec } = {
+local BOOST_CARDS: { CardSpec } = {
 	{
 		Key = "DP_ShopMythicUnit",
-		Title = "Mythic Goku",
-		TagPill = "Special Unit",
-		BadgeText = "MYTHIC",
+		Title = "Mythic Son Goku",
+		BadgeText = "MYTHICAL",
 		ArtKey = "Units",
-		NeonColor = Color3.fromHex("#F87171"),
-		TopHue = Color3.fromHex("#F43F5E"),
-		BottomHue = Color3.fromHex("#7F1D1D"),
-		TintBg = Color3.fromHex("#220B0D"),
+		NeonColor = AnimeTheme.Colors.TextRed,
+		TopHue = AnimeTheme.Colors.Rarity.Mythical.Main,
+		BottomHue = UITheme.Palette.Accents.Red.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
 		Featured = true,
 		IsMythic = true,
-		Subtitle = "MYTHICAL Unit Bundle",
+		UnitPreviewId = "Goku",
+		Subtitle = "INSTANT MYTHIC RECRUIT",
+		Perks = { "AoE Kamehameha Burst", "+17% Limit Breaker Passive" },
 		Description = "Instantly recruits Mythical Son Goku (AoE Kamehameha, +17% Limit Breaker passive) into your Unit Bag.",
 		Tags = {
-			{ Text = "MYTHICAL", Color = Color3.fromHex("#F43F5E") },
-			{ Text = "INSTANT UNIT", Color = Color3.fromHex("#FACC15") },
+			{ Text = "MYTHICAL", Color = AnimeTheme.Colors.Rarity.Mythical.Main },
+			{ Text = "INSTANT UNIT", Color = AnimeTheme.Colors.AccentGold },
 		},
-	},
-	{
-		Key = "DP_LuckPotion30m",
-		Title = "2x Luck (30m)",
-		TagPill = "+100% Luck",
-		BadgeText = "+100%",
-		ArtKey = "Summon_ShopLuck",
-		NeonColor = Color3.fromHex("#4ADE80"),
-		TopHue = Color3.fromHex("#22C55E"),
-		BottomHue = Color3.fromHex("#14532D"),
-		TintBg = Color3.fromHex("#081D11"),
-		Subtitle = "Timed Consumable Buff",
-		Description = "Grants +100% Summon & Drop Luck for 30 minutes. Stacks with Achievements and Server Boosts.",
-		Tags = {
-			{ Text = "+100% LUCK", Color = Color3.fromHex("#4ADE80") },
-			{ Text = "30 MIN", Color = Color3.fromHex("#38BDF8") },
-		},
-	},
-	{
-		Key = "DP_DamagePotion30m",
-		Title = "2x DMG (30m)",
-		TagPill = "+100% Damage",
-		BadgeText = "+100%",
-		ArtKey = "Stat_DMG",
-		NeonColor = Color3.fromHex("#FB923C"),
-		TopHue = Color3.fromHex("#F97316"),
-		BottomHue = Color3.fromHex("#7C2D12"),
-		TintBg = Color3.fromHex("#1E1007"),
-		Subtitle = "Timed Consumable Buff",
-		Description = "Doubles your entire squad's Damage (+100% DMG) across Tower Floors and Boss Raids for 30 minutes.",
-		Tags = {
-			{ Text = "+100% DMG", Color = Color3.fromHex("#F97316") },
-			{ Text = "30 MIN", Color = Color3.fromHex("#38BDF8") },
-		},
-	},
-	{
-		Key = "DP_ServerBuff15m",
-		Title = "Server Boost",
-		TagPill = "+50% Luck & DMG",
-		BadgeText = "2x BUFF",
-		ArtKey = "Summon_ShopServer",
-		NeonColor = Color3.fromHex("#C084FC"),
-		TopHue = Color3.fromHex("#A855F7"),
-		BottomHue = Color3.fromHex("#4C1D95"),
-		TintBg = Color3.fromHex("#160D24"),
-		Subtitle = "Global Server-Wide Buff",
-		Description = "Activates +50% Luck and +50% Damage for EVERY player in your server for 15 minutes.",
-		Tags = {
-			{ Text = "SERVER-WIDE", Color = Color3.fromHex("#C084FC") },
-			{ Text = "15 MIN", Color = Color3.fromHex("#38BDF8") },
-		},
+		ActionPayloadKey = "ProductKey",
 	},
 	{
 		Key = "DP_ResourceBundle",
-		Title = "Tower Pack",
-		TagPill = "50K Coin + 500 Gem",
-		BadgeText = "BEST",
+		Title = "Starter Tower Pack",
+		BadgeText = "BEST VALUE",
 		ArtKey = "Summon_ShopPack",
-		NeonColor = Color3.fromHex("#FBBF24"),
-		TopHue = Color3.fromHex("#FACC15"),
-		BottomHue = Color3.fromHex("#713F12"),
-		TintBg = Color3.fromHex("#1C1507"),
+		NeonColor = UITheme.Palette.Accents.Gold.Base,
+		TopHue = AnimeTheme.Colors.AccentGold,
+		BottomHue = UITheme.Palette.Accents.Gold.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
 		Featured = true,
-		Subtitle = "Economy Value Bundle",
+		Subtitle = "ECONOMY BUNDLE",
+		Perks = { "50,000 TowerCoin", "500 Summon Gems" },
 		Description = "Instantly grants 50,000 TowerCoin and 500 Gems to upgrade Soul Tower, Forge gear, and summon heroes.",
 		Tags = {
-			{ Text = "50K COIN", Color = Color3.fromHex("#FACC15") },
-			{ Text = "500 GEMS", Color = Color3.fromHex("#38BDF8") },
+			{ Text = "50K COIN", Color = AnimeTheme.Colors.AccentGold },
+			{ Text = "500 GEMS", Color = AnimeTheme.Colors.AccentCyan },
 		},
+		ActionPayloadKey = "ProductKey",
 	},
+	{
+		Key = "DP_LuckPotion30m",
+		Title = "2x Luck Potion",
+		BadgeText = "+100% LUCK",
+		ArtKey = "Item_LuckPotion_30m",
+		NeonColor = AnimeTheme.Colors.TextGreen,
+		TopHue = UITheme.Palette.Accents.Green.Base,
+		BottomHue = UITheme.Palette.Accents.Green.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
+		Subtitle = "30 MIN BUFF",
+		Perks = { "+100% Summon & Drop Luck", "Stacks with Server Boosts" },
+		Description = "Grants +100% Summon & Drop Luck for 30 minutes. Stacks with Achievements and Server Boosts.",
+		Tags = {
+			{ Text = "+100% LUCK", Color = AnimeTheme.Colors.TextGreen },
+			{ Text = "30 MIN", Color = AnimeTheme.Colors.AccentCyan },
+		},
+		ActionPayloadKey = "ProductKey",
+	},
+	{
+		Key = "DP_DamagePotion30m",
+		Title = "2x Damage Potion",
+		BadgeText = "+100% DMG",
+		ArtKey = "Item_DamagePotion_30m",
+		NeonColor = UITheme.Palette.Accents.Bronze.Base,
+		TopHue = UITheme.Palette.Accents.Bronze.Base,
+		BottomHue = UITheme.Palette.Accents.Bronze.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
+		Subtitle = "30 MIN BUFF",
+		Perks = { "+100% Squad Damage", "Applies in Tower & Bosses" },
+		Description = "Doubles your entire squad's Damage (+100% DMG) across Tower Floors and Boss Raids for 30 minutes.",
+		Tags = {
+			{ Text = "+100% DMG", Color = UITheme.Palette.Accents.Bronze.Base },
+			{ Text = "30 MIN", Color = AnimeTheme.Colors.AccentCyan },
+		},
+		ActionPayloadKey = "ProductKey",
+	},
+	{
+		Key = "DP_ServerBuff15m",
+		Title = "Server-Wide Boost",
+		BadgeText = "+50% SERVER",
+		ArtKey = "Profile_GlobalDmg",
+		NeonColor = AnimeTheme.Colors.AccentViolet,
+		TopHue = UITheme.Palette.Accents.Purple.Base,
+		BottomHue = UITheme.Palette.Accents.Purple.Dark,
+		TintBg = UITheme.Palette.Surfaces.Inset,
+		Subtitle = "15 MIN GLOBAL",
+		Perks = { "+50% Luck & DMG for all", "Server announcement banner" },
+		Description = "Activates +50% Luck and +50% Damage for EVERY player in your server for 15 minutes.",
+		Tags = {
+			{ Text = "SERVER-WIDE", Color = AnimeTheme.Colors.AccentViolet },
+			{ Text = "15 MIN", Color = AnimeTheme.Colors.AccentCyan },
+		},
+		ActionPayloadKey = "ProductKey",
+	},
+}
+
+local PUBLIC_PROMO_CODES = {
+	{ Code = "RELEASE2026", Reward = "10K Coin + 200 Gems" },
+	{ Code = "TOWERV2", Reward = "25K Coin + 350 Gems + Hammer" },
+	{ Code = "THIENMENH", Reward = "15K Coin + 200 Gems + Hammer" },
 }
 
 local StoreModalUI = {}
@@ -202,9 +216,12 @@ local activeTab: StoreTab = "Gamepasses"
 local isBusy = false
 local modalShell: UIComponents.ModalShellHandle? = nil
 
-local tabHandles: { [StoreTab]: AnimeTheme.PillTabHandle } = {}
+local tabHandles: { [StoreTab]: FlatTabHandle } = {}
+local tabUnderline: Frame? = nil
+local underlineTween: Tween? = nil
+local underlineInitialized = false
 local gamepassPage: Frame? = nil
-local boostsPage: ScrollingFrame? = nil
+local boostsPage: Frame? = nil
 local codesPage: Frame? = nil
 
 type GamepassBtnEntry = {
@@ -214,10 +231,13 @@ type GamepassBtnEntry = {
 }
 
 local gamepassButtons: { [string]: GamepassBtnEntry } = {}
+local ownedSummaryLbl: TextLabel? = nil
+local ownedSummaryChip: Frame? = nil
 local resetDailyLabel: TextLabel? = nil
 local resetTargetLabel: TextLabel? = nil
-local voucherBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
-local groupBtnHandle: AnimeTheme.JuicyBtnHandle? = nil
+local resetProgressFill: Frame? = nil
+local voucherBtnHandle: GlassPrimitives.GlassButtonHandle? = nil
+local groupBtnHandle: any = nil
 local inlineCodeBox: TextBox? = nil
 local codesTabBox: TextBox? = nil
 
@@ -243,7 +263,13 @@ local function invokeRetention(payload: { [string]: any }, onSuccess: (() -> ())
 	end)
 end
 
-local function setTab(tab: StoreTab, _playScanline: boolean?)
+local STORE_TAB_BOUNDS: { [StoreTab]: { X: number, Width: number } } = {
+	Gamepasses = { X = 0, Width = 96 },
+	Boosts = { X = 106, Width = 116 },
+	Codes = { X = 232, Width = 68 },
+}
+
+local function setTab(tab: StoreTab)
 	activeTab = tab
 	for key, handle in pairs(tabHandles) do
 		handle.SetActive(key == tab)
@@ -251,12 +277,104 @@ local function setTab(tab: StoreTab, _playScanline: boolean?)
 	if gamepassPage then gamepassPage.Visible = (tab == "Gamepasses") end
 	if boostsPage then boostsPage.Visible = (tab == "Boosts") end
 	if codesPage then codesPage.Visible = (tab == "Codes") end
+	if ownedSummaryChip then ownedSummaryChip.Visible = (tab == "Gamepasses") end
+
+	local bounds = STORE_TAB_BOUNDS[tab]
+	if bounds and tabUnderline then
+		local targetPos = UDim2.fromOffset(bounds.X, 34)
+		local targetSize = UDim2.fromOffset(bounds.Width, 2)
+		if not underlineInitialized then
+			tabUnderline.Position = targetPos
+			tabUnderline.Size = targetSize
+			underlineInitialized = true
+		else
+			if underlineTween then
+				underlineTween:Cancel()
+			end
+			underlineTween = TweenService:Create(tabUnderline, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				Position = targetPos,
+				Size = targetSize,
+			})
+			underlineTween:Play()
+		end
+	end
+end
+
+local function applyHairlineStroke(parent: GuiObject): UIStroke
+	local preset = UITheme.StrokePresets.Hairline
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	if type(preset) == "table" then
+		stroke.Thickness = preset.Thickness or 1
+		stroke.Color = preset.Color or UITheme.Palette.Surfaces.Edge
+		stroke.Transparency = preset.Transparency or 0.55
+	else
+		stroke.Thickness = 1
+		stroke.Color = UITheme.Palette.Surfaces.Edge
+		stroke.Transparency = 0.55
+	end
+	stroke.Parent = parent
+	return stroke
+end
+
+local function createFlatTab(
+	parent: Instance,
+	text: string,
+	width: number,
+	layoutOrder: number,
+	onClick: () -> ()
+): FlatTabHandle
+	local button = Instance.new("TextButton")
+	button.Name = text .. "Tab"
+	button.Size = UDim2.fromOffset(width, 34)
+	button.BackgroundColor3 = UITheme.Palette.Text.Bright
+	button.BackgroundTransparency = 1
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = false
+	button.Font = Enum.Font.BuilderSansBold
+	button.TextSize = 14
+	button.TextColor3 = UITheme.Palette.Text.Muted
+	button.Text = text
+	button.TextStrokeTransparency = 1
+	button.LayoutOrder = layoutOrder
+	button.ZIndex = 56
+	button.Parent = parent
+
+	local tweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	local active = false
+
+	local function setActive(isActive: boolean)
+		active = isActive
+		local targetColor = if isActive then UITheme.Palette.Accents.Gold.Base else UITheme.Palette.Text.Muted
+		TweenService:Create(button, tweenInfo, { TextColor3 = targetColor }):Play()
+		if isActive then
+			TweenService:Create(button, tweenInfo, { BackgroundTransparency = 1 }):Play()
+		end
+	end
+
+	button.MouseEnter:Connect(function()
+		if not active then
+			TweenService:Create(button, tweenInfo, { BackgroundTransparency = 0.92 }):Play()
+		end
+	end)
+	button.MouseLeave:Connect(function()
+		if not active then
+			TweenService:Create(button, tweenInfo, { BackgroundTransparency = 1 }):Play()
+		end
+	end)
+
+	button.Activated:Connect(onClick)
+	return { SetActive = setActive, Button = button }
 end
 
 local function refreshFromProfile(profile: Types.PlayerProfileData?)
 	local owned = if profile and profile.OwnedGamepasses then profile.OwnedGamepasses else {}
+	local ownedCount = 0
+	local totalPasses = #GAMEPASS_CARDS
 	for gpKey, entry in pairs(gamepassButtons) do
 		if owned[gpKey] == true then
+			ownedCount += 1
 			entry.SetPriceDisplay("OWNED", true)
 			entry.Handle.SetEnabled(false)
 		else
@@ -264,14 +382,20 @@ local function refreshFromProfile(profile: Types.PlayerProfileData?)
 			entry.Handle.SetEnabled(true)
 		end
 	end
+	if ownedSummaryLbl then
+		ownedSummaryLbl.Text = string.format("PASSES %d/%d", ownedCount, totalPasses)
+	end
 
 	local resetCount = 0
 	if profile and profile.DailyTracking then
 		resetCount = profile.DailyTracking.PotentialResetBPlusCountToday or 0
 	end
-	local maxDaily = GameConfig.ServerLimits.DailyBPlusResetLimit or 5
+	local maxDaily = math.max(1, GameConfig.ServerLimits.DailyBPlusResetLimit or 5)
 	if resetDailyLabel then
-		resetDailyLabel.Text = string.format("%d/%d", resetCount, maxDaily)
+		resetDailyLabel.Text = string.format("DAILY %d/%d", resetCount, maxDaily)
+	end
+	if resetProgressFill then
+		resetProgressFill.Size = UDim2.fromScale(math.clamp(resetCount / maxDaily, 0, 1), 1)
 	end
 
 	local selGuid = UIComponents.GetSelectedUnitGUID()
@@ -280,14 +404,14 @@ local function refreshFromProfile(profile: Types.PlayerProfileData?)
 	if resetTargetLabel then
 		resetTargetLabel.Text = if selUnit
 			then string.format("Target: %s [%s]", if selDef then selDef.Name else selUnit.UnitId, selUnit.Potential)
-			else "Select a unit in Units first!"
+			else "Select a Unit in Units [B]"
 	end
 
 	local vouchers = if profile and profile.Materials then (profile.Materials.BPlusResetVoucher or 0) else 0
 	if voucherBtnHandle then
 		voucherBtnHandle.Button.Visible = vouchers >= 1
 		if vouchers >= 1 then
-			voucherBtnHandle.SetText(string.format("VOUCHER (x%d)", vouchers))
+			voucherBtnHandle.SetText(string.format("VOUCHER x%d", vouchers))
 		end
 	end
 
@@ -314,59 +438,43 @@ local function submitCode(rawCode: string)
 	end)
 end
 
-type StoreCardBuildOpts = {
-	Parent: Instance,
-	Name: string,
-	LayoutOrder: number,
-	Position: UDim2?,
-	Size: UDim2,
-	Title: string,
-	PillText: string,
-	BadgeText: string,
-	ArtKey: string,
-	NeonColor: Color3,
-	TopHue: Color3,
-	BottomHue: Color3,
-	TintBg: Color3,
-	PriceText: string,
-	Featured: boolean?,
-	IsMythic: boolean?,
-	Compact: boolean?,
-	OnBuy: () -> (),
-	BuildTooltip: (owner: GuiObject) -> UIComponents.HoverTooltipSpec,
-}
-
--- Inset dark-obsidian glowing Robux price pill mounted inside an inverted bottom-bright CTA button
 local function attachInsetRobuxPill(
 	handle: AnimeTheme.JuicyBtnHandle,
 	initialText: string,
-	glowColor: Color3,
 	zIndex: number,
 	maxTextSize: number
 ): (string, boolean) -> ()
 	handle.Label.Visible = false
+	handle.Button.BackgroundTransparency = 1
+	for _, child in ipairs(handle.Button:GetChildren()) do
+		if child:IsA("UIStroke") then
+			child.Enabled = false
+		elseif child:IsA("GuiObject") and child ~= handle.Face then
+			child.Visible = false
+		end
+	end
+	handle.Face.BackgroundTransparency = 1
+	for _, child in ipairs(handle.Face:GetChildren()) do
+		if child:IsA("UIStroke") then
+			child.Enabled = false
+		elseif child:IsA("GuiObject") and child ~= handle.Label then
+			child.Visible = false
+		end
+	end
 
 	local pill = Instance.new("Frame")
 	pill.Name = "InsetRobuxPill"
 	pill.AnchorPoint = Vector2.new(0.5, 0.5)
 	pill.Position = UDim2.fromScale(0.5, 0.5)
-	pill.Size = UDim2.new(1, -12, 0, 26)
-	pill.BackgroundColor3 = Color3.fromHex("#080A10")
-	pill.BackgroundTransparency = 0.28
+	pill.Size = UDim2.fromScale(1, 1)
+	pill.BackgroundColor3 = UITheme.Palette.Accents.Gold.Base
+	pill.BackgroundTransparency = 0
 	pill.BorderSizePixel = 0
 	pill.Active = false
 	pill.ZIndex = zIndex
 	pill.Parent = handle.Face
-	AnimeTheme.AddCorner(pill, UDim.new(0, 7))
-
-	local pillStroke = Instance.new("UIStroke")
-	pillStroke.Name = "PillGlowStroke"
-	pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pillStroke.LineJoinMode = Enum.LineJoinMode.Round
-	pillStroke.Thickness = 1.2
-	pillStroke.Color = glowColor
-	pillStroke.Transparency = 0.22
-	pillStroke.Parent = pill
+	AnimeTheme.AddCorner(pill, UDim.new(0, 8))
+	local pillStroke = AnimeTheme.AddGlassStroke(pill, UITheme.Palette.Accents.Gold.Dark, 1, 0.25)
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
@@ -376,289 +484,336 @@ local function attachInsetRobuxPill(
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = pill
 
-	-- DropShadow MUST be false inside a UIListLayout container, otherwise the shadow ImageLabel
-	-- lays out as a second sibling icon next to the Robux icon!
 	local robuxIcon = AnimeIcons.CreateImage(pill, "Store_RobuxIcon", {
 		Name = "InsetRobuxIconAI",
-		Size = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(15, 15),
 		DropShadow = false,
 		ZIndex = zIndex + 1,
 	})
 	robuxIcon.LayoutOrder = 1
+	robuxIcon.ImageColor3 = UITheme.Palette.Text.OnAccent
 
 	local priceLbl = Instance.new("TextLabel")
-	priceLbl.Name = "InsetPriceLabel"
 	priceLbl.LayoutOrder = 2
 	priceLbl.Size = UDim2.fromOffset(0, 20)
 	priceLbl.AutomaticSize = Enum.AutomaticSize.X
 	priceLbl.BackgroundTransparency = 1
-	AnimeTheme.ApplyBoldItalicFont(priceLbl)
+	priceLbl.Font = Enum.Font.BuilderSansExtraBold
 	priceLbl.TextSize = maxTextSize
-	priceLbl.TextColor3 = Color3.new(1, 1, 1)
+	priceLbl.TextColor3 = UITheme.Palette.Text.OnAccent
 	priceLbl.Text = string.upper(initialText)
+	priceLbl.TextStrokeTransparency = 1
 	priceLbl.ZIndex = zIndex + 1
 	priceLbl.Parent = pill
-	AnimeTheme.ApplyTextStroke(priceLbl, 2.0, Color3.new(0, 0, 0))
 
 	return function(nextText: string, isOwned: boolean)
 		priceLbl.Text = string.upper(nextText)
 		robuxIcon.Visible = not isOwned
 		if isOwned then
-			priceLbl.TextColor3 = Color3.fromHex("#9CA3AF")
-			pillStroke.Color = AnimeTheme.Colors.MutedBorder
-			pillStroke.Transparency = 0.45
+			pill.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+			pillStroke.Color = UITheme.StrokePresets.Hairline.Color
+			priceLbl.TextColor3 = UITheme.Palette.Accents.Gold.Base
+			robuxIcon.ImageColor3 = UITheme.Palette.Accents.Gold.Base
 		else
-			priceLbl.TextColor3 = Color3.new(1, 1, 1)
-			pillStroke.Color = glowColor
-			pillStroke.Transparency = 0.22
+			pill.BackgroundColor3 = UITheme.Palette.Accents.Gold.Base
+			pillStroke.Color = UITheme.Palette.Accents.Gold.Dark
+			priceLbl.TextColor3 = UITheme.Palette.Text.OnAccent
+			robuxIcon.ImageColor3 = UITheme.Palette.Text.OnAccent
 		end
 	end
 end
 
-local function buildStoreCard(opts: StoreCardBuildOpts): (Frame, AnimeTheme.JuicyBtnHandle, (string, boolean) -> ())
-	local compact = opts.Compact == true
-	local obsidian = Color3.fromHex("#0B0D12")
-
-	-- Outer wrapper keeps ClipsDescendants = false for overflowing top-right badge & breakout icon
+local function createCardShell(parent: Instance, spec: CardSpec, position: UDim2, size: UDim2, zBase: number): (Frame, Frame, UIStroke)
 	local card = Instance.new("Frame")
-	card.Name = opts.Name
-	card.LayoutOrder = opts.LayoutOrder
-	card.Position = opts.Position or UDim2.fromOffset(0, 0)
-	card.Size = opts.Size
+	card.Name = spec.Key
+	card.Position = position
+	card.Size = size
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
 	card.ClipsDescendants = false
-	card.ZIndex = 47
-	card.Parent = opts.Parent
+	card.ZIndex = zBase
+	card.Parent = parent
 
-	-- Clipped card surface with rich vertical two-tone hue gradient over obsidian
 	local surface = Instance.new("Frame")
 	surface.Name = "CardSurface"
 	surface.Size = UDim2.fromScale(1, 1)
-	surface.BackgroundColor3 = Color3.new(1, 1, 1)
-	surface.BackgroundTransparency = 0.04
+	surface.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+	surface.BackgroundTransparency = 0.08
 	surface.BorderSizePixel = 0
 	surface.ClipsDescendants = true
-	surface.ZIndex = 47
+	surface.ZIndex = zBase
 	surface.Parent = card
 	AnimeTheme.AddCorner(surface, UDim.new(0, 12))
 
-	-- Anti-slop dark layered card surface: restrained 14% top accent wash into deep obsidian
-	local bgGrad = Instance.new("UIGradient")
-	bgGrad.Name = "SemanticHueGradient"
-	bgGrad.Rotation = 90
-	bgGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0.00, opts.TopHue:Lerp(obsidian, 0.80)),
-		ColorSequenceKeypoint.new(0.42, opts.BottomHue:Lerp(obsidian, 0.88)),
-		ColorSequenceKeypoint.new(1.00, obsidian),
-	})
-	bgGrad.Parent = surface
+	local stroke = applyHairlineStroke(surface)
 
-	-- Matching 1.5px colored gradient UIStroke with 1-frame #FFFFFF 2px hover snap
-	local stroke = Instance.new("UIStroke")
-	stroke.Name = "CardStroke"
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Thickness = 1.5
-	stroke.Color = Color3.new(1, 1, 1)
-	stroke.Transparency = 0.04
-	stroke.Parent = surface
-
-	local strokeGrad = Instance.new("UIGradient")
-	strokeGrad.Name = "StrokeGradient"
-	strokeGrad.Rotation = 90
-	strokeGrad.Color = ColorSequence.new(
-		opts.NeonColor:Lerp(Color3.new(1, 1, 1), 0.20),
-		opts.BottomHue:Lerp(obsidian, 0.25)
-	)
-	strokeGrad.Parent = stroke
-
-	-- Top 1px inner specular highlight
-	local topRim = Instance.new("Frame")
-	topRim.Name = "TopRim"
-	topRim.Size = UDim2.new(1, -16, 0, 1)
-	topRim.Position = UDim2.fromOffset(8, 1)
-	topRim.BackgroundColor3 = Color3.new(1, 1, 1)
-	topRim.BackgroundTransparency = 0.72
-	topRim.BorderSizePixel = 0
-	topRim.Active = false
-	topRim.ZIndex = 48
-	topRim.Parent = surface
-
-	-- Soft top-down ambient glow behind icon (no hard circle edges)
-	local spotHalo = Instance.new("Frame")
-	spotHalo.Name = "RadialSpotlight"
-	spotHalo.Position = UDim2.fromScale(0, 0)
-	spotHalo.Size = UDim2.new(1, 0, 0.62, 0)
-	spotHalo.BackgroundColor3 = opts.NeonColor
-	spotHalo.BackgroundTransparency = 0
-	spotHalo.BorderSizePixel = 0
-	spotHalo.Active = false
-	spotHalo.ZIndex = 48
-	spotHalo.Parent = surface
-	AnimeTheme.AddCorner(spotHalo, UDim.new(0, 10))
-	local spotGrad = Instance.new("UIGradient")
-	spotGrad.Rotation = 90
-	spotGrad.Color = ColorSequence.new(opts.NeonColor:Lerp(Color3.new(1, 1, 1), 0.25), opts.NeonColor)
-	spotGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0.00, 0.86),
-		NumberSequenceKeypoint.new(0.50, 0.94),
-		NumberSequenceKeypoint.new(1.00, 1.00),
-	})
-	spotGrad.Parent = spotHalo
-
-	-- Periodic diagonal specular sheen sweep on featured/Mythic cards
-	if opts.Featured or opts.IsMythic then
-		LivingUIMotion.AttachSpecularSheen(surface, 3.5, 0.28)
+	if spec.Featured or spec.IsMythic then
+		local bottomGlow = Instance.new("Frame")
+		bottomGlow.Name = "BottomGlow"
+		bottomGlow.AnchorPoint = Vector2.new(0, 1)
+		bottomGlow.Position = UDim2.fromScale(0, 1)
+		bottomGlow.Size = UDim2.new(1, 0, 0, 64)
+		bottomGlow.BackgroundColor3 = UITheme.Palette.Accents.Gold.Base
+		bottomGlow.BackgroundTransparency = 0.86
+		bottomGlow.BorderSizePixel = 0
+		bottomGlow.ZIndex = zBase + 1
+		bottomGlow.Parent = surface
+		local glowGrad = Instance.new("UIGradient")
+		glowGrad.Rotation = 90
+		glowGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.00, 1.00),
+			NumberSequenceKeypoint.new(1.00, 0.55),
+		})
+		glowGrad.Parent = bottomGlow
 	end
 
-	-- Breakout AI Icon (or 3D Goku bust for Mythic Goku bundle) sitting over radial spotlight
-	if opts.Name == "DP_ShopMythicUnit" or opts.Name == "DP_MythicGoku" or opts.Title == "Mythic Goku" then
-		local bustWrap = Instance.new("Frame")
-		bustWrap.Name = "MythicBustWrap"
-		bustWrap.AnchorPoint = Vector2.new(0.5, 0)
-		bustWrap.Position = UDim2.new(0.5, 0, 0, 6)
-		bustWrap.Size = UDim2.fromOffset(74, 74)
-		bustWrap.BackgroundColor3 = opts.TintBg
-		bustWrap.BackgroundTransparency = 0.16
-		bustWrap.BorderSizePixel = 0
-		bustWrap.ClipsDescendants = true
-		bustWrap.ZIndex = 50
-		bustWrap.Parent = card
-		AnimeTheme.AddCorner(bustWrap, UDim.new(0, 10))
-		local bustStroke = Instance.new("UIStroke")
-		bustStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		bustStroke.Color = opts.NeonColor
-		bustStroke.Thickness = 1.5
-		bustStroke.Parent = bustWrap
-		PortraitAndIconRenderer.AttachUnitBustPortrait(bustWrap, "DB_Goku", false)
+	local badge = Instance.new("Frame")
+	badge.Name = "CornerValueBadge"
+	badge.AnchorPoint = Vector2.new(1, 0)
+	badge.Position = UDim2.new(1, 5, 0, -6)
+	badge.Size = UDim2.fromOffset(0, 21)
+	badge.AutomaticSize = Enum.AutomaticSize.X
+	badge.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	badge.BackgroundTransparency = 0.05
+	badge.BorderSizePixel = 0
+	badge.ZIndex = zBase + 7
+	badge.Parent = card
+	AnimeTheme.AddCorner(badge, UDim.new(0, 5))
+	applyHairlineStroke(badge)
+	local bPad = Instance.new("UIPadding")
+	bPad.PaddingLeft = UDim.new(0, 8)
+	bPad.PaddingRight = UDim.new(0, 8)
+	bPad.Parent = badge
+	local bLbl = Instance.new("TextLabel")
+	bLbl.Size = UDim2.fromScale(0, 1)
+	bLbl.AutomaticSize = Enum.AutomaticSize.X
+	bLbl.BackgroundTransparency = 1
+	bLbl.Font = Enum.Font.BuilderSansExtraBold
+	bLbl.TextSize = 10
+	bLbl.TextColor3 = UITheme.Palette.Accents.Gold.Base
+	bLbl.Text = string.upper(spec.BadgeText)
+	bLbl.ZIndex = zBase + 8
+	bLbl.Parent = badge
+
+	return card, surface, stroke
+end
+
+local function attachPerksList(parent: Frame, perks: { string }, xOffset: number, yStart: number, accent: Color3, zBase: number)
+	for i, line in ipairs(perks) do
+		local row = Instance.new("Frame")
+		row.Position = UDim2.fromOffset(xOffset, yStart + (i - 1) * 20)
+		row.Size = UDim2.new(1, -(xOffset + 12), 0, 18)
+		row.BackgroundTransparency = 1
+		row.ZIndex = zBase
+		row.Parent = parent
+
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0, 0.5)
+		dot.Position = UDim2.new(0, 0, 0.5, 0)
+		dot.Size = UDim2.fromOffset(6, 6)
+		dot.BackgroundColor3 = accent
+		dot.BorderSizePixel = 0
+		dot.ZIndex = zBase
+		dot.Parent = row
+		AnimeTheme.AddCorner(dot, UDim.new(0.5, 0))
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Position = UDim2.fromOffset(12, 0)
+		lbl.Size = UDim2.new(1, -12, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.BuilderSansBold
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = AnimeTheme.Colors.TextSecondary
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.Text = line
+		lbl.ZIndex = zBase
+		lbl.Parent = row
+		AnimeTheme.ApplyTextConstraint(lbl, 9, 12)
+	end
+end
+
+-- Wide split card for Featured Hero Gamepasses / Mythic Unit / Starter Pack
+local function buildWideHeroCard(
+	parent: Instance,
+	spec: CardSpec,
+	priceText: string,
+	position: UDim2,
+	size: UDim2,
+	onBuy: () -> (),
+	buildTooltip: (owner: GuiObject) -> UIComponents.HoverTooltipSpec
+): (AnimeTheme.JuicyBtnHandle, (string, boolean) -> ())
+	local card, surface, stroke = createCardShell(parent, spec, position, size, 47)
+
+	-- Left glowing showcase tile
+	local stage = Instance.new("Frame")
+	stage.Position = UDim2.fromOffset(14, 14)
+	stage.Size = UDim2.fromOffset(102, 102)
+	stage.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	stage.BackgroundTransparency = 0.1
+	stage.BorderSizePixel = 0
+	stage.ZIndex = 49
+	stage.Parent = surface
+	AnimeTheme.AddCorner(stage, UDim.new(0, 12))
+	applyHairlineStroke(stage)
+
+	if spec.UnitPreviewId then
+		PortraitAndIconRenderer.AttachUnitBustPortrait(stage, spec.UnitPreviewId, false)
 	else
-		local iconPx = if compact then 76 else 84
-		AnimeIcons.CreateImage(card, opts.ArtKey, {
-			Name = "StoreCardIconAI",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, -4),
-			Size = UDim2.fromOffset(iconPx, iconPx),
-			Tint = opts.NeonColor:Lerp(Color3.new(1, 1, 1), 0.52),
+		AnimeIcons.CreateImage(stage, spec.ArtKey, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(82, 82),
+			Tint = spec.NeonColor:Lerp(Color3.new(1, 1, 1), 0.52),
 			DropShadow = true,
 			ZIndex = 51,
 		})
 	end
 
-	-- Overflowing top-right dark-gold corner value badge straddling corner
-	local badge = Instance.new("Frame")
-	badge.Name = "CornerValueBadge"
-	badge.AnchorPoint = Vector2.new(1, 0)
-	badge.Position = UDim2.new(1, 6, 0, -6)
-	badge.Size = UDim2.fromOffset(0, if compact then 20 else 22)
-	badge.AutomaticSize = Enum.AutomaticSize.X
-	badge.BackgroundColor3 = Color3.fromHex("#0A090B")
-	badge.BackgroundTransparency = 0.04
-	badge.BorderSizePixel = 0
-	badge.Active = false
-	badge.ZIndex = 54
-	badge.Parent = card
-	AnimeTheme.AddCorner(badge, UDim.new(0, 7))
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Position = UDim2.fromOffset(128, 12)
+	subLbl.Size = UDim2.new(1, -180, 0, 15)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Font = Enum.Font.BuilderSansExtraBold
+	subLbl.TextSize = 10
+	subLbl.TextXAlignment = Enum.TextXAlignment.Left
+	subLbl.TextColor3 = UITheme.Palette.Accents.Gold.Base
+	subLbl.Text = spec.Subtitle
+	subLbl.ZIndex = 50
+	subLbl.Parent = surface
 
-	local badgeGrad = Instance.new("UIGradient")
-	badgeGrad.Rotation = 90
-	badgeGrad.Color = ColorSequence.new(Color3.fromHex("#241B0B"), Color3.fromHex("#0A090B"))
-	badgeGrad.Parent = badge
-
-	local badgeStroke = Instance.new("UIStroke")
-	badgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	badgeStroke.LineJoinMode = Enum.LineJoinMode.Round
-	badgeStroke.Color = Color3.fromHex("#FACC15")
-	badgeStroke.Thickness = 1.5
-	badgeStroke.Parent = badge
-
-	local badgePad = Instance.new("UIPadding")
-	badgePad.PaddingLeft = UDim.new(0, 7)
-	badgePad.PaddingRight = UDim.new(0, 7)
-	badgePad.Parent = badge
-
-	local badgeLbl = Instance.new("TextLabel")
-	badgeLbl.Size = UDim2.fromScale(0, 1)
-	badgeLbl.AutomaticSize = Enum.AutomaticSize.X
-	badgeLbl.BackgroundTransparency = 1
-	badgeLbl.Font = Enum.Font.BuilderSansExtraBold
-	badgeLbl.TextSize = if compact then 10 else 11
-	badgeLbl.TextColor3 = Color3.fromHex("#FDE047")
-	badgeLbl.Text = string.upper(opts.BadgeText)
-	badgeLbl.ZIndex = 55
-	badgeLbl.Parent = badge
-	AnimeTheme.ApplyTextStroke(badgeLbl, 2.0, Color3.new(0, 0, 0))
+	AnimeTheme.AddHeaderAccent(surface, UITheme.Palette.Accents.Gold.Base, {
+		X = 118,
+		Offset = 26,
+		Height = 30,
+		ZIndex = 50,
+	})
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Position = UDim2.fromOffset(8, 86)
-	titleLbl.Size = UDim2.new(1, -16, 0, 24)
+	titleLbl.Position = UDim2.fromOffset(128, 28)
+	titleLbl.Size = UDim2.new(1, -140, 0, 26)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Font = Enum.Font.BuilderSansExtraBold
-	titleLbl.TextSize = if compact then 15 else 17
-	titleLbl.TextScaled = true
+	titleLbl.TextSize = 20
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	titleLbl.TextColor3 = Color3.new(1, 1, 1)
-	titleLbl.Text = opts.Title
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLbl.Text = spec.Title
+	titleLbl.TextStrokeTransparency = 1
 	titleLbl.ZIndex = 50
 	titleLbl.Parent = surface
-	AnimeTheme.ApplyTextConstraint(titleLbl, 10, if compact then 15 else 17)
-	AnimeTheme.ApplyTextStroke(titleLbl, 2.0, Color3.new(0, 0, 0))
+	AnimeTheme.ApplyTextConstraint(titleLbl, 13, 20)
 
-	local pillBox = Instance.new("Frame")
-	pillBox.Name = "PerkPill"
-	pillBox.AnchorPoint = Vector2.new(0.5, 0)
-	pillBox.Position = UDim2.new(0.5, 0, 0, 116)
-	pillBox.Size = UDim2.new(1, if compact then -16 else -22, 0, 24)
-	pillBox.BackgroundColor3 = Color3.fromHex("#08090E")
-	pillBox.BackgroundTransparency = 0.16
-	pillBox.BorderSizePixel = 0
-	pillBox.ZIndex = 50
-	pillBox.Parent = surface
-	AnimeTheme.AddCorner(pillBox, UDim.new(0, 7))
-	AnimeTheme.AddGlassStroke(pillBox, opts.NeonColor, 1.0, 0.52)
+	attachPerksList(surface, spec.Perks, 128, 60, UITheme.Palette.Accents.Gold.Base, 50)
 
-	local pillLbl = Instance.new("TextLabel")
-	pillLbl.Position = UDim2.fromOffset(6, 0)
-	pillLbl.Size = UDim2.new(1, -12, 1, 0)
-	pillLbl.BackgroundTransparency = 1
-	pillLbl.Font = Enum.Font.BuilderSansBold
-	pillLbl.TextSize = 11
-	pillLbl.TextColor3 = Color3.fromHex("#E2E8F0")
-	pillLbl.Text = opts.PillText
-	pillLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	pillLbl.ZIndex = 51
-	pillLbl.Parent = pillBox
-	AnimeTheme.ApplyTextConstraint(pillLbl, 8, 11)
-
-	local btnPalette = if opts.IsMythic then AnimeTheme.Colors.ActionGold else AnimeTheme.Colors.ActionGreen
+	local btnPalette = AnimeTheme.Colors.ActionGold
 	local buyBtn = AnimeTheme.CreateJuicyButtonHandle({
 		Parent = card,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, if compact then -10 else -12),
-		Size = UDim2.new(1, if compact then -16 else -20, 0, 40),
+		Position = UDim2.new(0.5, 0, 1, -12),
+		Size = UDim2.new(1, -24, 0, 40),
 		Text = "",
-		TextSize = if compact then 13 else 14,
+		TextSize = 14,
 		LightColor = btnPalette.Light,
 		DarkColor = btnPalette.Dark,
 		SparkOnClick = true,
 		ZIndex = 50,
-		OnClick = opts.OnBuy,
+		OnClick = onBuy,
 	})
-	local setPriceDisplay = attachInsetRobuxPill(
-		buyBtn,
-		opts.PriceText,
-		if opts.IsMythic then Color3.fromHex("#FACC15") else Color3.fromHex("#6FED57"),
-		54,
-		if compact then 13 else 14
-	)
+	local setPriceDisplay = attachInsetRobuxPill(buyBtn, priceText, 54, 14)
 
-	-- 1-frame #FFFFFF 2px hover snap + cursor-tracking tooltip
-	AnimeTheme.AttachCardHoverSnap(card, stroke)
+	AnimeTheme.AttachCardHover(card, stroke)
 	UIComponents.BindHoverTooltip(card, function()
-		return opts.BuildTooltip(card)
+		return buildTooltip(card)
 	end)
 
-	return card, buyBtn, setPriceDisplay
+	return buyBtn, setPriceDisplay
+end
+
+-- Vertical compact card for Consumables & Secondary Gamepasses
+local function buildVerticalCard(
+	parent: Instance,
+	spec: CardSpec,
+	priceText: string,
+	position: UDim2,
+	size: UDim2,
+	onBuy: () -> (),
+	buildTooltip: (owner: GuiObject) -> UIComponents.HoverTooltipSpec
+): (AnimeTheme.JuicyBtnHandle, (string, boolean) -> ())
+	local card, surface, stroke = createCardShell(parent, spec, position, size, 47)
+
+	AnimeIcons.CreateImage(card, spec.ArtKey, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 6),
+		Size = UDim2.fromOffset(62, 62),
+		Tint = spec.NeonColor:Lerp(Color3.new(1, 1, 1), 0.52),
+		DropShadow = true,
+		ZIndex = 51,
+	})
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Position = UDim2.fromOffset(10, 68)
+	titleLbl.Size = UDim2.new(1, -20, 0, 22)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.BuilderSansExtraBold
+	titleLbl.TextSize = 16
+	titleLbl.TextColor3 = Color3.new(1, 1, 1)
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLbl.Text = spec.Title
+	titleLbl.TextStrokeTransparency = 1
+	titleLbl.ZIndex = 50
+	titleLbl.Parent = surface
+	AnimeTheme.ApplyTextConstraint(titleLbl, 11, 16)
+
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Position = UDim2.fromOffset(10, 90)
+	subLbl.Size = UDim2.new(1, -20, 0, 14)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Font = Enum.Font.BuilderSansExtraBold
+	subLbl.TextSize = 10
+	subLbl.TextColor3 = spec.NeonColor
+	subLbl.Text = spec.Subtitle
+	subLbl.ZIndex = 50
+	subLbl.Parent = surface
+
+	attachPerksList(surface, spec.Perks, 14, 108, UITheme.Palette.Accents.Gold.Base, 50)
+
+	local buyBtn = AnimeTheme.CreateJuicyButtonHandle({
+		Parent = card,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -10),
+		Size = UDim2.new(1, -20, 0, 38),
+		Text = "",
+		TextSize = 13,
+		LightColor = AnimeTheme.Colors.ActionGold.Light,
+		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
+		SparkOnClick = true,
+		ZIndex = 50,
+		OnClick = onBuy,
+	})
+	local setPriceDisplay = attachInsetRobuxPill(buyBtn, priceText, 54, 13)
+
+	AnimeTheme.AttachCardHover(card, stroke)
+	UIComponents.BindHoverTooltip(card, function()
+		return buildTooltip(card)
+	end)
+
+	return buyBtn, setPriceDisplay
+end
+
+local function makeTooltip(owner: GuiObject, spec: CardSpec, subtitle: string, subColor: Color3, footer: string, descOverride: string?): UIComponents.HoverTooltipSpec
+	return {
+		Owner = owner,
+		Title = spec.Title,
+		Subtitle = subtitle,
+		SubtitleColor = subColor,
+		Description = descOverride or spec.Description,
+		IconKey = spec.ArtKey,
+		IconTint = spec.NeonColor:Lerp(Color3.new(1, 1, 1), 0.45),
+		AccentColor = spec.NeonColor,
+		Tags = spec.Tags,
+		FooterText = footer,
+	}
 end
 
 function StoreModalUI.Init(_controllers: any)
@@ -672,14 +827,13 @@ function StoreModalUI.Init(_controllers: any)
 		Title = "STORE",
 		GlowTheme = "Store",
 		TransitionMode = "ScalePop",
-		Size = UDim2.fromOffset(860, 520),
+		Size = UDim2.fromOffset(920, 514),
 		OnOpened = function()
 			refreshFromProfile(UIComponents.GetProfile())
 		end,
 	})
 	modalShell = shell
 
-	-- TopBarSlot: 3 Pill Tabs (Gamepasses, Boosts & Items, Codes)
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
 	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -687,127 +841,127 @@ function StoreModalUI.Init(_controllers: any)
 	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topLayout.Parent = shell.TopBarSlot
 
-	tabHandles.Gamepasses = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Gamepasses", UDim2.fromOffset(118, 28), AnimeTheme.Colors.Store.Neon, function()
+	local tabStrip = Instance.new("Frame")
+	tabStrip.Name = "TabStrip"
+	tabStrip.Size = UDim2.fromOffset(310, 34)
+	tabStrip.BackgroundTransparency = 1
+	tabStrip.LayoutOrder = 0
+	tabStrip.ZIndex = 56
+	tabStrip.Parent = shell.TopBarSlot
+
+	local tabsContainer = Instance.new("Frame")
+	tabsContainer.Name = "Tabs"
+	tabsContainer.Size = UDim2.fromScale(1, 1)
+	tabsContainer.BackgroundTransparency = 1
+	tabsContainer.ZIndex = 56
+	tabsContainer.Parent = tabStrip
+
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	tabLayout.Padding = UDim.new(0, 10)
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Parent = tabsContainer
+
+	local activeUnderline = Instance.new("Frame")
+	activeUnderline.Name = "ActiveUnderline"
+	activeUnderline.AnchorPoint = Vector2.new(0, 1)
+	activeUnderline.Position = UDim2.fromOffset(0, 34)
+	activeUnderline.Size = UDim2.fromOffset(96, 2)
+	activeUnderline.BackgroundColor3 = UITheme.Palette.Accents.Gold.Base
+	activeUnderline.BorderSizePixel = 0
+	activeUnderline.ZIndex = 57
+	activeUnderline.Parent = tabStrip
+	tabUnderline = activeUnderline
+
+	tabHandles.Gamepasses = createFlatTab(tabsContainer, "Gamepasses", 96, 1, function()
 		setTab("Gamepasses")
-	end, 1, 56)
+	end)
 
-	tabHandles.Boosts = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Boosts & Items", UDim2.fromOffset(132, 28), AnimeTheme.Colors.Achievements.Neon, function()
+	tabHandles.Boosts = createFlatTab(tabsContainer, "Boosts & Items", 116, 2, function()
 		setTab("Boosts")
-	end, 2, 56)
+	end)
 
-	tabHandles.Codes = AnimeTheme.CreatePillTab(shell.TopBarSlot, "Codes", UDim2.fromOffset(92, 28), AnimeTheme.Colors.Inventory.Neon, function()
+	tabHandles.Codes = createFlatTab(tabsContainer, "Codes", 68, 3, function()
 		setTab("Codes")
-	end, 3, 56)
+	end)
 
-	-- Slim AI Intro Banner (Y: 0..40)
-	local intro = AnimeTheme.CreateInnerCard(
-		shell.ContentArea,
-		UDim2.new(1, 0, 0, 40),
-		UDim2.fromOffset(0, 0),
-		AnimeTheme.Colors.Store.Neon,
-		46
-	)
+	local summaryChip = Instance.new("Frame")
+	summaryChip.Name = "PassesBadge"
+	summaryChip.Size = UDim2.fromOffset(118, 30)
+	summaryChip.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	summaryChip.BackgroundTransparency = 0.1
+	summaryChip.BorderSizePixel = 0
+	summaryChip.LayoutOrder = 9
+	summaryChip.ZIndex = 56
+	summaryChip.Parent = shell.TopBarSlot
+	AnimeTheme.AddCorner(summaryChip, UDim.new(0, 6))
 
-	AnimeIcons.CreateImage(intro, "Store", {
-		Name = "IntroStoreIconAI",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(26, 26),
-		DropShadow = true,
-		ZIndex = 48,
-	})
+	local badgeStroke = Instance.new("UIStroke")
+	badgeStroke.Thickness = 1
+	badgeStroke.Color = UITheme.Palette.Surfaces.Edge
+	badgeStroke.Transparency = 0.5
+	badgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	badgeStroke.Parent = summaryChip
 
-	local introTitle = Instance.new("TextLabel")
-	introTitle.Position = UDim2.fromOffset(44, 5)
-	introTitle.Size = UDim2.new(1, -56, 0, 16)
-	introTitle.BackgroundTransparency = 1
-	introTitle.Font = Enum.Font.BuilderSansExtraBold
-	introTitle.TextSize = 14
-	introTitle.TextXAlignment = Enum.TextXAlignment.Left
-	introTitle.TextColor3 = AnimeTheme.Colors.TextGold
-	introTitle.Text = "Exclusive Multiverse Store"
-	introTitle.ZIndex = 48
-	introTitle.Parent = intro
-	AnimeTheme.ApplyTextStroke(introTitle, 1.5)
-
-	local introSub = Instance.new("TextLabel")
-	introSub.Position = UDim2.fromOffset(44, 21)
-	introSub.Size = UDim2.new(1, -56, 0, 14)
-	introSub.BackgroundTransparency = 1
-	introSub.Font = Enum.Font.BuilderSansBold
-	introSub.TextSize = 11
-	introSub.TextXAlignment = Enum.TextXAlignment.Left
-	introSub.TextColor3 = AnimeTheme.Colors.TextSecondary
-	introSub.Text = "Permanent upgrades & boosts for your squad"
-	introSub.ZIndex = 48
-	introSub.Parent = intro
-	AnimeTheme.ApplyTextConstraint(introSub, 8, 11)
+	local sLbl = Instance.new("TextLabel")
+	sLbl.Size = UDim2.fromScale(1, 1)
+	sLbl.BackgroundTransparency = 1
+	sLbl.Font = Enum.Font.BuilderSansExtraBold
+	sLbl.TextSize = 12
+	sLbl.TextColor3 = UITheme.Palette.Text.Secondary
+	sLbl.Text = "PASSES 0/3"
+	sLbl.ZIndex = 57
+	sLbl.Parent = summaryChip
+	ownedSummaryLbl = sLbl
+	ownedSummaryChip = summaryChip
 
 	-- ==================== TAB 1: GAMEPASSES ====================
 	local gpPage = Instance.new("Frame")
-	gpPage.Position = UDim2.fromOffset(0, 48)
-	gpPage.Size = UDim2.new(1, 0, 1, -48)
+	gpPage.Size = UDim2.fromScale(1, 1)
 	gpPage.BackgroundTransparency = 1
 	gpPage.ZIndex = 46
 	gpPage.Parent = shell.ContentArea
 	gamepassPage = gpPage
 
-	local rowFrame = Instance.new("Frame")
-	rowFrame.Position = UDim2.fromOffset(0, 6)
-	rowFrame.Size = UDim2.new(1, 0, 0, 226)
-	rowFrame.BackgroundTransparency = 1
-	rowFrame.ClipsDescendants = false
-	rowFrame.ZIndex = 46
-	rowFrame.Parent = gpPage
+	local heroRow = Instance.new("Frame")
+	heroRow.Position = UDim2.fromOffset(0, 4)
+	heroRow.Size = UDim2.new(1, 0, 0, 174)
+	heroRow.BackgroundTransparency = 1
+	heroRow.ClipsDescendants = false
+	heroRow.ZIndex = 46
+	heroRow.Parent = gpPage
 
-	local gapScale = 0.016
-	local cardCount = math.max(1, #GAMEPASS_CARDS)
-	local cardScaleW = (1 - gapScale * (cardCount - 1)) / cardCount
-	for idx, spec in ipairs(GAMEPASS_CARDS) do
+	for idx = 1, 2 do
+		local spec = GAMEPASS_CARDS[idx]
 		local gpCfg = (GameConfig.Monetization.Gamepasses :: { [string]: any })[spec.Key]
-		local robux = if gpCfg and gpCfg.Robux then gpCfg.Robux else spec.FallbackRobux
+		local robux = if gpCfg and gpCfg.Robux then gpCfg.Robux else (spec.FallbackRobux or 299)
 		local priceText = AnimeTheme.FormatNumber(robux) .. " R$"
 		local descText = if gpCfg and gpCfg.Description then tostring(gpCfg.Description) else spec.Description
-		local xScale = (idx - 1) * (cardScaleW + gapScale)
+		local xScale = (idx - 1) * 0.508
 
-		local _, buyHandle, setPriceDisplay = buildStoreCard({
-			Parent = rowFrame,
-			Name = spec.Key,
-			LayoutOrder = idx,
-			Position = UDim2.fromScale(xScale, 0),
-			Size = UDim2.new(cardScaleW, 0, 1, 0),
-			Title = spec.Title,
-			PillText = spec.TagPill,
-			BadgeText = spec.BadgeText,
-			ArtKey = spec.ArtKey,
-			NeonColor = spec.NeonColor,
-			TopHue = spec.TopHue,
-			BottomHue = spec.BottomHue,
-			TintBg = spec.TintBg,
-			PriceText = priceText,
-			Featured = spec.Featured,
-			OnBuy = function()
+		local buyHandle, setPriceDisplay = buildWideHeroCard(
+			heroRow,
+			spec,
+			priceText,
+			UDim2.fromScale(xScale, 0),
+			UDim2.new(0.492, 0, 1, 0),
+			function()
 				invokeRetention({ Action = "PromptRobuxItem", Key = spec.Key })
 			end,
-			BuildTooltip = function(owner: GuiObject): UIComponents.HoverTooltipSpec
+			function(owner)
 				local prof = UIComponents.GetProfile()
 				local isOwned = prof ~= nil and prof.OwnedGamepasses ~= nil and prof.OwnedGamepasses[spec.Key] == true
-				return {
-					Owner = owner,
-					Title = spec.Title,
-					Subtitle = if isOwned then "OWNED GAMEPASS" else "Permanent Gamepass",
-					SubtitleColor = if isOwned then AnimeTheme.Colors.TextGreen else spec.NeonColor,
-					Description = descText,
-					IconKey = spec.ArtKey,
-					IconTint = spec.NeonColor:Lerp(Color3.new(1, 1, 1), 0.45),
-					AccentColor = spec.NeonColor,
-					Tags = spec.Tags,
-					FooterText = if isOwned
-						then "Active on your account permanently"
-						else string.format("Permanent Upgrade • %s • Click to Purchase", priceText),
-				}
-			end,
-		})
+				return makeTooltip(
+					owner,
+					spec,
+					if isOwned then "OWNED GAMEPASS" else "Permanent Gamepass",
+					if isOwned then AnimeTheme.Colors.TextGreen else spec.NeonColor,
+					if isOwned then "Active on your account permanently" else string.format("Permanent Upgrade • %s • Click to Purchase", priceText),
+					descText
+				)
+			end
+		)
 		gamepassButtons[spec.Key] = {
 			Handle = buyHandle,
 			PriceText = priceText,
@@ -815,49 +969,89 @@ function StoreModalUI.Init(_controllers: any)
 		}
 	end
 
-	-- Horizontal Gold POTENTIAL RESET (B+ GUARANTEED) Banner (Y: 244..318)
-	local goldBanner = AnimeTheme.CreateInnerCard(
-		gpPage,
-		UDim2.new(1, 0, 0, 74),
-		UDim2.fromOffset(0, 244),
+	-- Mid Row: Left Lucky Miner (36%) + Right Potential Reset Premium Reroll Card (62.4%)
+	local midRow = Instance.new("Frame")
+	midRow.Position = UDim2.fromOffset(0, 190)
+	midRow.Size = UDim2.new(1, 0, 0, 196)
+	midRow.BackgroundTransparency = 1
+	midRow.ClipsDescendants = false
+	midRow.ZIndex = 46
+	midRow.Parent = gpPage
+
+	do
+		local minerSpec = GAMEPASS_CARDS[3]
+		local gpCfg = (GameConfig.Monetization.Gamepasses :: { [string]: any })[minerSpec.Key]
+		local robux = if gpCfg and gpCfg.Robux then gpCfg.Robux else (minerSpec.FallbackRobux or 249)
+		local priceText = AnimeTheme.FormatNumber(robux) .. " R$"
+		local descText = if gpCfg and gpCfg.Description then tostring(gpCfg.Description) else minerSpec.Description
+		local buyHandle, setPriceDisplay = buildVerticalCard(
+			midRow,
+			minerSpec,
+			priceText,
+			UDim2.fromScale(0, 0),
+			UDim2.new(0.35, 0, 1, 0),
+			function()
+				invokeRetention({ Action = "PromptRobuxItem", Key = minerSpec.Key })
+			end,
+			function(owner)
+				local prof = UIComponents.GetProfile()
+				local isOwned = prof ~= nil and prof.OwnedGamepasses ~= nil and prof.OwnedGamepasses[minerSpec.Key] == true
+				return makeTooltip(
+					owner,
+					minerSpec,
+					if isOwned then "OWNED GAMEPASS" else "Permanent Gamepass",
+					if isOwned then AnimeTheme.Colors.TextGreen else minerSpec.NeonColor,
+					if isOwned then "Active on your account permanently" else string.format("Permanent Upgrade • %s • Click to Purchase", priceText),
+					descText
+				)
+			end
+		)
+		gamepassButtons[minerSpec.Key] = {
+			Handle = buyHandle,
+			PriceText = priceText,
+			SetPriceDisplay = setPriceDisplay,
+		}
+	end
+
+	-- Right Potential Reset Premium Card (Guaranteed B, A, or S)
+	local resetCard = AnimeTheme.CreateInnerCard(
+		midRow,
+		UDim2.new(0.634, 0, 1, 0),
+		UDim2.fromScale(0.366, 0),
 		AnimeTheme.Colors.Store.Neon,
 		47,
 		nil,
 		{ EnableHoverSnap = true }
 	)
-	UIComponents.BindHoverTooltip(goldBanner, function(): UIComponents.HoverTooltipSpec
+	UIComponents.BindHoverTooltip(resetCard, function(): UIComponents.HoverTooltipSpec
 		local prof = UIComponents.GetProfile()
 		local usedToday = if prof and prof.DailyTracking then (prof.DailyTracking.PotentialResetBPlusCountToday or 0) else 0
 		local maxDaily = GameConfig.ServerLimits.DailyBPlusResetLimit or 5
-		local vouchers = if prof and prof.Materials then (prof.Materials.BPlusResetVoucher or 0) else 0
 		return {
-			Owner = goldBanner,
+			Owner = resetCard,
 			Title = "Potential Reset (B+ Guaranteed)",
 			Subtitle = "Premium Unit Reroll",
-			SubtitleColor = Color3.fromHex("#FACC15"),
+			SubtitleColor = AnimeTheme.Colors.AccentGold,
 			Description = "Rerolls your currently selected unit's Potential grade with guaranteed Rank B, A, or S.",
 			IconKey = "Store_PotentialReset",
-			AccentColor = Color3.fromHex("#FACC15"),
+			AccentColor = AnimeTheme.Colors.AccentGold,
 			Tags = {
-				{ Text = "GUARANTEED B/A/S", Color = Color3.fromHex("#FACC15") },
-				{ Text = string.format("%d/%d DAILY", usedToday, maxDaily), Color = Color3.fromHex("#38BDF8") },
+				{ Text = "GUARANTEED B/A/S", Color = AnimeTheme.Colors.AccentGold },
+				{ Text = string.format("%d/%d DAILY", usedToday, maxDaily), Color = AnimeTheme.Colors.AccentCyan },
 			},
-			FooterText = if vouchers >= 1
-				then string.format("You own %d B+ Reset Voucher(s)!", vouchers)
-				else "2,000 R$ per reroll • Select target unit in Units [U]",
+			FooterText = "2,000 R$ per reroll • Select target unit in Inventory",
 		}
 	end)
 
 	local resetSlot = AnimeTheme.CreateSlotCard(
-		goldBanner,
-		UDim2.fromOffset(56, 56),
-		UDim2.new(0, 12, 0.5, -28),
+		resetCard,
+		UDim2.fromOffset(78, 78),
+		UDim2.fromOffset(16, 18),
 		AnimeTheme.Colors.Units.Neon,
 		48,
 		AnimeTheme.Colors.Units.TintBg
 	)
 	AnimeIcons.CreateImage(resetSlot.Inner, "Store_PotentialReset", {
-		Name = "PotentialResetIconAI",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.86, 0.86),
@@ -865,64 +1059,92 @@ function StoreModalUI.Init(_controllers: any)
 		ZIndex = 50,
 	})
 
+	local rBadge = Instance.new("TextLabel")
+	rBadge.Position = UDim2.fromOffset(108, 16)
+	rBadge.Size = UDim2.fromOffset(220, 14)
+	rBadge.BackgroundTransparency = 1
+	rBadge.Font = Enum.Font.BuilderSansExtraBold
+	rBadge.TextSize = 10
+	rBadge.TextXAlignment = Enum.TextXAlignment.Left
+	rBadge.TextColor3 = AnimeTheme.Colors.TextGold
+	rBadge.Text = "PREMIUM POTENTIAL REROLL"
+	rBadge.ZIndex = 49
+	rBadge.Parent = resetCard
+
 	local rTitle = Instance.new("TextLabel")
-	rTitle.Position = UDim2.fromOffset(80, 7)
-	rTitle.Size = UDim2.new(0.56, 0, 0, 22)
+	rTitle.Position = UDim2.fromOffset(108, 32)
+	rTitle.Size = UDim2.new(1, -124, 0, 26)
 	rTitle.BackgroundTransparency = 1
 	rTitle.Font = Enum.Font.BuilderSansExtraBold
-	rTitle.TextSize = 17
+	rTitle.TextSize = 20
 	rTitle.TextXAlignment = Enum.TextXAlignment.Left
-	rTitle.TextColor3 = AnimeTheme.Colors.TextGold
-	rTitle.Text = "POTENTIAL RESET"
+	rTitle.TextColor3 = Color3.new(1, 1, 1)
+	rTitle.Text = "POTENTIAL RESET (B+)"
 	rTitle.ZIndex = 49
-	rTitle.Parent = goldBanner
+	rTitle.Parent = resetCard
 	AnimeTheme.ApplyTextStroke(rTitle, 1.8)
 
 	local rDesc = Instance.new("TextLabel")
-	rDesc.Position = UDim2.fromOffset(80, 29)
-	rDesc.Size = UDim2.new(0.56, 0, 0, 17)
+	rDesc.Position = UDim2.fromOffset(108, 60)
+	rDesc.Size = UDim2.new(1, -124, 0, 18)
 	rDesc.BackgroundTransparency = 1
 	rDesc.Font = Enum.Font.BuilderSansBold
 	rDesc.TextSize = 13
 	rDesc.TextXAlignment = Enum.TextXAlignment.Left
 	rDesc.TextColor3 = AnimeTheme.Colors.TextSecondary
-	rDesc.Text = "Guaranteed B, A, or S rank"
-	rDesc.TextTruncate = Enum.TextTruncate.AtEnd
+	rDesc.Text = "Guaranteed Rank B, A, or S roll • Never downgrades"
 	rDesc.ZIndex = 49
-	rDesc.Parent = goldBanner
-	AnimeTheme.ApplyTextConstraint(rDesc, 11, 13)
+	rDesc.Parent = resetCard
 
 	local rTarget = Instance.new("TextLabel")
-	rTarget.Position = UDim2.fromOffset(80, 48)
-	rTarget.Size = UDim2.fromOffset(220, 18)
+	rTarget.Position = UDim2.fromOffset(108, 84)
+	rTarget.Size = UDim2.new(0.55, 0, 0, 18)
 	rTarget.BackgroundTransparency = 1
 	rTarget.Font = Enum.Font.BuilderSansBold
-	rTarget.TextSize = 12
+	rTarget.TextSize = 13
 	rTarget.TextXAlignment = Enum.TextXAlignment.Left
 	rTarget.TextColor3 = AnimeTheme.Colors.TextCyan
 	rTarget.Text = "Target: --"
 	rTarget.ZIndex = 49
-	rTarget.Parent = goldBanner
+	rTarget.Parent = resetCard
 	resetTargetLabel = rTarget
 
 	local rDaily = Instance.new("TextLabel")
-	rDaily.Position = UDim2.fromOffset(308, 48)
-	rDaily.Size = UDim2.fromOffset(120, 18)
+	rDaily.AnchorPoint = Vector2.new(1, 0)
+	rDaily.Position = UDim2.new(1, -16, 0, 84)
+	rDaily.Size = UDim2.fromOffset(100, 18)
 	rDaily.BackgroundTransparency = 1
-	rDaily.Font = Enum.Font.BuilderSansBold
+	rDaily.Font = Enum.Font.BuilderSansExtraBold
 	rDaily.TextSize = 12
-	rDaily.TextXAlignment = Enum.TextXAlignment.Left
+	rDaily.TextXAlignment = Enum.TextXAlignment.Right
 	rDaily.TextColor3 = AnimeTheme.Colors.TextGold
-	rDaily.Text = "0/5"
+	rDaily.Text = "DAILY 0/5"
 	rDaily.ZIndex = 49
-	rDaily.Parent = goldBanner
+	rDaily.Parent = resetCard
 	resetDailyLabel = rDaily
 
+	local barTrack = Instance.new("Frame")
+	barTrack.Position = UDim2.fromOffset(16, 114)
+	barTrack.Size = UDim2.new(1, -32, 0, 8)
+	barTrack.BackgroundColor3 = AnimeTheme.Colors.InkDeep
+	barTrack.BorderSizePixel = 0
+	barTrack.ZIndex = 49
+	barTrack.Parent = resetCard
+	AnimeTheme.AddCorner(barTrack, UDim.new(0.5, 0))
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = AnimeTheme.Colors.Store.Neon
+	barFill.BorderSizePixel = 0
+	barFill.ZIndex = 50
+	barFill.Parent = barTrack
+	AnimeTheme.AddCorner(barFill, UDim.new(0.5, 0))
+	resetProgressFill = barFill
+
 	local resetBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
-		Parent = goldBanner,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0),
-		Size = UDim2.fromOffset(146, 42),
+		Parent = resetCard,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -16, 1, -12),
+		Size = UDim2.fromOffset(176, 44),
 		Text = "",
 		TextSize = 15,
 		LightColor = AnimeTheme.Colors.ActionGold.Light,
@@ -932,7 +1154,7 @@ function StoreModalUI.Init(_controllers: any)
 		OnClick = function()
 			local guid = UIComponents.GetSelectedUnitGUID()
 			if not guid then
-				UIComponents.ShowToast("Select a Unit in Units first!", "Warning")
+				UIComponents.ShowToast("Select a Unit in Inventory first!", "Warning")
 				return
 			end
 			invokeRetention({
@@ -942,18 +1164,25 @@ function StoreModalUI.Init(_controllers: any)
 			})
 		end,
 	})
-	attachInsetRobuxPill(resetBtnHandle, "2,000 R$", Color3.fromHex("#FACC15"), 53, 14)
+	attachInsetRobuxPill(resetBtnHandle, "2,000 R$", 53, 14)
 	LivingUIMotion.AttachSpecularSheen(resetBtnHandle.Face, 3.5, 0.28)
 
-	voucherBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
-		Parent = goldBanner,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -168, 0.5, 0),
-		Size = UDim2.fromOffset(122, 38),
-		Text = "VOUCHER (x1)",
-		TextSize = 12,
-		LightColor = AnimeTheme.Colors.ActionPurple.Light,
-		DarkColor = AnimeTheme.Colors.ActionPurple.Dark,
+	voucherBtnHandle = GlassPrimitives.CreateGlassButton({
+		Parent = resetCard,
+		Name = "VoucherUseBtn",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 16, 1, -12),
+		Size = UDim2.fromOffset(172, 44),
+		Text = "VOUCHER x1",
+		TextSize = 14,
+		FillColor = UITheme.Palette.Surfaces.Card,
+		BackgroundTransparency = 0.14,
+		CornerRadius = UDim.new(0, 10),
+		StrokeColor = UITheme.Palette.Accents.Gold.Base,
+		StrokeThickness = 1.2,
+		StrokeTransparency = 0.25,
+		TextColor = UITheme.Palette.Accents.Gold.Light,
+		IsPrimaryCTA = false,
 		ZIndex = 49,
 		OnClick = function()
 			local guid = UIComponents.GetSelectedUnitGUID()
@@ -966,45 +1195,53 @@ function StoreModalUI.Init(_controllers: any)
 	})
 	voucherBtnHandle.Button.Visible = false
 
-	-- Bottom CODES Strip (Y: 326..370)
-	local promoBar = AnimeTheme.CreateInnerCard(
-		gpPage,
-		UDim2.new(1, 0, 0, 44),
-		UDim2.fromOffset(0, 326),
-		AnimeTheme.Colors.Divider,
-		47
-	)
+	-- Bottom Promo Code Strip (Y: 398..444)
+	local promoBar = Instance.new("Frame")
+	promoBar.Name = "QuickCodeBar"
+	promoBar.Position = UDim2.fromOffset(0, 398)
+	promoBar.Size = UDim2.new(1, 0, 0, 46)
+	promoBar.BackgroundColor3 = UITheme.Palette.Surfaces.Glass
+	promoBar.BackgroundTransparency = 0.08
+	promoBar.BorderSizePixel = 0
+	promoBar.ZIndex = 47
+	promoBar.Parent = gpPage
+	AnimeTheme.AddCorner(promoBar, UDim.new(0, 10))
+	applyHairlineStroke(promoBar)
 
 	local pLbl = Instance.new("TextLabel")
 	pLbl.Position = UDim2.fromOffset(14, 0)
-	pLbl.Size = UDim2.fromOffset(96, 44)
+	pLbl.Size = UDim2.fromOffset(118, 46)
 	pLbl.BackgroundTransparency = 1
 	pLbl.Font = Enum.Font.BuilderSansExtraBold
 	pLbl.TextSize = 15
 	pLbl.TextXAlignment = Enum.TextXAlignment.Left
-	pLbl.TextColor3 = AnimeTheme.Colors.TextCyan
-	pLbl.Text = "CODES"
+	pLbl.TextColor3 = UITheme.Palette.Accents.Gold.Base
+	pLbl.Text = "QUICK CODE"
 	pLbl.ZIndex = 49
 	pLbl.Parent = promoBar
-	AnimeTheme.ApplyTextStroke(pLbl, 1.5)
 
-	local inputCard = AnimeTheme.CreateInnerCard(
-		promoBar,
-		UDim2.new(1, -258, 0, 32),
-		UDim2.fromOffset(112, 6),
-		AnimeTheme.Colors.MutedBorder,
-		48
-	)
+	local inputCard = Instance.new("Frame")
+	inputCard.Name = "QuickCodeInput"
+	inputCard.Position = UDim2.fromOffset(136, 6)
+	inputCard.Size = UDim2.new(1, -292, 0, 34)
+	inputCard.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+	inputCard.BackgroundTransparency = 0.1
+	inputCard.BorderSizePixel = 0
+	inputCard.ZIndex = 48
+	inputCard.Parent = promoBar
+	AnimeTheme.AddCorner(inputCard, UDim.new(0, 7))
+	applyHairlineStroke(inputCard)
+
 	local pInput = Instance.new("TextBox")
-	pInput.Position = UDim2.fromOffset(10, 0)
-	pInput.Size = UDim2.new(1, -20, 1, 0)
+	pInput.Position = UDim2.fromOffset(12, 0)
+	pInput.Size = UDim2.new(1, -24, 1, 0)
 	pInput.BackgroundTransparency = 1
 	pInput.Font = Enum.Font.BuilderSansBold
-	pInput.TextSize = 13
+	pInput.TextSize = 14
 	pInput.TextXAlignment = Enum.TextXAlignment.Left
-	pInput.TextColor3 = AnimeTheme.Colors.TextPrimary
-	pInput.PlaceholderColor3 = AnimeTheme.Colors.TextMuted
-	pInput.PlaceholderText = "Enter code..."
+	pInput.TextColor3 = UITheme.Palette.Text.Primary
+	pInput.PlaceholderColor3 = UITheme.Palette.Text.Muted
+	pInput.PlaceholderText = "Enter promo code (e.g. RELEASE2026)..."
 	pInput.Text = ""
 	pInput.ClearTextOnFocus = false
 	pInput.ZIndex = 50
@@ -1016,145 +1253,173 @@ function StoreModalUI.Init(_controllers: any)
 	end)
 	inlineCodeBox = pInput
 
-	AnimeTheme.CreateJuicyButton({
-		Parent = promoBar,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
-		Size = UDim2.fromOffset(124, 32),
-		Text = "REDEEM",
-		TextSize = 14,
-		LightColor = AnimeTheme.Colors.ActionGreen.Light,
-		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
-		SparkOnClick = true,
-		ZIndex = 49,
-		OnClick = function()
-			submitCode(pInput.Text)
-		end,
-	})
+	local redeemBtn = Instance.new("TextButton")
+	redeemBtn.Name = "RedeemButton"
+	redeemBtn.AnchorPoint = Vector2.new(1, 0.5)
+	redeemBtn.Position = UDim2.new(1, -10, 0.5, 0)
+	redeemBtn.Size = UDim2.fromOffset(136, 36)
+	redeemBtn.BackgroundColor3 = UITheme.Palette.Accents.Gold.Base
+	redeemBtn.BackgroundTransparency = 0
+	redeemBtn.BorderSizePixel = 0
+	redeemBtn.AutoButtonColor = false
+	redeemBtn.Font = Enum.Font.BuilderSansExtraBold
+	redeemBtn.TextSize = 15
+	redeemBtn.TextColor3 = UITheme.Palette.Text.OnAccent
+	redeemBtn.TextStrokeTransparency = 1
+	redeemBtn.Text = "REDEEM"
+	redeemBtn.ZIndex = 49
+	redeemBtn.Parent = promoBar
+	AnimeTheme.AddCorner(redeemBtn, UDim.new(0, 6))
+	redeemBtn.Activated:Connect(function()
+		submitCode(pInput.Text)
+	end)
 
 	-- ==================== TAB 2: BOOSTS & ITEMS ====================
-	local bPage = Instance.new("ScrollingFrame")
-	bPage.Position = UDim2.fromOffset(0, 48)
-	bPage.Size = UDim2.new(1, 0, 1, -48)
-	bPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	bPage.CanvasSize = UDim2.new(0, 0, 0, 0)
+	local bPage = Instance.new("Frame")
+	bPage.Size = UDim2.fromScale(1, 1)
+	bPage.BackgroundTransparency = 1
 	bPage.Visible = false
 	bPage.ZIndex = 46
 	bPage.Parent = shell.ContentArea
-	AnimeTheme.StyleScrollingFrame(bPage)
 	boostsPage = bPage
 
-	local bGrid = Instance.new("UIGridLayout")
-	bGrid.CellSize = UDim2.fromOffset(148, 222)
-	bGrid.CellPadding = UDim2.fromOffset(12, 14)
-	bGrid.SortOrder = Enum.SortOrder.LayoutOrder
-	bGrid.Parent = bPage
+	-- Top Featured Row (Mythic Son Goku + Starter Tower Pack)
+	local bFeatured = Instance.new("Frame")
+	bFeatured.Position = UDim2.fromOffset(0, 4)
+	bFeatured.Size = UDim2.new(1, 0, 0, 182)
+	bFeatured.BackgroundTransparency = 1
+	bFeatured.ClipsDescendants = false
+	bFeatured.ZIndex = 46
+	bFeatured.Parent = bPage
 
-	local bPad = Instance.new("UIPadding")
-	bPad.PaddingTop = UDim.new(0, 14)
-	bPad.PaddingLeft = UDim.new(0, 10)
-	bPad.PaddingRight = UDim.new(0, 14)
-	bPad.PaddingBottom = UDim.new(0, 14)
-	bPad.Parent = bPage
-
-	for idx, bSpec in ipairs(BOOST_CARDS) do
-		local dp = (GameConfig.Monetization.DevProducts :: { [string]: any })[bSpec.Key]
-		local robux = if dp and dp.Robux then dp.Robux else 99
+	for idx = 1, 2 do
+		local spec = BOOST_CARDS[idx]
+		local dp = (GameConfig.Monetization.DevProducts :: { [string]: any })[spec.Key]
+		local robux = if dp and dp.Robux then dp.Robux else 199
 		local priceText = AnimeTheme.FormatNumber(robux) .. " R$"
-		buildStoreCard({
-			Parent = bPage,
-			Name = bSpec.Key,
-			LayoutOrder = idx,
-			Position = nil,
-			Size = UDim2.fromOffset(148, 222),
-			Title = bSpec.Title,
-			PillText = bSpec.TagPill,
-			BadgeText = bSpec.BadgeText,
-			ArtKey = bSpec.ArtKey,
-			NeonColor = bSpec.NeonColor,
-			TopHue = bSpec.TopHue,
-			BottomHue = bSpec.BottomHue,
-			TintBg = bSpec.TintBg,
-			PriceText = priceText,
-			Featured = bSpec.Featured,
-			IsMythic = bSpec.IsMythic,
-			Compact = true,
-			OnBuy = function()
-				invokeRetention({ Action = "PromptRobuxItem", ProductKey = bSpec.Key })
+		buildWideHeroCard(
+			bFeatured,
+			spec,
+			priceText,
+			UDim2.fromScale((idx - 1) * 0.508, 0),
+			UDim2.new(0.492, 0, 1, 0),
+			function()
+				invokeRetention({ Action = "PromptRobuxItem", ProductKey = spec.Key })
 			end,
-			BuildTooltip = function(owner: GuiObject): UIComponents.HoverTooltipSpec
-				return {
-					Owner = owner,
-					Title = if dp and dp.Name then tostring(dp.Name) else bSpec.Title,
-					Subtitle = bSpec.Subtitle,
-					SubtitleColor = bSpec.NeonColor,
-					Description = bSpec.Description,
-					IconKey = bSpec.ArtKey,
-					IconTint = bSpec.NeonColor:Lerp(Color3.new(1, 1, 1), 0.45),
-					AccentColor = bSpec.NeonColor,
-					Tags = bSpec.Tags,
-					FooterText = string.format("Repeatable Store Item • %s • Click to Purchase", priceText),
-				}
-			end,
-		})
+			function(owner)
+				return makeTooltip(
+					owner,
+					spec,
+					spec.Subtitle,
+					spec.NeonColor,
+					string.format("Repeatable Store Item • %s • Click to Purchase", priceText)
+				)
+			end
+		)
 	end
 
-	-- ==================== TAB 3: CODES & GROUP REWARD ====================
+	-- Bottom Consumables Row (3 Equal Cards)
+	local bConsumables = Instance.new("Frame")
+	bConsumables.Position = UDim2.fromOffset(0, 200)
+	bConsumables.Size = UDim2.new(1, 0, 0, 232)
+	bConsumables.BackgroundTransparency = 1
+	bConsumables.ClipsDescendants = false
+	bConsumables.ZIndex = 46
+	bConsumables.Parent = bPage
+
+	for offsetIdx = 0, 2 do
+		local spec = BOOST_CARDS[3 + offsetIdx]
+		local dp = (GameConfig.Monetization.DevProducts :: { [string]: any })[spec.Key]
+		local robux = if dp and dp.Robux then dp.Robux else 99
+		local priceText = AnimeTheme.FormatNumber(robux) .. " R$"
+		buildVerticalCard(
+			bConsumables,
+			spec,
+			priceText,
+			UDim2.fromScale(offsetIdx * 0.34, 0),
+			UDim2.new(0.32, 0, 1, 0),
+			function()
+				invokeRetention({ Action = "PromptRobuxItem", ProductKey = spec.Key })
+			end,
+			function(owner)
+				return makeTooltip(
+					owner,
+					spec,
+					spec.Subtitle,
+					spec.NeonColor,
+					string.format("Repeatable Boost • %s • Click to Purchase", priceText)
+				)
+			end
+		)
+	end
+
+	-- ==================== TAB 3: CODES & GROUP BONUS ====================
 	local cPage = Instance.new("Frame")
-	cPage.Position = UDim2.fromOffset(0, 48)
-	cPage.Size = UDim2.new(1, 0, 1, -48)
+	cPage.Size = UDim2.fromScale(1, 1)
 	cPage.BackgroundTransparency = 1
 	cPage.Visible = false
 	cPage.ZIndex = 46
 	cPage.Parent = shell.ContentArea
 	codesPage = cPage
 
-	local cCard = AnimeTheme.CreateInnerCard(
-		cPage,
-		UDim2.new(1, 0, 0, 190),
-		UDim2.fromOffset(0, 0),
-		AnimeTheme.Colors.Equipment.Neon,
-		47
-	)
+	local cCard = GlassPrimitives.CreateGlassPanel(cPage, {
+		Name = "PromoCodesCard",
+		Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.new(1, 0, 0, 212),
+		BackgroundColor = UITheme.Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.14,
+		CornerRadius = UDim.new(0, 12),
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = 1,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ShowGlow = false,
+		ZIndex = 47,
+	}).Frame
 
 	local cTitle = Instance.new("TextLabel")
-	cTitle.Position = UDim2.fromOffset(20, 18)
-	cTitle.Size = UDim2.new(1, -40, 0, 28)
+	cTitle.Position = UDim2.fromOffset(22, 16)
+	cTitle.Size = UDim2.new(1, -44, 0, 28)
 	cTitle.BackgroundTransparency = 1
 	cTitle.Font = Enum.Font.BuilderSansExtraBold
 	cTitle.TextSize = 20
 	cTitle.TextXAlignment = Enum.TextXAlignment.Left
-	cTitle.TextColor3 = AnimeTheme.Colors.TextCyan
+	cTitle.TextColor3 = UITheme.Palette.Text.Primary
+	cTitle.TextStrokeTransparency = 1
 	cTitle.Text = "REDEEM PROMO CODES"
 	cTitle.ZIndex = 49
 	cTitle.Parent = cCard
-	AnimeTheme.ApplyTextStroke(cTitle, 1.8)
 
-	local cHint = Instance.new("TextLabel")
-	cHint.Position = UDim2.fromOffset(20, 50)
-	cHint.Size = UDim2.new(1, -40, 0, 20)
-	cHint.BackgroundTransparency = 1
-	cHint.Font = Enum.Font.BuilderSansBold
-	cHint.TextSize = 12
-	cHint.TextXAlignment = Enum.TextXAlignment.Left
-	cHint.TextColor3 = AnimeTheme.Colors.TextSecondary
-	cHint.Text = "Try active launch codes: RELEASE2026, MULTIVERSE, THIENMENH, ANIMEV1"
-	cHint.ZIndex = 49
-	cHint.Parent = cCard
+	local cSub = Instance.new("TextLabel")
+	cSub.Position = UDim2.fromOffset(22, 46)
+	cSub.Size = UDim2.new(1, -44, 0, 18)
+	cSub.BackgroundTransparency = 1
+	cSub.Font = Enum.Font.BuilderSansBold
+	cSub.TextSize = 13
+	cSub.TextXAlignment = Enum.TextXAlignment.Left
+	cSub.TextColor3 = AnimeTheme.Colors.TextSecondary
+	cSub.Text = "Click any active launch code below to auto-fill, or type your own:"
+	cSub.ZIndex = 49
+	cSub.Parent = cCard
 
-	local cInputCard = AnimeTheme.CreateInnerCard(
-		cCard,
-		UDim2.new(1, -210, 0, 46),
-		UDim2.fromOffset(20, 86),
-		AnimeTheme.Colors.Equipment.Neon,
-		48
-	)
+	local cInputCard = GlassPrimitives.CreateGlassPanel(cCard, {
+		Name = "CodeInputCard",
+		Position = UDim2.fromOffset(22, 76),
+		Size = UDim2.new(1, -220, 0, 48),
+		BackgroundColor = UITheme.Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.05,
+		CornerRadius = UDim.new(0, 10),
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = 1,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ShowGlow = false,
+		ZIndex = 48,
+	}).Frame
 	local cBox = Instance.new("TextBox")
 	cBox.Position = UDim2.fromOffset(14, 0)
 	cBox.Size = UDim2.new(1, -28, 1, 0)
 	cBox.BackgroundTransparency = 1
 	cBox.Font = Enum.Font.BuilderSansBold
-	cBox.TextSize = 15
+	cBox.TextSize = 16
 	cBox.TextXAlignment = Enum.TextXAlignment.Left
 	cBox.TextColor3 = AnimeTheme.Colors.TextPrimary
 	cBox.PlaceholderColor3 = AnimeTheme.Colors.TextMuted
@@ -1170,74 +1435,232 @@ function StoreModalUI.Init(_controllers: any)
 	end)
 	codesTabBox = cBox
 
-	AnimeTheme.CreateJuicyButton({
+	GlassPrimitives.CreateGlassButton({
 		Parent = cCard,
+		Name = "CodesRedeemBtn",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -20, 0, 86),
-		Size = UDim2.fromOffset(156, 46),
+		Position = UDim2.new(1, -22, 0, 76),
+		Size = UDim2.fromOffset(164, 48),
 		Text = "REDEEM",
-		TextSize = 17,
-		LightColor = AnimeTheme.Colors.ActionGreen.Light,
-		DarkColor = AnimeTheme.Colors.ActionGreen.Dark,
-		SparkOnClick = true,
+		TextSize = 16,
+		Preset = "Gold",
+		IsPrimaryCTA = true,
 		ZIndex = 49,
 		OnClick = function()
 			submitCode(cBox.Text)
 		end,
 	})
 
-	local grpCard = AnimeTheme.CreateInnerCard(
-		cPage,
-		UDim2.new(1, 0, 0, 118),
-		UDim2.fromOffset(0, 204),
-		AnimeTheme.Colors.Store.Neon,
-		47
-	)
+	local chipsRow = Instance.new("Frame")
+	chipsRow.Name = "ActiveLaunchCodeChips"
+	chipsRow.Position = UDim2.fromOffset(22, 138)
+	chipsRow.Size = UDim2.new(1, -44, 0, 56)
+	chipsRow.BackgroundTransparency = 1
+	chipsRow.ZIndex = 49
+	chipsRow.Parent = cCard
 
+	local chipsLayout = Instance.new("UIListLayout")
+	chipsLayout.FillDirection = Enum.FillDirection.Horizontal
+	chipsLayout.Padding = UDim.new(0, 10)
+	chipsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	chipsLayout.Parent = chipsRow
+
+	for idx, entry in ipairs(PUBLIC_PROMO_CODES) do
+		local chipBtn = Instance.new("TextButton")
+		chipBtn.Name = "CodeChip_" .. entry.Code
+		chipBtn.LayoutOrder = idx
+		chipBtn.Size = UDim2.new(0.333, -7, 1, 0)
+		chipBtn.BackgroundColor3 = UITheme.Palette.Surfaces.Inset
+		chipBtn.BackgroundTransparency = 0.18
+		chipBtn.BorderSizePixel = 0
+		chipBtn.AutoButtonColor = false
+		chipBtn.Text = ""
+		chipBtn.ZIndex = 49
+		chipBtn.Parent = chipsRow
+		AnimeTheme.AddCorner(chipBtn, UDim.new(0, 8))
+		local chipStroke = applyHairlineStroke(chipBtn)
+
+		local codeLbl = Instance.new("TextLabel")
+		codeLbl.Position = UDim2.fromOffset(12, 8)
+		codeLbl.Size = UDim2.new(1, -24, 0, 20)
+		codeLbl.BackgroundTransparency = 1
+		codeLbl.Font = Enum.Font.BuilderSansExtraBold
+		codeLbl.TextSize = 14
+		codeLbl.TextXAlignment = Enum.TextXAlignment.Left
+		codeLbl.TextColor3 = UITheme.Palette.Accents.Gold.Light
+		codeLbl.Text = entry.Code
+		codeLbl.ZIndex = 50
+		codeLbl.Parent = chipBtn
+
+		local rewLbl = Instance.new("TextLabel")
+		rewLbl.Position = UDim2.fromOffset(12, 30)
+		rewLbl.Size = UDim2.new(1, -24, 0, 16)
+		rewLbl.BackgroundTransparency = 1
+		rewLbl.Font = Enum.Font.BuilderSansBold
+		rewLbl.TextSize = 11
+		rewLbl.TextXAlignment = Enum.TextXAlignment.Left
+		rewLbl.TextColor3 = UITheme.Palette.Text.Secondary
+		rewLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		rewLbl.Text = entry.Reward
+		rewLbl.ZIndex = 50
+		rewLbl.Parent = chipBtn
+
+		chipBtn.MouseEnter:Connect(function()
+			chipStroke.Color = UITheme.Palette.Accents.Gold.Base
+			chipStroke.Transparency = 0.25
+		end)
+		chipBtn.MouseLeave:Connect(function()
+			chipStroke.Color = UITheme.StrokePresets.Hairline.Color
+			chipStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+		end)
+		chipBtn.Activated:Connect(function()
+			cBox.Text = entry.Code
+		end)
+	end
+
+	local grpCard = GlassPrimitives.CreateGlassPanel(cPage, {
+		Name = "GroupBonusCard",
+		Position = UDim2.fromOffset(0, 230),
+		Size = UDim2.new(1, 0, 0, 174),
+		BackgroundColor = UITheme.Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.14,
+		CornerRadius = UDim.new(0, 12),
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = 1,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ShowGlow = false,
+		ZIndex = 47,
+	}).Frame
 	local gTitle = Instance.new("TextLabel")
-	gTitle.Position = UDim2.fromOffset(20, 16)
-	gTitle.Size = UDim2.new(0.6, 0, 0, 24)
+	gTitle.Position = UDim2.fromOffset(22, 18)
+	gTitle.Size = UDim2.new(0.6, 0, 0, 26)
 	gTitle.BackgroundTransparency = 1
 	gTitle.Font = Enum.Font.BuilderSansExtraBold
-	gTitle.TextSize = 18
+	gTitle.TextSize = 19
 	gTitle.TextXAlignment = Enum.TextXAlignment.Left
-	gTitle.TextColor3 = AnimeTheme.Colors.TextGold
+	gTitle.TextColor3 = UITheme.Palette.Accents.Gold.Base
+	gTitle.TextStrokeTransparency = 1
 	gTitle.Text = "COMMUNITY GROUP BONUS"
 	gTitle.ZIndex = 49
 	gTitle.Parent = grpCard
-	AnimeTheme.ApplyTextStroke(gTitle, 1.6)
 
 	local gr = GameConfig.Retention.GroupReward
-	local gDesc = Instance.new("TextLabel")
-	gDesc.Position = UDim2.fromOffset(20, 46)
-	gDesc.Size = UDim2.new(0.62, 0, 0, 40)
-	gDesc.BackgroundTransparency = 1
-	gDesc.Font = Enum.Font.BuilderSansBold
-	gDesc.TextSize = 13
-	gDesc.TextWrapped = true
-	gDesc.TextXAlignment = Enum.TextXAlignment.Left
-	gDesc.TextColor3 = AnimeTheme.Colors.TextPrimary
-	gDesc.Text = string.format("Reward: %s TowerCoin + %d Gems", AnimeTheme.FormatNumber(gr.TowerCoin or 0), gr.Gems or 0)
-	gDesc.ZIndex = 49
-	gDesc.Parent = grpCard
+	local gSub = Instance.new("TextLabel")
+	gSub.Position = UDim2.fromOffset(22, 46)
+	gSub.Size = UDim2.new(0.62, 0, 0, 18)
+	gSub.BackgroundTransparency = 1
+	gSub.Font = Enum.Font.BuilderSansBold
+	gSub.TextSize = 13
+	gSub.TextXAlignment = Enum.TextXAlignment.Left
+	gSub.TextColor3 = AnimeTheme.Colors.TextSecondary
+	gSub.Text = "Join the official Multiverse Squad group for a free one-time starter gift:"
+	gSub.ZIndex = 49
+	gSub.Parent = grpCard
 
-	groupBtnHandle = AnimeTheme.CreateJuicyButtonHandle({
+	-- Visual Coin + Gem Reward Tiles
+	local coinTile = GlassPrimitives.CreateGlassPanel(grpCard, {
+		Name = "CoinRewardTile",
+		Position = UDim2.fromOffset(22, 80),
+		Size = UDim2.fromOffset(176, 58),
+		BackgroundColor = UITheme.Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.05,
+		CornerRadius = UDim.new(0, 10),
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = 1,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ShowGlow = false,
+		ZIndex = 48,
+	}).Frame
+	AnimeIcons.CreateImage(coinTile, "Profile_TowerCoin", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(32, 32),
+		DropShadow = true,
+		ZIndex = 50,
+	})
+	local coinVal = Instance.new("TextLabel")
+	coinVal.Position = UDim2.fromOffset(48, 8)
+	coinVal.Size = UDim2.new(1, -56, 0, 22)
+	coinVal.BackgroundTransparency = 1
+	coinVal.Font = Enum.Font.BuilderSansExtraBold
+	coinVal.TextSize = 17
+	coinVal.TextXAlignment = Enum.TextXAlignment.Left
+	coinVal.TextColor3 = AnimeTheme.Colors.TextGold
+	coinVal.Text = AnimeTheme.FormatNumber(gr.TowerCoin or 0)
+	coinVal.ZIndex = 50
+	coinVal.Parent = coinTile
+	local coinCap = Instance.new("TextLabel")
+	coinCap.Position = UDim2.fromOffset(48, 32)
+	coinCap.Size = UDim2.new(1, -56, 0, 16)
+	coinCap.BackgroundTransparency = 1
+	coinCap.Font = Enum.Font.BuilderSansBold
+	coinCap.TextSize = 11
+	coinCap.TextXAlignment = Enum.TextXAlignment.Left
+	coinCap.TextColor3 = AnimeTheme.Colors.TextSecondary
+	coinCap.Text = "TOWER COIN"
+	coinCap.ZIndex = 50
+	coinCap.Parent = coinTile
+
+	local gemTile = GlassPrimitives.CreateGlassPanel(grpCard, {
+		Name = "GemRewardTile",
+		Position = UDim2.fromOffset(210, 80),
+		Size = UDim2.fromOffset(164, 58),
+		BackgroundColor = UITheme.Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.05,
+		CornerRadius = UDim.new(0, 10),
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = 1,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
+		ShowGlow = false,
+		ZIndex = 48,
+	}).Frame
+	AnimeIcons.CreateImage(gemTile, "Summon_GemCrystal", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(32, 32),
+		DropShadow = true,
+		ZIndex = 50,
+	})
+	local gemVal = Instance.new("TextLabel")
+	gemVal.Position = UDim2.fromOffset(48, 8)
+	gemVal.Size = UDim2.new(1, -56, 0, 22)
+	gemVal.BackgroundTransparency = 1
+	gemVal.Font = Enum.Font.BuilderSansExtraBold
+	gemVal.TextSize = 17
+	gemVal.TextXAlignment = Enum.TextXAlignment.Left
+	gemVal.TextColor3 = AnimeTheme.Colors.TextCyan
+	gemVal.Text = AnimeTheme.FormatNumber(gr.Gems or 0)
+	gemVal.ZIndex = 50
+	gemVal.Parent = gemTile
+	local gemCap = Instance.new("TextLabel")
+	gemCap.Position = UDim2.fromOffset(48, 32)
+	gemCap.Size = UDim2.new(1, -56, 0, 16)
+	gemCap.BackgroundTransparency = 1
+	gemCap.Font = Enum.Font.BuilderSansBold
+	gemCap.TextSize = 11
+	gemCap.TextXAlignment = Enum.TextXAlignment.Left
+	gemCap.TextColor3 = AnimeTheme.Colors.TextSecondary
+	gemCap.Text = "SUMMON GEMS"
+	gemCap.ZIndex = 50
+	gemCap.Parent = gemTile
+
+	groupBtnHandle = GlassPrimitives.CreateGlassButton({
 		Parent = grpCard,
+		Name = "ClaimGroupRewardBtn",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -20, 0.5, 0),
-		Size = UDim2.fromOffset(210, 46),
+		Position = UDim2.new(1, -22, 0.5, 8),
+		Size = UDim2.fromOffset(224, 52),
 		Text = "CLAIM GROUP REWARD",
 		TextSize = 15,
-		LightColor = AnimeTheme.Colors.ActionGold.Light,
-		DarkColor = AnimeTheme.Colors.ActionGold.Dark,
-		SparkOnClick = true,
+		Preset = "Gold",
+		IsPrimaryCTA = true,
 		ZIndex = 49,
 		OnClick = function()
 			invokeRetention({ Action = "ClaimGroupReward" })
 		end,
 	})
 
-	setTab("Gamepasses", false)
+	setTab("Gamepasses")
 end
 
 function StoreModalUI.Start()
@@ -1256,4 +1679,3 @@ function StoreModalUI.Start()
 end
 
 return StoreModalUI
-

@@ -1,14 +1,18 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 
 local Types = require(ReplicatedStorage.Shared.Types)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local ItemCatalog = require(ReplicatedStorage.Shared.ItemCatalog)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local AnimeTheme = require(script.Parent.Parent.AnimeTheme)
+local UITheme = require(script.Parent.Parent.UITheme)
+local Palette = UITheme.Palette
 local AnimeIcons = require(script.Parent.Parent.AnimeIcons)
-local LivingUIMotion = require(script.Parent.Parent.LivingUIMotion)
 local UIComponents = require(script.Parent.Parent.UIComponents)
 local GlassPrimitives = require(script.Parent.GlassPrimitives)
 
@@ -22,8 +26,8 @@ type InventoryTabMode = "All" | "Materials" | "Forge" | "Buffs"
 
 type QuickActionSpec = {
 	Label: string,
-	ActionType: "Gear" | "Units" | "Store",
-	Preset: "Cyan" | "Green" | "Gold",
+	ActionType: "Gear" | "Units" | "Use",
+	Preset: "Gold",
 }
 
 type ItemMeta = {
@@ -33,7 +37,6 @@ type ItemMeta = {
 	Tab: InventoryTabMode,
 	RarityTag: string,
 	AccentColor: Color3,
-	BgTint: Color3,
 	ArtKey: string,
 	IconTint: Color3?,
 	Source: "Material" | "Currency" | "Buff",
@@ -59,7 +62,6 @@ type PooledItemCard = {
 	SelectedDot: Frame,
 	AccentColor: Color3,
 	PhaseDeg: number,
-	IsHighTier: boolean,
 	QtyLabel: TextLabel,
 	BadgeLabel: TextLabel,
 	Meta: ItemMeta,
@@ -76,25 +78,27 @@ type ItemTabSpec = {
 
 local MOTION_FAST = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
+-- Star Rail filter pills: champagne gold fill + OnAccent ink label when active,
+-- transparent glass + bright Primary label when idle. Per-tab hue accents are
+-- retired; Accent tints the idle label only. Zero text strokes in either state.
 local TAB_SPECS: { ItemTabSpec } = {
-	{ Id = "All", ShortLabel = "All", Width = 86, Accent = Color3.fromHex("#FAC14D"), ActiveBg = Color3.fromHex("#261B08") },
-	{ Id = "Materials", ShortLabel = "Materials", Width = 126, Accent = Color3.fromHex("#4ADE80"), ActiveBg = Color3.fromHex("#0B2416") },
-	{ Id = "Forge", ShortLabel = "Forge", Width = 110, Accent = Color3.fromHex("#C084FC"), ActiveBg = Color3.fromHex("#1C0E2E") },
-	{ Id = "Buffs", ShortLabel = "Buffs", Width = 104, Accent = Color3.fromHex("#38BDF8"), ActiveBg = Color3.fromHex("#081E2E") },
+	{ Id = "All", ShortLabel = "All", Width = 86, Accent = Palette.Text.Primary, ActiveBg = Palette.Accents.Gold.Base },
+	{ Id = "Materials", ShortLabel = "Materials", Width = 126, Accent = Palette.Text.Primary, ActiveBg = Palette.Accents.Gold.Base },
+	{ Id = "Forge", ShortLabel = "Forge", Width = 110, Accent = Palette.Text.Primary, ActiveBg = Palette.Accents.Gold.Base },
+	{ Id = "Buffs", ShortLabel = "Buffs", Width = 104, Accent = Palette.Text.Primary, ActiveBg = Palette.Accents.Gold.Base },
 }
 
-local ACTION_GEAR: QuickActionSpec = { Label = "Open Forge", ActionType = "Gear", Preset = "Cyan" }
+local ACTION_GEAR: QuickActionSpec = { Label = "Open Gear", ActionType = "Gear", Preset = "Gold" }
 local ACTION_UNITS: QuickActionSpec = { Label = "Open Units", ActionType = "Units", Preset = "Gold" }
-local ACTION_STORE: QuickActionSpec = { Label = "Open Store", ActionType = "Store", Preset = "Green" }
-
-local function isHighTierItem(meta: ItemMeta): boolean
-	return meta.RarityTag == "TIER 3"
-		or meta.RarityTag == "BOSS CORE"
-		or meta.RarityTag == "SPECIAL"
-		or meta.Key == "MasterHammer"
-end
+local ACTION_USE: QuickActionSpec = { Label = "Use 1", ActionType = "Use", Preset = "Gold" }
+local ACTION_OPEN_CRATE: QuickActionSpec = { Label = "Open 1", ActionType = "Use", Preset = "Gold" }
 
 local CATALOG_ORDER: { string } = {
+	"DamagePotion_30m",
+	"LuckPotion_30m",
+	"CoinBooster_30m",
+	"TowerTicket",
+	"ProtectionScroll",
 	"CopperOre",
 	"IronOre",
 	"MythrilOre",
@@ -117,9 +121,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 1",
 		AccentColor = GameConfig.Mining.Ores.CopperOre.Color,
-		BgTint = Color3.fromHex("#1F130B"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.CopperOre.Color,
+		ArtKey = "Item_CopperOre",
 		Source = "Material",
 		Description = "Warm metallic ore mined automatically in Mine Zone 1.",
 		ObtainHint = "Mine Zone 1 (Floor 1+) & Tier 1 Gear Salvage.",
@@ -133,9 +135,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 1",
 		AccentColor = GameConfig.Mining.Ores.IronOre.Color,
-		BgTint = Color3.fromHex("#131822"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.IronOre.Color,
+		ArtKey = "Item_IronOre",
 		Source = "Material",
 		Description = "Dense refined iron ore mined in Mine Zone 1.",
 		ObtainHint = "Mine Zone 1 (Floor 1+) & Tower Floors.",
@@ -149,9 +149,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 2",
 		AccentColor = GameConfig.Mining.Ores.MythrilOre.Color,
-		BgTint = Color3.fromHex("#091B24"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.MythrilOre.Color,
+		ArtKey = "Item_MythrilOre",
 		Source = "Material",
 		Description = "Luminous cerulean ore imbued with arcane conductivity.",
 		ObtainHint = "Mine Zone 2 (Floor 21+) & Tier 2 Gear Salvage.",
@@ -165,9 +163,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 2",
 		AccentColor = GameConfig.Mining.Ores.CobaltOre.Color,
-		BgTint = Color3.fromHex("#0B162C"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.CobaltOre.Color,
+		ArtKey = "Item_CobaltOre",
 		Source = "Material",
 		Description = "Deep sapphire alloy crystal from Mythril Gorge.",
 		ObtainHint = "Mine Zone 2 (Floor 21+) & Tower Event Veins.",
@@ -181,9 +177,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 3",
 		AccentColor = GameConfig.Mining.Ores.CelestialOre.Color,
-		BgTint = Color3.fromHex("#1B0C24"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.CelestialOre.Color,
+		ArtKey = "Item_CelestialOre",
 		Source = "Material",
 		Description = "Transcendent cosmic ore forged in the deepest abyss.",
 		ObtainHint = "Mine Zone 3 (Floor 41+) & Tier 3 Gear Salvage.",
@@ -197,9 +191,7 @@ local CATALOG: { [string]: ItemMeta } = {
 		Tab = "Materials",
 		RarityTag = "TIER 3",
 		AccentColor = GameConfig.Mining.Ores.VoidCrystal.Color,
-		BgTint = Color3.fromHex("#1A0826"),
-		ArtKey = "Store_MineOre",
-		IconTint = GameConfig.Mining.Ores.VoidCrystal.Color,
+		ArtKey = "Item_VoidCrystal",
 		Source = "Material",
 		Description = "Compressed rift crystal harvested in the Void Abyss.",
 		ObtainHint = "Mine Zone 3 (Floor 41+) & High Tower Events.",
@@ -212,9 +204,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Evolution Core",
 		Tab = "Materials",
 		RarityTag = "BOSS CORE",
-		AccentColor = Color3.fromHex("#FBBF24"),
-		BgTint = Color3.fromHex("#1F1608"),
-		ArtKey = "Summon_ShopMythic",
+		AccentColor = Palette.Accents.Gold.Base,
+		ArtKey = "Item_SaiyanCore",
 		Source = "Material",
 		Description = "Condensed ki reactor radiating fierce warrior energy.",
 		ObtainHint = "Tower Floor 15 Boss (Frieza Final Form).",
@@ -227,9 +218,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Evolution Core",
 		Tab = "Materials",
 		RarityTag = "BOSS CORE",
-		AccentColor = Color3.fromHex("#F472B6"),
-		BgTint = Color3.fromHex("#210B19"),
-		ArtKey = "Summon_ShopServer",
+		AccentColor = Palette.Accents.Magenta.Base,
+		ArtKey = "Item_HakiCrystal",
 		Source = "Material",
 		Description = "Crystallized conqueror willpower pulsing with crimson aura.",
 		ObtainHint = "Tower Floor 30 Boss (Doflamingo Awakened).",
@@ -242,9 +232,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Evolution Core",
 		Tab = "Materials",
 		RarityTag = "BOSS CORE",
-		AccentColor = Color3.fromHex("#A855F7"),
-		BgTint = Color3.fromHex("#170B26"),
-		ArtKey = "Store_RemoteSummon",
+		AccentColor = Palette.Accents.Purple.Base,
+		ArtKey = "Item_CursedFinger",
 		Source = "Material",
 		Description = "Ancient special-grade relic sealed with cursed energy.",
 		ObtainHint = "Tower Floor 45 (Mahoraga) & Floor 60 (Void Overlord).",
@@ -257,10 +246,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Hammer",
 		Tab = "Forge",
 		RarityTag = "HAMMER",
-		AccentColor = Color3.fromHex("#38BDF8"),
-		BgTint = Color3.fromHex("#091622"),
-		ArtKey = "Equip_Weapon",
-		IconTint = Color3.fromHex("#BAE6FD"),
+		AccentColor = Palette.Accents.Cyan.Base,
+		ArtKey = "Item_IronHammer",
 		Source = "Material",
 		Description = "Boosts Equipment Enhancement success rate by +10%.",
 		ObtainHint = "Tower Boss Chests, Events, Daily Login & Codes.",
@@ -273,10 +260,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Hammer",
 		Tab = "Forge",
 		RarityTag = "HAMMER",
-		AccentColor = Color3.fromHex("#C084FC"),
-		BgTint = Color3.fromHex("#160D24"),
-		ArtKey = "Equip_Weapon",
-		IconTint = Color3.fromHex("#E9D5FF"),
+		AccentColor = Palette.Accents.Purple.Base,
+		ArtKey = "Item_MasterHammer",
 		Source = "Material",
 		Description = "Masterwork smithing hammer granting +20% Enhance success rate.",
 		ObtainHint = "Tower Floor 30+ Bosses, Online Milestones & Events.",
@@ -289,9 +274,8 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Ticket",
 		Tab = "Forge",
 		RarityTag = "SPECIAL",
-		AccentColor = Color3.fromHex("#FDE047"),
-		BgTint = Color3.fromHex("#1F1707"),
-		ArtKey = "Summon_ShopPack",
+		AccentColor = Palette.Accents.Gold.Light,
+		ArtKey = "Item_BPlusVoucher",
 		Source = "Material",
 		Description = "Guarantees B, A, or S Potential when rerolling a Unit (daily cap 5).",
 		ObtainHint = "Store Events & Retention Rewards.",
@@ -304,14 +288,13 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Active Buff",
 		Tab = "Buffs",
 		RarityTag = "ACTIVE",
-		AccentColor = Color3.fromHex("#4ADE80"),
-		BgTint = Color3.fromHex("#091D12"),
+		AccentColor = Palette.Accents.Green.Base,
 		ArtKey = "Store_PotentialReset",
 		Source = "Buff",
 		Description = "Increases Hourly Banner Mythical & rare Unit roll luck while active.",
 		ObtainHint = "Store -> Boosts (2x Luck Potion / Server Boost).",
 		UsageHint = "Applies automatically whenever you summon on the Hourly Banner.",
-		QuickAction = ACTION_STORE,
+		QuickAction = nil,
 	},
 	DamageBuff = {
 		Key = "DamageBuff",
@@ -319,14 +302,13 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Active Buff",
 		Tab = "Buffs",
 		RarityTag = "ACTIVE",
-		AccentColor = Color3.fromHex("#F97316"),
-		BgTint = Color3.fromHex("#1E1007"),
+		AccentColor = Palette.Accents.Gold.Base,
 		ArtKey = "Stat_DMG",
 		Source = "Buff",
 		Description = "Amplifies Active Squad damage across all Tower floors.",
 		ObtainHint = "Store -> Boosts or Tower Blessing Shrines.",
 		UsageHint = "Applies automatically to all Tower combat.",
-		QuickAction = ACTION_STORE,
+		QuickAction = nil,
 	},
 	SpeedBuff = {
 		Key = "SpeedBuff",
@@ -334,16 +316,161 @@ local CATALOG: { [string]: ItemMeta } = {
 		Category = "Active Buff",
 		Tab = "Buffs",
 		RarityTag = "ACTIVE",
-		AccentColor = Color3.fromHex("#38BDF8"),
-		BgTint = Color3.fromHex("#081B2B"),
+		AccentColor = Palette.Accents.Cyan.Base,
 		ArtKey = "Sprint",
 		Source = "Buff",
 		Description = "Accelerates Active Squad attack cadence and movement speed.",
 		ObtainHint = "Timed event boosts or Tower blessings.",
 		UsageHint = "Applies automatically during Tower battles.",
-		QuickAction = ACTION_STORE,
+		QuickAction = nil,
+	},
+	DamagePotion_30m = {
+		Key = "DamagePotion_30m",
+		Name = "Damage Potion (30m)",
+		Category = "Consumable",
+		Tab = "Buffs",
+		RarityTag = "BUFF",
+		AccentColor = Palette.Accents.Gold.Base,
+		ArtKey = "Item_DamagePotion_30m",
+		Source = "Material",
+		Description = "Grants +25% Squad Damage for 30 minutes across Tower battles.",
+		ObtainHint = "Tower Boss Chests, Events & Daily Rewards.",
+		UsageHint = "Click Use 1 to activate the 30-minute Damage Potion timer.",
+		QuickAction = ACTION_USE,
+	},
+	LuckPotion_30m = {
+		Key = "LuckPotion_30m",
+		Name = "Luck Potion (30m)",
+		Category = "Consumable",
+		Tab = "Buffs",
+		RarityTag = "BUFF",
+		AccentColor = Palette.Accents.Green.Base,
+		ArtKey = "Item_LuckPotion_30m",
+		Source = "Material",
+		Description = "Boosts Summon Luck by 1.20x for 30 minutes.",
+		ObtainHint = "Tower Boss Chests, Events & Milestones.",
+		UsageHint = "Click Use 1 before summoning on the Banner Altar.",
+		QuickAction = ACTION_USE,
+	},
+	CoinBooster_30m = {
+		Key = "CoinBooster_30m",
+		Name = "Coin Booster (30m)",
+		Category = "Consumable",
+		Tab = "Buffs",
+		RarityTag = "BUFF",
+		AccentColor = Palette.Accents.Cyan.Base,
+		ArtKey = "Coin",
+		Source = "Material",
+		Description = "Grants +50% TowerCoin rewards for 30 minutes.",
+		ObtainHint = "Tower Boss Chests & Retention Rewards.",
+		UsageHint = "Activated automatically from Store or Craft Workshop.",
+		QuickAction = nil,
+	},
+	TowerTicket = {
+		Key = "TowerTicket",
+		Name = "Tower Ticket",
+		Category = "Ticket",
+		Tab = "Buffs",
+		RarityTag = "TOWER",
+		AccentColor = Palette.Accents.Purple.Base,
+		ArtKey = "Profile_BestFloor",
+		Source = "Material",
+		Description = "Grants a bonus Tower entry run charge.",
+		ObtainHint = "Boss Drops & Daily Login Rewards.",
+		UsageHint = "Consumed when entering bonus Tower runs.",
+		QuickAction = ACTION_UNITS,
+	},
+	ProtectionScroll = {
+		Key = "ProtectionScroll",
+		Name = "Protection Scroll",
+		Category = "Forge Scroll",
+		Tab = "Forge",
+		RarityTag = "PROTECT",
+		AccentColor = Palette.Accents.Cyan.Light,
+		ArtKey = "Item_ForgeProtectionScroll",
+		Source = "Material",
+		Description = "Prevents enhance downgrade on +4, +5, and +6 attempts in Forge.",
+		ObtainHint = "Tower Floor 30+ Boss Chests & Events.",
+		UsageHint = "Toggle Use Protection inside Blacksmith Forge -> Enhance.",
+		QuickAction = ACTION_GEAR,
 	},
 }
+
+-- Auto-register all 4-chain interconnected items from ItemCatalog so every Raid/Craft/Trait item appears in Inventory.
+for _, def in ipairs(ItemCatalog.Items) do
+	if not CATALOG[def.Id] then
+		local tabMode: InventoryTabMode = if def.Category == "Consumable" or def.Category == "Tactical" or def.Category == "Crate"
+			then "Buffs"
+			elseif def.Category == "Hammer" or def.Category == "Alloy" then "Forge"
+			else "Materials"
+		local accent = (Palette.AccentByRarity[def.Rarity] or Palette.Accents.Silver).Base
+		local obtain = if #def.Sources > 0 then table.concat(def.Sources, ", ") else "Tower, Raids & Craft Workshop"
+		local usage = if #def.UsedIn > 0 then ("Used in: " .. table.concat(def.UsedIn, ", ")) else "Use from Inventory or Craft Workshop."
+		local consumableCfg = (GameConfig.Consumables :: any)[def.Id]
+		local quickAct: QuickActionSpec? = if consumableCfg and consumableCfg.Target == "Crate"
+			then ACTION_OPEN_CRATE
+			elseif consumableCfg and (consumableCfg.Target == "Self" or consumableCfg.Target == "BattleSupply") then ACTION_USE
+			elseif tabMode == "Forge" then ACTION_GEAR
+			elseif def.Id == "StatRerollCrystal" or def.Id == "PotentialScroll" then nil
+			else ACTION_UNITS
+		CATALOG[def.Id] = {
+			Key = def.Id,
+			Name = def.Name,
+			Category = def.Category,
+			Tab = tabMode,
+			RarityTag = string.upper(def.Rarity),
+			AccentColor = accent,
+			ArtKey = def.IconKey,
+			Source = "Material",
+			Description = def.Description,
+			ObtainHint = obtain,
+			UsageHint = usage,
+			QuickAction = quickAct,
+		}
+		table.insert(CATALOG_ORDER, def.Id)
+	end
+end
+
+local USABLE_CONSUMABLES: { [string]: boolean } = {
+	DamagePotion_30m = true,
+	LuckPotion_30m = true,
+	CoinPotion_30m = true,
+	SwiftnessElixir_30m = true,
+	BossSlayerTonic_30m = true,
+	BattleDropPack_Fire = true,
+	BattleDropPack_Frost = true,
+	BattleDropPack_Storm = true,
+	ChapterSupplyCrate = true,
+	BossRelicCrate = true,
+}
+
+local function _invokeUseConsumable(itemKey: string, onDone: ((boolean, string) -> ())?)
+	if not USABLE_CONSUMABLES[itemKey] then
+		return
+	end
+	local reqId = HttpService:GenerateGUID(false)
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return Remotes.GetFunction(Remotes.FunctionNames.UseConsumable):InvokeServer({
+				ItemId = itemKey,
+				RequestId = reqId,
+			})
+		end)
+		if ok and type(res) == "table" then
+			local success = res.Success == true
+			local msg = tostring(res.Message or (if success then "Consumable activated!" else "Cannot use item."))
+			UIComponents.ShowToast(msg, if success then "Success" else "Warning")
+			if onDone then
+				onDone(success, msg)
+			end
+		else
+			UIComponents.ShowToast("Failed to use consumable.", "Error")
+			if onDone then
+				onDone(false, "Network error")
+			end
+		end
+	end)
+end
 
 local ItemsTabPanel = {}
 
@@ -366,14 +493,13 @@ local function makeFallbackMeta(key: string, isBuff: boolean): ItemMeta
 		Category = if isBuff then "Active Buff" else "Material",
 		Tab = if isBuff then "Buffs" else "Materials",
 		RarityTag = if isBuff then "ACTIVE" else "ITEM",
-		AccentColor = if isBuff then AnimeTheme.Colors.Settings.Neon else AnimeTheme.Colors.Inventory.Neon,
-		BgTint = if isBuff then AnimeTheme.Colors.Settings.TintBg else AnimeTheme.Colors.Inventory.TintBg,
+		AccentColor = if isBuff then Palette.Accents.Cyan.Base else Palette.Accents.Silver.Base,
 		ArtKey = if isBuff then "Skill" else "Nav_Inventory",
 		Source = if isBuff then "Buff" else "Material",
 		Description = if isBuff then "Active temporary squad combat/summon blessing." else "Collected adventurer inventory material.",
 		ObtainHint = "Earned from World Bosses, Mining, Achievements, or Store.",
 		UsageHint = "Used at Lobby Forge, Evolution Altar, or Summoning.",
-		QuickAction = if isBuff then ACTION_STORE else ACTION_GEAR,
+		QuickAction = if isBuff then nil else ACTION_GEAR,
 	}
 end
 
@@ -418,16 +544,17 @@ function ItemsTabPanel.Create(
 	local currentQuickAction: QuickActionSpec? = nil
 	local buffTickerThread: thread? = nil
 
+	-- Star Rail shell: cold blue-black glass plate, neutral 1px hairline edge.
 	local leftPanel = GlassPrimitives.CreateGlassPanel(root, {
 		Name = "ItemsLeftPanel",
 		Position = UDim2.fromOffset(12, 8),
 		Size = UDim2.new(0.58, -18, 1, -20),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.4,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.12,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
@@ -451,12 +578,12 @@ function ItemsTabPanel.Create(
 		Name = "ItemsSearchBox",
 		Position = UDim2.fromOffset(12, 54),
 		Size = UDim2.new(1, -24, 0, 36),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
-		BackgroundTransparency = 0.10,
-		CornerRadius = UDim.new(0, 8),
-		StrokeColor = AnimeTheme.Colors.WellBorder or AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.2,
-		StrokeTransparency = 0.38,
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.12,
+		CornerRadius = UITheme.Radii.Chip,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 47,
 	})
 
@@ -465,7 +592,7 @@ function ItemsTabPanel.Create(
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
 		Size = UDim2.fromOffset(16, 16),
-		Tint = AnimeTheme.Colors.TextMuted,
+		Tint = Palette.Text.Muted,
 		ZIndex = 49,
 	})
 
@@ -474,21 +601,22 @@ function ItemsTabPanel.Create(
 	sb.Position = UDim2.fromOffset(34, 0)
 	sb.Size = UDim2.new(1, -72, 1, 0)
 	sb.BackgroundTransparency = 1
-	sb.Font = Enum.Font.BuilderSansBold
-	sb.TextSize = 14
+	sb.Font = UITheme.Fonts.Secondary
+	sb.TextSize = UITheme.Typography.Scale.Caption.Size
 	sb.TextXAlignment = Enum.TextXAlignment.Left
-	sb.TextColor3 = AnimeTheme.Colors.TextPrimary
-	sb.PlaceholderColor3 = AnimeTheme.Colors.TextMuted
+	sb.TextColor3 = Palette.Text.Primary
+	-- Bright Secondary placeholder keeps the hint readable on the inset well.
+	sb.PlaceholderColor3 = Palette.Text.Secondary
 	sb.PlaceholderText = "Search..."
 	sb.Text = ""
 	sb.ClearTextOnFocus = false
 	sb.ZIndex = 49
 	sb.Parent = searchBoxPanel.Frame
 
-	local baseSearchStrokeColor = AnimeTheme.Colors.WellBorder or AnimeTheme.Colors.Divider
+	local baseSearchStrokeColor = UITheme.StrokePresets.Hairline.Color
 	sb.Focused:Connect(function()
 		TweenService:Create(searchBoxPanel.Stroke, MOTION_FAST, {
-			Color = AnimeTheme.Colors.Inventory.Neon,
+			Color = Palette.Accents.Gold.Base,
 			Transparency = 0.10,
 		}):Play()
 	end)
@@ -504,20 +632,29 @@ function ItemsTabPanel.Create(
 	searchClearBtn.AnchorPoint = Vector2.new(1, 0.5)
 	searchClearBtn.Position = UDim2.new(1, -6, 0.5, 0)
 	searchClearBtn.Size = UDim2.fromOffset(26, 26)
-	searchClearBtn.BackgroundColor3 = AnimeTheme.Colors.CardBg
-	searchClearBtn.BackgroundTransparency = 0.15
+	-- Secondary control: cold blue-black glass with a thin 1px hairline border.
+	searchClearBtn.BackgroundColor3 = Palette.Surfaces.Glass
+	searchClearBtn.BackgroundTransparency = 0.2
 	searchClearBtn.BorderSizePixel = 0
-	searchClearBtn.Font = Enum.Font.BuilderSansExtraBold
-	searchClearBtn.TextSize = 13
-	searchClearBtn.TextColor3 = AnimeTheme.Colors.TextSecondary
+	searchClearBtn.Font = UITheme.Fonts.Primary
+	searchClearBtn.TextSize = UITheme.Typography.Scale.Caption.Size
+	searchClearBtn.TextColor3 = Palette.Text.Secondary
 	searchClearBtn.Text = "X"
 	searchClearBtn.AutoButtonColor = false
 	searchClearBtn.Visible = false
 	searchClearBtn.ZIndex = 50
 	searchClearBtn.Parent = searchBoxPanel.Frame
 	local clearCorner = Instance.new("UICorner")
-	clearCorner.CornerRadius = UDim.new(0, 6)
+	clearCorner.CornerRadius = UITheme.Radii.Chip
 	clearCorner.Parent = searchClearBtn
+	local clearStroke = Instance.new("UIStroke")
+	clearStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	clearStroke.Color = UITheme.StrokePresets.Hairline.Color
+	clearStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+	clearStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
+	clearStroke.Parent = searchClearBtn
+	-- Was the only interactive control in the hub without hover/press feedback.
+	AnimeTheme.AttachInteractiveButton(searchClearBtn, { HoverScale = 1.06 })
 
 	local gridViewport = Instance.new("Frame")
 	gridViewport.Name = "ItemsGridViewport"
@@ -539,7 +676,7 @@ function ItemsTabPanel.Create(
 
 	local gridLayout = Instance.new("UIGridLayout")
 	gridLayout.CellSize = UDim2.fromOffset(118, 118)
-	gridLayout.CellPadding = UDim2.fromOffset(6, 6)
+	gridLayout.CellPadding = UDim2.fromOffset(UITheme.Metrics.GridGap, UITheme.Metrics.GridGap)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.Parent = scroll
 
@@ -562,7 +699,7 @@ function ItemsTabPanel.Create(
 		end
 		local availW = (rawW / uiScaleVal) - 20
 		local cols = 5
-		local padX = 6
+		local padX = UITheme.Metrics.GridGap
 		local cell = math.floor((availW - padX * (cols - 1)) / cols)
 		cell = math.clamp(cell, 92, 160)
 		gridLayout.CellSize = UDim2.fromOffset(cell, cell)
@@ -571,10 +708,10 @@ function ItemsTabPanel.Create(
 	task.defer(updateItemGridCellSize)
 
 	local gridPad = Instance.new("UIPadding")
-	gridPad.PaddingTop = UDim.new(0, 6)
-	gridPad.PaddingBottom = UDim.new(0, 8)
-	gridPad.PaddingLeft = UDim.new(0, 6)
-	gridPad.PaddingRight = UDim.new(0, 8)
+	gridPad.PaddingTop = UDim.new(0, UITheme.Metrics.ListGap)
+	gridPad.PaddingBottom = UDim.new(0, UITheme.Metrics.ListGap)
+	gridPad.PaddingLeft = UDim.new(0, UITheme.Metrics.ContentInset)
+	gridPad.PaddingRight = UDim.new(0, UITheme.Metrics.ContentInset)
 	gridPad.Parent = scroll
 
 	local emptyStateFrame = Instance.new("Frame")
@@ -605,9 +742,9 @@ function ItemsTabPanel.Create(
 	emptyTitleLabel.LayoutOrder = 1
 	emptyTitleLabel.Size = UDim2.new(1, 0, 0, 24)
 	emptyTitleLabel.BackgroundTransparency = 1
-	emptyTitleLabel.Font = Enum.Font.BuilderSansExtraBold
-	emptyTitleLabel.TextSize = 18
-	emptyTitleLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
+	emptyTitleLabel.Font = UITheme.Fonts.Primary
+	emptyTitleLabel.TextSize = UITheme.Typography.Scale.Price.Size
+	emptyTitleLabel.TextColor3 = Palette.Text.Primary
 	emptyTitleLabel.Text = "No Items Found"
 	emptyTitleLabel.ZIndex = 49
 	emptyTitleLabel.Parent = emptyInner
@@ -617,10 +754,10 @@ function ItemsTabPanel.Create(
 	emptySubLabel.Size = UDim2.new(1, 0, 0, 0)
 	emptySubLabel.AutomaticSize = Enum.AutomaticSize.Y
 	emptySubLabel.BackgroundTransparency = 1
-	emptySubLabel.Font = Enum.Font.BuilderSansBold
-	emptySubLabel.TextSize = 13
+	emptySubLabel.Font = UITheme.Fonts.Secondary
+	emptySubLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	emptySubLabel.TextWrapped = true
-	emptySubLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+	emptySubLabel.TextColor3 = Palette.Text.Secondary
 	emptySubLabel.Text = ""
 	emptySubLabel.ZIndex = 49
 	emptySubLabel.Parent = emptyInner
@@ -638,22 +775,22 @@ function ItemsTabPanel.Create(
 
 	local sumPanel = GlassPrimitives.CreateGlassPanel(footer, {
 		Size = UDim2.new(1, -176, 1, 0),
-		BackgroundColor = AnimeTheme.Colors.SlotBg,
+		BackgroundColor = Palette.Surfaces.Inset,
 		BackgroundTransparency = 0.12,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Chip,
 		StrokeColor = baseSearchStrokeColor,
-		StrokeThickness = 1.0,
-		StrokeTransparency = 0.45,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ZIndex = 47,
 	})
 	local footerSummaryLabel = Instance.new("TextLabel")
 	footerSummaryLabel.Position = UDim2.fromOffset(12, 0)
 	footerSummaryLabel.Size = UDim2.new(1, -24, 1, 0)
 	footerSummaryLabel.BackgroundTransparency = 1
-	footerSummaryLabel.Font = Enum.Font.BuilderSansBold
-	footerSummaryLabel.TextSize = 14
+	footerSummaryLabel.Font = UITheme.Fonts.Secondary
+	footerSummaryLabel.TextSize = UITheme.Typography.Scale.Caption.Size
 	footerSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	footerSummaryLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+	footerSummaryLabel.TextColor3 = Palette.Text.Secondary
 	footerSummaryLabel.Text = "Items: 0  |  Gear: 0/100"
 	footerSummaryLabel.ZIndex = 48
 	footerSummaryLabel.Parent = sumPanel.Frame
@@ -666,10 +803,10 @@ function ItemsTabPanel.Create(
 		Position = UDim2.new(1, 0, 0, 0),
 		Size = UDim2.fromOffset(168, 36),
 		Text = "Open Gear",
-		TextSize = 14,
-		Preset = "Cyan",
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		Preset = "Gold",
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Button,
 		IconKey = "Equip_Weapon",
 		IconSize = 16,
 		ZIndex = 48,
@@ -679,16 +816,17 @@ function ItemsTabPanel.Create(
 		end,
 	})
 
+	-- Star Rail inspector: matching glass plate, neutral hairline edge only.
 	local rightPanel = GlassPrimitives.CreateGlassPanel(root, {
 		Name = "ItemsRightInspector",
 		Position = UDim2.new(0.58, 6, 0, 8),
 		Size = UDim2.new(0.42, -18, 1, -20),
-		BackgroundColor = AnimeTheme.Colors.CardBg,
-		BackgroundTransparency = 0.08,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = AnimeTheme.Colors.Divider,
-		StrokeThickness = 1.4,
-		StrokeTransparency = 0.35,
+		BackgroundColor = Palette.Surfaces.Glass,
+		BackgroundTransparency = 0.12,
+		CornerRadius = UITheme.Radii.Panel,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 45,
 	})
@@ -697,10 +835,11 @@ function ItemsTabPanel.Create(
 	inspEmptyLabel.Size = UDim2.new(1, -32, 1, -32)
 	inspEmptyLabel.Position = UDim2.fromOffset(16, 16)
 	inspEmptyLabel.BackgroundTransparency = 1
-	inspEmptyLabel.Font = Enum.Font.BuilderSansExtraBold
-	inspEmptyLabel.TextSize = 17
+	inspEmptyLabel.Font = UITheme.Fonts.Primary
+	inspEmptyLabel.TextSize = UITheme.Typography.Scale.Body.Size
 	inspEmptyLabel.TextWrapped = true
-	inspEmptyLabel.TextColor3 = AnimeTheme.Colors.TextSecondary
+	inspEmptyLabel.TextColor3 = Palette.Text.Secondary
+	inspEmptyLabel.TextStrokeTransparency = 1
 	inspEmptyLabel.Text = "Select an item"
 	inspEmptyLabel.ZIndex = 47
 	inspEmptyLabel.Parent = rightPanel.Frame
@@ -722,54 +861,54 @@ function ItemsTabPanel.Create(
 
 	local header = Instance.new("Frame")
 	header.Name = "InspectorHeader"
-	header.Size = UDim2.new(1, 0, 0, 90)
+	header.Size = UDim2.new(1, 0, 0, 102)
 	header.BackgroundTransparency = 1
 	header.ZIndex = 47
 	header.Parent = inspBody
 
 	local inspSlot = GlassPrimitives.CreateGlassPanel(header, {
 		Name = "InspectorSlot",
-		Size = UDim2.fromOffset(82, 82),
+		Size = UDim2.fromOffset(96, 96),
 		Position = UDim2.fromOffset(0, 4),
-		BackgroundColor = Color3.fromHex("#08080D"),
-		BackgroundTransparency = 0.14,
-		CornerRadius = UDim.new(0, 10),
-		StrokeColor = AnimeTheme.Colors.Inventory.Neon,
-		StrokeThickness = 1.8,
-		StrokeTransparency = 0.08,
+		BackgroundColor = Palette.Surfaces.Inset,
+		BackgroundTransparency = 0.12,
+		CornerRadius = UITheme.Radii.Slot,
+		StrokeColor = UITheme.StrokePresets.Hairline.Color,
+		StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
+		StrokeTransparency = UITheme.StrokePresets.Hairline.Transparency,
 		ClipsDescendants = true,
 		ZIndex = 48,
 	})
-	local inspSpotlight = GlassPrimitives.CreateRadialSpotlight(inspSlot.Frame, AnimeTheme.Colors.Inventory.Neon, 49, 0.88, 0.50)
+	local inspSpotlight = GlassPrimitives.CreateRadialSpotlight(inspSlot.Frame, Palette.Accents.Gold.Base, 49, 0.88, 0.50)
 	local inspIconImg = AnimeIcons.CreateImage(inspSlot.Frame, "Nav_Inventory", {
 		Name = "InspectorIcon",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(58, 58),
+		Size = UDim2.fromOffset(74, 74),
 		DropShadow = false,
 		ZIndex = 50,
 	})
 	inspIconImg.ScaleType = Enum.ScaleType.Fit
 
 	local inspNameLabel = Instance.new("TextLabel")
-	inspNameLabel.Position = UDim2.fromOffset(94, 2)
-	inspNameLabel.Size = UDim2.new(1, -94, 0, 26)
+	inspNameLabel.Position = UDim2.fromOffset(108, 2)
+	inspNameLabel.Size = UDim2.new(1, -108, 0, 30)
 	inspNameLabel.BackgroundTransparency = 1
-	inspNameLabel.Font = Enum.Font.BuilderSansExtraBold
-	inspNameLabel.TextSize = 22
+	inspNameLabel.Font = UITheme.Fonts.Primary
+	inspNameLabel.TextSize = UITheme.Typography.Scale.H2.Size
 	inspNameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	inspNameLabel.TextColor3 = AnimeTheme.Colors.TextPrimary
+	inspNameLabel.TextColor3 = Palette.Text.Primary
+	inspNameLabel.TextStrokeTransparency = 1
 	inspNameLabel.Text = "Item Name"
 	inspNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	inspNameLabel.ZIndex = 48
 	inspNameLabel.Parent = header
-	GlassPrimitives.ApplyTextConstraint(inspNameLabel, 15, 22)
-	GlassPrimitives.ApplyTextStroke(inspNameLabel, 1.5)
+	GlassPrimitives.ApplyTextConstraint(inspNameLabel, 18, 26)
 
 	local pillRow = Instance.new("Frame")
 	pillRow.Name = "InspectorBadgeRow"
-	pillRow.Position = UDim2.fromOffset(94, 32)
-	pillRow.Size = UDim2.new(1, -94, 0, 26)
+	pillRow.Position = UDim2.fromOffset(108, 36)
+	pillRow.Size = UDim2.new(1, -108, 0, 28)
 	pillRow.BackgroundTransparency = 1
 	pillRow.ZIndex = 48
 	pillRow.Parent = header
@@ -786,13 +925,13 @@ function ItemsTabPanel.Create(
 	catPillFrame.LayoutOrder = 1
 	catPillFrame.Size = UDim2.fromOffset(0, 24)
 	catPillFrame.AutomaticSize = Enum.AutomaticSize.X
-	catPillFrame.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-	catPillFrame.BackgroundTransparency = 0.15
+	catPillFrame.BackgroundColor3 = Palette.Surfaces.Inset
+	catPillFrame.BackgroundTransparency = 0.12
 	catPillFrame.BorderSizePixel = 0
 	catPillFrame.ZIndex = 48
 	catPillFrame.Parent = pillRow
 	local catCorner = Instance.new("UICorner")
-	catCorner.CornerRadius = UDim.new(0, 6)
+	catCorner.CornerRadius = UITheme.Radii.Chip
 	catCorner.Parent = catPillFrame
 	local catPad = Instance.new("UIPadding")
 	catPad.PaddingLeft = UDim.new(0, 8)
@@ -803,9 +942,9 @@ function ItemsTabPanel.Create(
 	inspCatPill.Size = UDim2.fromScale(0, 1)
 	inspCatPill.AutomaticSize = Enum.AutomaticSize.X
 	inspCatPill.BackgroundTransparency = 1
-	inspCatPill.Font = Enum.Font.BuilderSansBold
-	inspCatPill.TextSize = 12
-	inspCatPill.TextColor3 = AnimeTheme.Colors.TextSecondary
+	inspCatPill.Font = UITheme.Fonts.Secondary
+	inspCatPill.TextSize = UITheme.Typography.Scale.Caption.Size
+	inspCatPill.TextColor3 = Palette.Text.Secondary
 	inspCatPill.Text = "Category"
 	inspCatPill.ZIndex = 49
 	inspCatPill.Parent = catPillFrame
@@ -815,18 +954,19 @@ function ItemsTabPanel.Create(
 	rarPillFrame.LayoutOrder = 2
 	rarPillFrame.Size = UDim2.fromOffset(0, 24)
 	rarPillFrame.AutomaticSize = Enum.AutomaticSize.X
-	rarPillFrame.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-	rarPillFrame.BackgroundTransparency = 0.22
+	rarPillFrame.BackgroundColor3 = Palette.Surfaces.Inset
+	rarPillFrame.BackgroundTransparency = 0.12
 	rarPillFrame.BorderSizePixel = 0
 	rarPillFrame.ZIndex = 48
 	rarPillFrame.Parent = pillRow
 	local rarCorner = Instance.new("UICorner")
-	rarCorner.CornerRadius = UDim.new(0, 6)
+	rarCorner.CornerRadius = UITheme.Radii.Chip
 	rarCorner.Parent = rarPillFrame
+	-- Tier tag: thin 1px tier-colored border (color set per item on refresh).
 	local rarStroke = Instance.new("UIStroke")
 	rarStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rarStroke.Color = AnimeTheme.Colors.Inventory.Neon
-	rarStroke.Thickness = 1.2
+	rarStroke.Color = UITheme.StrokePresets.Hairline.Color
+	rarStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
 	rarStroke.Transparency = 0.2
 	rarStroke.Parent = rarPillFrame
 	local rarPad = Instance.new("UIPadding")
@@ -838,30 +978,31 @@ function ItemsTabPanel.Create(
 	inspRarPill.Size = UDim2.fromScale(0, 1)
 	inspRarPill.AutomaticSize = Enum.AutomaticSize.X
 	inspRarPill.BackgroundTransparency = 1
-	inspRarPill.Font = Enum.Font.BuilderSansExtraBold
-	inspRarPill.TextSize = 12
-	inspRarPill.TextColor3 = AnimeTheme.Colors.TextGold
+	inspRarPill.Font = UITheme.Fonts.Primary
+	inspRarPill.TextSize = UITheme.Typography.Scale.Caption.Size
+	inspRarPill.TextColor3 = Palette.Text.Secondary
+	inspRarPill.TextStrokeTransparency = 1
 	inspRarPill.Text = "TIER"
 	inspRarPill.ZIndex = 49
 	inspRarPill.Parent = rarPillFrame
 
 	local inspQtyValueLabel = Instance.new("TextLabel")
-	inspQtyValueLabel.Position = UDim2.fromOffset(94, 62)
-	inspQtyValueLabel.Size = UDim2.new(1, -94, 0, 24)
+	inspQtyValueLabel.Position = UDim2.fromOffset(108, 68)
+	inspQtyValueLabel.Size = UDim2.new(1, -108, 0, 26)
 	inspQtyValueLabel.BackgroundTransparency = 1
-	inspQtyValueLabel.Font = Enum.Font.BuilderSansExtraBold
-	inspQtyValueLabel.TextSize = 16
+	inspQtyValueLabel.Font = UITheme.Fonts.Primary
+	inspQtyValueLabel.TextSize = UITheme.Typography.Scale.H3.Size
 	inspQtyValueLabel.TextXAlignment = Enum.TextXAlignment.Left
-	inspQtyValueLabel.TextColor3 = AnimeTheme.Colors.TextGold
+	inspQtyValueLabel.TextColor3 = Palette.Text.Primary
+	inspQtyValueLabel.TextStrokeTransparency = 1
 	inspQtyValueLabel.Text = "Owned: 0"
 	inspQtyValueLabel.ZIndex = 48
 	inspQtyValueLabel.Parent = header
-	GlassPrimitives.ApplyTextStroke(inspQtyValueLabel, 1.4)
 
 	local detailsScroll = Instance.new("ScrollingFrame")
 	detailsScroll.Name = "InspectorDetailsScroll"
-	detailsScroll.Position = UDim2.fromOffset(0, 100)
-	detailsScroll.Size = UDim2.new(1, 0, 1, -148)
+	detailsScroll.Position = UDim2.fromOffset(0, 114)
+	detailsScroll.Size = UDim2.new(1, 0, 1, -162)
 	detailsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	detailsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	detailsScroll.ZIndex = 47
@@ -885,21 +1026,21 @@ function ItemsTabPanel.Create(
 		box.LayoutOrder = order
 		box.Size = UDim2.new(1, 0, 0, 0)
 		box.AutomaticSize = Enum.AutomaticSize.Y
-		box.BackgroundColor3 = AnimeTheme.Colors.SlotBg
-		box.BackgroundTransparency = 0.22
+		box.BackgroundColor3 = Palette.Surfaces.Inset
+		box.BackgroundTransparency = 0.12
 		box.BorderSizePixel = 0
 		box.ZIndex = 47
 		box.Parent = detailsScroll
 
 		local bCorner = Instance.new("UICorner")
-		bCorner.CornerRadius = UDim.new(0, 8)
+		bCorner.CornerRadius = UITheme.Radii.Chip
 		bCorner.Parent = box
 
 		local bStroke = Instance.new("UIStroke")
 		bStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		bStroke.Color = AnimeTheme.Colors.Divider
-		bStroke.Thickness = 1.0
-		bStroke.Transparency = 0.45
+		bStroke.Color = UITheme.StrokePresets.Hairline.Color
+		bStroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+		bStroke.Transparency = UITheme.StrokePresets.Hairline.Transparency
 		bStroke.Parent = box
 
 		local bPad = Instance.new("UIPadding")
@@ -917,10 +1058,10 @@ function ItemsTabPanel.Create(
 
 		local hdr = Instance.new("TextLabel")
 		hdr.LayoutOrder = 1
-		hdr.Size = UDim2.new(1, 0, 0, 16)
+		hdr.Size = UDim2.new(1, 0, 0, 20)
 		hdr.BackgroundTransparency = 1
-		hdr.Font = Enum.Font.BuilderSansExtraBold
-		hdr.TextSize = 12
+		hdr.Font = UITheme.Fonts.Primary
+		hdr.TextSize = UITheme.Typography.Scale.Caption.Size
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
 		hdr.TextColor3 = accent
 		hdr.Text = title
@@ -932,46 +1073,46 @@ function ItemsTabPanel.Create(
 		val.Size = UDim2.new(1, 0, 0, 0)
 		val.AutomaticSize = Enum.AutomaticSize.Y
 		val.BackgroundTransparency = 1
-		val.Font = Enum.Font.BuilderSansBold
-		val.TextSize = 14
-		val.LineHeight = 1.15
+		val.Font = UITheme.Fonts.Secondary
+		val.TextSize = UITheme.Typography.Scale.Body.Size
+		val.LineHeight = 1.25
 		val.TextWrapped = true
 		val.TextXAlignment = Enum.TextXAlignment.Left
 		val.TextYAlignment = Enum.TextYAlignment.Top
-		val.TextColor3 = AnimeTheme.Colors.TextPrimary
+		val.TextColor3 = Palette.Text.Primary
 		val.Text = "--"
 		val.ZIndex = 49
 		val.Parent = box
 		return val
 	end
 
-	local inspDescLabel = addInfoBox(1, "INFO", AnimeTheme.Colors.TextSecondary)
-	local inspObtainLabel = addInfoBox(2, "SOURCE", AnimeTheme.Colors.Settings.Neon)
-	local inspUsageLabel = addInfoBox(3, "USE", AnimeTheme.Colors.Equipment.Neon)
+	local inspDescLabel = addInfoBox(1, "DESCRIPTION", Palette.Text.Secondary)
+	local inspObtainLabel = addInfoBox(2, "HOW TO OBTAIN", Palette.Accents.Cyan.Light)
+	local inspUsageLabel = addInfoBox(3, "USAGE", Palette.Accents.Gold.Light)
 
 	local inspQuickActionBtn = GlassPrimitives.CreateGlassButton({
 		Parent = inspBody,
 		Name = "InspectorQuickActionBtn",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, 0),
-		Size = UDim2.new(1, 0, 0, 38),
-		Text = "Open Gear & Forge",
-		TextSize = 14,
-		Preset = "Cyan",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, 0, 1, 0),
+		Size = UDim2.fromOffset(220, 40),
+		Text = "Open Gear",
+		TextSize = UITheme.Typography.Scale.Body.Size,
+		Preset = "Gold",
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Button,
 		ZIndex = 48,
 		OnClick = function()
 			if not currentQuickAction then
 				return
 			end
 			playSFX("Button")
-			if currentQuickAction.ActionType == "Gear" then
+			if currentQuickAction.ActionType == "Use" and selectedItemKey then
+				_invokeUseConsumable(selectedItemKey)
+			elseif currentQuickAction.ActionType == "Gear" then
 				onOpenGear()
 			elseif currentQuickAction.ActionType == "Units" then
 				UIComponents.OpenModal("Inventory", "Units")
-			elseif currentQuickAction.ActionType == "Store" then
-				UIComponents.OpenModal("Store")
 			end
 		end,
 	})
@@ -1102,7 +1243,7 @@ function ItemsTabPanel.Create(
 			if card.IsSelected ~= selected then
 				card.IsSelected = selected
 				card.SelectedDot.Visible = selected
-				card.RarityStroke.SetRarity(card.AccentColor, selected, card.PhaseDeg, card.IsHighTier)
+				card.RarityStroke.SetRarity(card.AccentColor, selected, card.PhaseDeg, false)
 			end
 		end
 	end
@@ -1116,10 +1257,10 @@ function ItemsTabPanel.Create(
 			else
 				inspQtyValueLabel.Text = string.format("+%d%% Active Buff", pct)
 			end
-			inspQtyValueLabel.TextColor3 = AnimeTheme.Colors.TextGreen
+			inspQtyValueLabel.TextColor3 = Palette.Text.Primary
 		else
 			inspQtyValueLabel.Text = "x" .. AnimeTheme.FormatNumber(entry.Count)
-			inspQtyValueLabel.TextColor3 = AnimeTheme.Colors.TextGold
+			inspQtyValueLabel.TextColor3 = Palette.Text.Primary
 		end
 	end
 
@@ -1144,32 +1285,27 @@ function ItemsTabPanel.Create(
 		end
 		lastInspectedKey = entry.Key
 
-		local highTier = isHighTierItem(meta)
 		GlassPrimitives.SetRadialSpotlightColor(inspSpotlight, meta.AccentColor)
+		-- Star Rail: static thin tier-colored hairline; no rotating gradient
+		-- borders, and the inspector panel itself stays neutral.
 		for _, ch in ipairs(inspSlot.Stroke:GetChildren()) do
 			if ch:IsA("UIGradient") then
 				ch:Destroy()
 			end
 		end
-		if highTier then
-			inspSlot.Stroke.Color = Color3.new(1, 1, 1)
-			inspSlot.Stroke.Thickness = 2.0
-			inspSlot.Stroke.Transparency = 0
-			LivingUIMotion.AttachRotatingGradient(inspSlot.Stroke, LivingUIMotion.Palettes.IridescentSlot, 50, 0)
-		else
-			inspSlot.Stroke.Thickness = 1.8
-			inspSlot.Stroke.Transparency = 0.08
-			inspSlot.SetBorderColor(meta.AccentColor)
-		end
+		inspSlot.Stroke.Thickness = UITheme.StrokePresets.Hairline.Thickness
+		inspSlot.Stroke.Transparency = 0.1
+		inspSlot.SetBorderColor(meta.AccentColor)
 
 		rarStroke.Color = meta.AccentColor
-		rightPanel.SetBorderColor(meta.AccentColor)
 		AnimeIcons.SetImageKey(inspIconImg, meta.ArtKey, false)
-		inspIconImg.ImageColor3 = if meta.IconTint then meta.IconTint:Lerp(Color3.new(1, 1, 1), 0.32) else Color3.new(1, 1, 1)
+		inspIconImg.ImageColor3 = if meta.IconTint then meta.IconTint:Lerp(UITheme.Effects.Bevel.Color, 0.32) else UITheme.Effects.Bevel.Color
 		inspNameLabel.Text = meta.Name
 		inspCatPill.Text = meta.Category
 		inspRarPill.Text = meta.RarityTag
-		inspRarPill.TextColor3 = meta.AccentColor
+		rarPillFrame.Visible = string.upper(meta.Category) ~= string.upper(meta.RarityTag)
+		-- Tier accent stays on the pill border; label text stays bright Secondary.
+		inspRarPill.TextColor3 = Palette.Text.Secondary
 
 		inspDescLabel.Text = meta.Description
 		inspObtainLabel.Text = meta.ObtainHint
@@ -1192,14 +1328,14 @@ function ItemsTabPanel.Create(
 		end
 
 		local meta = entry.Meta
-		local highTier = isHighTierItem(meta)
 		local cardPhase = ((entry.SortRank - 1) * 45) % 360
 
+		-- Clean cold glass card (no muddy olive tint), thin 1px rarity border.
 		local btn = Instance.new("TextButton")
 		btn.Name = "ItemCard_" .. entry.Key
 		btn.LayoutOrder = entry.SortRank
-		btn.BackgroundColor3 = meta.BgTint
-		btn.BackgroundTransparency = 0.12
+		btn.BackgroundColor3 = Palette.Surfaces.Card
+		btn.BackgroundTransparency = 0.22
 		btn.BorderSizePixel = 0
 		btn.ClipsDescendants = true
 		btn.AutoButtonColor = false
@@ -1209,10 +1345,10 @@ function ItemsTabPanel.Create(
 		btn.Parent = scroll
 
 		local cCorner = Instance.new("UICorner")
-		cCorner.CornerRadius = UDim.new(0, 8)
+		cCorner.CornerRadius = UITheme.Radii.Slot
 		cCorner.Parent = btn
 
-		local rStroke = GlassPrimitives.AttachRarityStroke(btn, meta.AccentColor, 1.6, cardPhase, highTier)
+		local rStroke = GlassPrimitives.AttachRarityStroke(btn, meta.AccentColor, UITheme.StrokePresets.Hairline.Thickness, cardPhase, false)
 		GlassPrimitives.AttachHoverScale(btn, nil, 1.03)
 		GlassPrimitives.CreateRadialSpotlight(btn, meta.AccentColor, 48, 0.84, 0.44)
 
@@ -1221,28 +1357,29 @@ function ItemsTabPanel.Create(
 		badgeLbl.Position = UDim2.fromOffset(7, 5)
 		badgeLbl.Size = UDim2.new(1, -24, 0, 14)
 		badgeLbl.BackgroundTransparency = 1
-		badgeLbl.Font = Enum.Font.BuilderSansBold
-		badgeLbl.TextSize = 11
+		badgeLbl.Font = UITheme.Fonts.Secondary
+		badgeLbl.TextSize = UITheme.Typography.Scale.Micro.Size
 		badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
-		badgeLbl.TextColor3 = meta.AccentColor
+		-- Bright Secondary tag text; the tier accent stays on the card stroke.
+		badgeLbl.TextColor3 = Palette.Text.Secondary
+		badgeLbl.TextStrokeTransparency = 1
 		badgeLbl.Text = meta.RarityTag
 		badgeLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		badgeLbl.ZIndex = 50
 		badgeLbl.Parent = btn
-		GlassPrimitives.ApplyTextStroke(badgeLbl, 1.3)
 
 		local selDot = Instance.new("Frame")
 		selDot.Name = "SelectedDot"
 		selDot.AnchorPoint = Vector2.new(1, 0)
 		selDot.Position = UDim2.new(1, -7, 0, 7)
 		selDot.Size = UDim2.fromOffset(8, 8)
-		selDot.BackgroundColor3 = Color3.new(1, 1, 1)
+		selDot.BackgroundColor3 = Palette.Accents.Gold.Base
 		selDot.BorderSizePixel = 0
 		selDot.Visible = false
 		selDot.ZIndex = 52
 		selDot.Parent = btn
 		local dotCorner = Instance.new("UICorner")
-		dotCorner.CornerRadius = UDim.new(1, 0)
+		dotCorner.CornerRadius = UITheme.Radii.Pill
 		dotCorner.Parent = selDot
 
 		local icon = AnimeIcons.CreateImage(btn, meta.ArtKey, {
@@ -1255,22 +1392,22 @@ function ItemsTabPanel.Create(
 		})
 		icon.ScaleType = Enum.ScaleType.Fit
 		if meta.IconTint then
-			icon.ImageColor3 = meta.IconTint:Lerp(Color3.new(1, 1, 1), 0.32)
+			icon.ImageColor3 = meta.IconTint:Lerp(UITheme.Effects.Bevel.Color, 0.32)
 		end
 
 		local qtyPill = Instance.new("Frame")
 		qtyPill.Name = "QtyPill"
 		qtyPill.AnchorPoint = Vector2.new(1, 1)
-		qtyPill.Position = UDim2.new(1, -6, 1, -24)
+		qtyPill.Position = UDim2.new(1, -6, 1, -27)
 		qtyPill.Size = UDim2.fromOffset(0, 18)
 		qtyPill.AutomaticSize = Enum.AutomaticSize.X
-		qtyPill.BackgroundColor3 = AnimeTheme.Colors.ShellBg
-		qtyPill.BackgroundTransparency = 0.22
+		qtyPill.BackgroundColor3 = Palette.Surfaces.InsetDeep
+		qtyPill.BackgroundTransparency = 0.15
 		qtyPill.BorderSizePixel = 0
 		qtyPill.ZIndex = 50
 		qtyPill.Parent = btn
 		local qCorner = Instance.new("UICorner")
-		qCorner.CornerRadius = UDim.new(0, 5)
+		qCorner.CornerRadius = UITheme.Radii.Chip
 		qCorner.Parent = qtyPill
 		local qPad = Instance.new("UIPadding")
 		qPad.PaddingLeft = UDim.new(0, 6)
@@ -1282,10 +1419,12 @@ function ItemsTabPanel.Create(
 		qtyLbl.Size = UDim2.fromScale(0, 1)
 		qtyLbl.AutomaticSize = Enum.AutomaticSize.X
 		qtyLbl.BackgroundTransparency = 1
-		qtyLbl.Font = Enum.Font.BuilderSansExtraBold
-		qtyLbl.TextSize = 12
+		qtyLbl.Font = UITheme.Fonts.Primary
+		qtyLbl.TextSize = UITheme.Typography.Scale.Caption.Size
 		qtyLbl.TextXAlignment = Enum.TextXAlignment.Right
-		qtyLbl.TextColor3 = if meta.Source == "Buff" then AnimeTheme.Colors.TextGreen else AnimeTheme.Colors.TextGold
+		-- Bright Primary count for materials and buffs alike, zero stroke smudge.
+		qtyLbl.TextColor3 = Palette.Text.Primary
+		qtyLbl.TextStrokeTransparency = 1
 		qtyLbl.Text = "x0"
 		qtyLbl.ZIndex = 51
 		qtyLbl.Parent = qtyPill
@@ -1293,17 +1432,17 @@ function ItemsTabPanel.Create(
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Name = "NameLabel"
 		nameLbl.AnchorPoint = Vector2.new(0, 1)
-		nameLbl.Position = UDim2.new(0, 6, 1, -5)
-		nameLbl.Size = UDim2.new(1, -12, 0, 16)
+		nameLbl.Position = UDim2.new(0, 5, 1, -4)
+		nameLbl.Size = UDim2.new(1, -10, 0, 20)
 		nameLbl.BackgroundTransparency = 1
-		nameLbl.Font = Enum.Font.BuilderSansExtraBold
-		nameLbl.TextSize = 12
-		nameLbl.TextColor3 = AnimeTheme.Colors.TextPrimary
+		nameLbl.Font = UITheme.Fonts.Primary
+		nameLbl.TextSize = UITheme.Typography.Scale.Body.Size
+		nameLbl.TextColor3 = Palette.Text.Primary
 		nameLbl.Text = meta.Name
 		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		nameLbl.TextStrokeTransparency = 1
 		nameLbl.ZIndex = 50
 		nameLbl.Parent = btn
-		GlassPrimitives.ApplyTextStroke(nameLbl, 1.3)
 
 		local itemKey = entry.Key
 		UIComponents.BindHoverTooltip(btn, function(): UIComponents.HoverTooltipSpec?
@@ -1324,7 +1463,7 @@ function ItemsTabPanel.Create(
 				Description = liveMeta.Description,
 				Tags = {
 					{ Text = liveMeta.RarityTag, Color = liveMeta.AccentColor },
-					{ Text = formatCardQuantityText(liveEntry, durs, syncedAt, os.clock()), Color = AnimeTheme.Colors.TextGold },
+					{ Text = formatCardQuantityText(liveEntry, durs, syncedAt, os.clock()), Color = Palette.Text.Gold },
 				},
 				FooterText = "Obtain: " .. liveMeta.ObtainHint,
 			}
@@ -1337,7 +1476,6 @@ function ItemsTabPanel.Create(
 			SelectedDot = selDot,
 			AccentColor = meta.AccentColor,
 			PhaseDeg = cardPhase,
-			IsHighTier = highTier,
 			QtyLabel = qtyLbl,
 			BadgeLabel = badgeLbl,
 			Meta = meta,
@@ -1464,8 +1602,8 @@ function ItemsTabPanel.Create(
 				emptyActionBtn.Button.Visible = true
 			elseif activeTab == "Buffs" then
 				emptyTitleLabel.Text = "No Active Buffs"
-				emptySubLabel.Text = "Activate Luck, Damage, or Speed boosts from Store or Tower blessings."
-				emptyActionBtn.SetText("Open Store Boosts")
+				emptySubLabel.Text = "Use potions from Inventory or Tower blessings to activate buffs."
+				emptyActionBtn.SetText("Show All Items")
 				emptyActionBtn.Button.Visible = true
 			else
 				emptyTitleLabel.Text = "No Items Yet"
@@ -1491,7 +1629,7 @@ function ItemsTabPanel.Create(
 			local nextSelected = (entry.Key == selectedItemKey)
 			card.IsSelected = nextSelected
 			card.SelectedDot.Visible = nextSelected
-			card.RarityStroke.SetRarity(card.AccentColor, nextSelected, card.PhaseDeg, card.IsHighTier)
+			card.RarityStroke.SetRarity(card.AccentColor, nextSelected, card.PhaseDeg, false)
 
 			visibleSet[entry.Key] = true
 			table.insert(visibleCards, card)
@@ -1511,19 +1649,30 @@ function ItemsTabPanel.Create(
 
 	local function setTab(tab: InventoryTabMode)
 		activeTab = tab
+		-- Star Rail pills: champagne gold fill + OnAccent ink label when active
+		-- (no text stroke, dark ink stays razor sharp on gold); cold glass +
+		-- bright Primary label + 1px neutral edge when idle.
 		for _, spec in ipairs(TAB_SPECS) do
 			local b = tabButtons[spec.Id]
 			if b then
 				if spec.Id == tab then
-					b.SetAccent(spec.ActiveBg, spec.Accent, nil, 1.8, 0.06, Color3.new(1, 1, 1), 0.08)
+					b.SetAccent(
+						spec.ActiveBg,
+						Palette.Accents.Gold.Dark,
+						nil,
+						1,
+						0.12,
+						Palette.Text.OnAccent,
+						0.05
+					)
 				else
 					b.SetAccent(
-						Color3.fromHex("#0B0B10"),
-						spec.Accent:Lerp(Color3.fromHex("#2D2D3A"), 0.55),
+						Palette.Surfaces.Card,
+						Palette.Surfaces.Edge,
 						nil,
-						1.2,
+						1,
 						0.45,
-						spec.Accent:Lerp(Color3.fromHex("#CBD5E1"), 0.45),
+						Palette.Text.Primary,
 						0.22
 					)
 				end
@@ -1538,10 +1687,10 @@ function ItemsTabPanel.Create(
 		LayoutOrder = 3,
 		Size = UDim2.fromOffset(172, 36),
 		Text = "Clear Search",
-		TextSize = 14,
-		Preset = "Cyan",
+		TextSize = UITheme.Typography.Scale.Caption.Size,
+		Preset = "Gold",
 		IsPrimaryCTA = true,
-		CornerRadius = UDim.new(0, 8),
+		CornerRadius = UITheme.Radii.Button,
 		ZIndex = 50,
 		OnClick = function()
 			playSFX("Button")
@@ -1549,8 +1698,6 @@ function ItemsTabPanel.Create(
 				searchQuery = ""
 				sb.Text = ""
 				refresh(UIComponents.GetProfile())
-			elseif activeTab == "Buffs" then
-				UIComponents.OpenModal("Store")
 			else
 				setTab("All")
 			end
@@ -1564,12 +1711,12 @@ function ItemsTabPanel.Create(
 			LayoutOrder = idx,
 			Size = UDim2.fromOffset(spec.Width, 34),
 			Text = spec.ShortLabel,
-			TextSize = 13,
-			FillColor = Color3.fromHex("#0B0B10"),
-			BackgroundTransparency = 0.22,
-			CornerRadius = UDim.new(0, 8),
-			StrokeColor = spec.Accent,
-			StrokeThickness = 1.2,
+			TextSize = UITheme.Typography.Scale.Caption.Size,
+			FillColor = Palette.Surfaces.Glass,
+			BackgroundTransparency = 0.3,
+			CornerRadius = UITheme.Radii.Chip,
+			StrokeColor = Palette.Surfaces.Edge,
+			StrokeThickness = UITheme.StrokePresets.Hairline.Thickness,
 			StrokeTransparency = 0.45,
 			ZIndex = 48,
 			OnClick = function()
@@ -1618,4 +1765,3 @@ function ItemsTabPanel.Create(
 end
 
 return ItemsTabPanel
-
