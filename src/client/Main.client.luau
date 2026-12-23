@@ -32,14 +32,12 @@ UIComponents.EnsureProfileSyncStarted()
 -- Require All Obsidian Dark-Neon Simulator UI & 3D World Controllers
 local PortraitAndIconRenderer = require(ClientRoot.UI.PortraitAndIconRenderer)
 local WorldAndVFXController = require(ClientRoot.Visuals.WorldAndVFXController)
-local UnitsModalUI = require(ClientRoot.UI.UnitsModalUI)
+local InventoryHubUI = require(ClientRoot.UI.InventoryHub.InventoryHubUI)
 local StoreModalUI = require(ClientRoot.UI.StoreModalUI)
-local IndexModalUI = require(ClientRoot.UI.IndexModalUI)
-local AchievementsModalUI = require(ClientRoot.UI.AchievementsModalUI)
 local SettingsAndTeleportUI = require(ClientRoot.UI.SettingsAndTeleportUI)
 local WorldStationModalsUI = require(ClientRoot.UI.WorldStationModalsUI)
-local InventoryModalUI = require(ClientRoot.UI.InventoryModalUI)
 local ProfileModalUI = require(ClientRoot.UI.ProfileModalUI)
+local TowerTacticalController = require(ClientRoot.Combat.TowerTacticalController)
 local HUDAndSidebarUI = require(ClientRoot.UI.HUDAndSidebarUI)
 
 local controllers = {
@@ -50,13 +48,11 @@ local controllers = {
 	UIComponents = UIComponents,
 	PortraitAndIconRenderer = PortraitAndIconRenderer,
 	WorldAndVFXController = WorldAndVFXController,
-	UnitsModalUI = UnitsModalUI,
+	TowerTacticalController = TowerTacticalController,
+	InventoryHubUI = InventoryHubUI,
 	StoreModalUI = StoreModalUI,
-	IndexModalUI = IndexModalUI,
-	AchievementsModalUI = AchievementsModalUI,
 	SettingsAndTeleportUI = SettingsAndTeleportUI,
 	WorldStationModalsUI = WorldStationModalsUI,
-	InventoryModalUI = InventoryModalUI,
 	ProfileModalUI = ProfileModalUI,
 	HUDAndSidebarUI = HUDAndSidebarUI,
 }
@@ -69,13 +65,11 @@ type LifecycleModule = {
 local bootOrder: { { Name: string, Module: LifecycleModule } } = {
 	{ Name = "PortraitAndIconRenderer", Module = PortraitAndIconRenderer :: any },
 	{ Name = "WorldAndVFXController", Module = WorldAndVFXController :: any },
-	{ Name = "UnitsModalUI", Module = UnitsModalUI :: any },
+	{ Name = "TowerTacticalController", Module = TowerTacticalController :: any },
+	{ Name = "InventoryHubUI", Module = InventoryHubUI :: any },
 	{ Name = "StoreModalUI", Module = StoreModalUI :: any },
-	{ Name = "IndexModalUI", Module = IndexModalUI :: any },
-	{ Name = "AchievementsModalUI", Module = AchievementsModalUI :: any },
 	{ Name = "SettingsAndTeleportUI", Module = SettingsAndTeleportUI :: any },
 	{ Name = "WorldStationModalsUI", Module = WorldStationModalsUI :: any },
-	{ Name = "InventoryModalUI", Module = InventoryModalUI :: any },
 	{ Name = "ProfileModalUI", Module = ProfileModalUI :: any },
 	{ Name = "HUDAndSidebarUI", Module = HUDAndSidebarUI :: any },
 }

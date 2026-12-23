@@ -853,17 +853,6 @@ local UNIT_PALETTES: { [string]: R15UnitPalette } = {
 		Collar = Color3.fromRGB(245, 240, 220),
 		Belt = Color3.fromRGB(245, 240, 220),
 	}),
-	["Nico Robin"] = makePalette({
-		Skin = Color3.fromRGB(255, 214, 175),
-		Torso = Color3.fromRGB(88, 56, 146),
-		LowerTorso = Color3.fromRGB(32, 36, 54),
-		UpperArm = Color3.fromRGB(88, 56, 146),
-		LowerArm = Color3.fromRGB(88, 56, 146),
-		Leg = Color3.fromRGB(32, 36, 54),
-		Foot = Color3.fromRGB(28, 30, 40),
-		Collar = Color3.fromRGB(238, 212, 124),
-		Belt = Color3.fromRGB(238, 212, 124),
-	}),
 	["Portgas D. Ace"] = makePalette({
 		Skin = SKIN_WARM,
 		Torso = SKIN_WARM,
@@ -1204,12 +1193,13 @@ local function attachLoadedItem(model: Model, humanoid: Humanoid, item: Instance
 	end
 end
 
-local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { CatalogAssetSlot })
+local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { CatalogAssetSlot }): boolean
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
-		return
+		return false
 	end
 
+	local appliedFullBodyBundle = false
 	for _, entry in ipairs(slotAssets) do
 		local container = tryLoadAssetContainer(entry.AssetId)
 		if container then
@@ -1238,6 +1228,7 @@ local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { Catalog
 						if outDesc.RightLeg ~= 0 then applyTarget.RightLeg = outDesc.RightLeg end
 						local isFullBodyBundle = (outDesc.Torso ~= 0) or (outDesc.Shirt ~= 0) or (outDesc.Pants ~= 0)
 						if isFullBodyBundle then
+							appliedFullBodyBundle = true
 							applyTarget.HeadColor = outDesc.HeadColor
 							applyTarget.TorsoColor = outDesc.TorsoColor
 							applyTarget.LeftArmColor = outDesc.LeftArmColor
@@ -1278,6 +1269,7 @@ local function loadAndAttachAccessoriesAsync(model: Model, slotAssets: { Catalog
 			end
 		end
 	end
+	return appliedFullBodyBundle
 end
 
 local function buildDescriptionForCatalogPreset(
@@ -1371,6 +1363,31 @@ local function extractNativeR15Animations(model: Model)
 	animateScript:Destroy()
 end
 
+local function sanitizeAccessoryNames(model: Model)
+	local accessories: { Accessory } = {}
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("Accessory") then
+			table.insert(accessories, child)
+		end
+	end
+	table.sort(accessories, function(a: Accessory, b: Accessory)
+		if a.AccessoryType.Value ~= b.AccessoryType.Value then
+			return a.AccessoryType.Value < b.AccessoryType.Value
+		end
+		local ha = a:FindFirstChild("Handle")
+		local hb = b:FindFirstChild("Handle")
+		local ma = if ha and ha:IsA("MeshPart") then ha.MeshId else ""
+		local mb = if hb and hb:IsA("MeshPart") then hb.MeshId else ""
+		if ma ~= mb then
+			return ma < mb
+		end
+		return a.Name < b.Name
+	end)
+	for i, acc in ipairs(accessories) do
+		acc.Name = string.format("Acc_%02d", i)
+	end
+end
+
 local function configureR15Model(model: Model, modelKey: string, displayName: string, isCatalog: boolean)
 	model.Name = modelKey
 
@@ -1381,6 +1398,7 @@ local function configureR15Model(model: Model, modelKey: string, displayName: st
 	end
 
 	extractNativeR15Animations(model)
+	sanitizeAccessoryNames(model)
 
 	local accessoryCount = 0
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -1434,6 +1452,440 @@ local function configureR15Model(model: Model, modelKey: string, displayName: st
 		model:SetAttribute("Rarity", unitDef.Rarity)
 		model:SetAttribute("WorldId", unitDef.WorldId)
 	end
+end
+
+local function attachZoroSantoryuKatanas(model: Model, unitId: string)
+	if unitId ~= "OP_Zoro" and unitId ~= "OP_Zoro_Evo" then
+		return
+	end
+	if model:FindFirstChild("SantoryuWeapons") ~= nil then
+		return
+	end
+
+	local isEvo = (unitId == "OP_Zoro_Evo")
+	local rightHandInst = model:FindFirstChild("RightHand")
+		or model:FindFirstChild("RightLowerArm")
+		or model:FindFirstChild("Right Arm")
+	local leftHandInst = model:FindFirstChild("LeftHand")
+		or model:FindFirstChild("LeftLowerArm")
+		or model:FindFirstChild("Left Arm")
+	local headInst = model:FindFirstChild("Head")
+	local upperTorsoInst = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+
+	local weaponsFolder = Instance.new("Folder")
+	weaponsFolder.Name = "SantoryuWeapons"
+	weaponsFolder.Parent = model
+
+	local handScale = 1.0
+	if upperTorsoInst and upperTorsoInst:IsA("BasePart") and upperTorsoInst.Size.Y > 0.2 then
+		handScale = math.clamp(upperTorsoInst.Size.Y / 1.6, 0.85, 1.30)
+	end
+
+	local function makeKatanaPart(
+		name: string,
+		isWedge: boolean,
+		shape: Enum.PartType?,
+		size: Vector3,
+		worldCF: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		targetLimb: BasePart,
+		transparency: number?
+	): BasePart
+		local p: BasePart
+		if isWedge then
+			local w = Instance.new("WedgePart")
+			p = w
+		else
+			local part = Instance.new("Part")
+			if shape then
+				part.Shape = shape
+			end
+			part.TopSurface = Enum.SurfaceType.Smooth
+			part.BottomSurface = Enum.SurfaceType.Smooth
+			p = part
+		end
+		p.Name = name
+		p.Size = size
+		p.CFrame = worldCF
+		p.Color = color
+		p.Material = material
+		p.Transparency = transparency or 0
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.Anchored = false
+		p.CastShadow = false
+		p.Parent = weaponsFolder
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = targetLimb
+		weld.Part1 = p
+		weld.Parent = p
+		return p
+	end
+
+	type KatanaSpec = {
+		RootName: string,
+		Scale: number,
+		HiltColor: Color3,
+		TsubaColor: Color3,
+		HabakiColor: Color3,
+		BladeColor: Color3,
+		EdgeColor: Color3,
+		EdgeTrans: number,
+		BladeWidth: number,
+		BladeHeight: number,
+		BladeLength: number,
+	}
+
+	local function buildKatanaOnLimb(targetLimb: BasePart, baseLocalCF: CFrame, spec: KatanaSpec)
+		local s = spec.Scale
+		local rootCF = targetLimb.CFrame * baseLocalCF
+		local bladeHalfLen = spec.BladeLength * 0.5
+		local bladeStartZ = -0.58 * s
+		local bladeCenterZ = bladeStartZ - bladeHalfLen * s
+		local bladeEndZ = bladeStartZ - spec.BladeLength * s
+
+		-- Tsuka (hilt gripped inside palm / mouth)
+		makeKatanaPart(
+			spec.RootName .. "_Hilt",
+			false,
+			Enum.PartType.Block,
+			Vector3.new(0.11, 0.14, 0.86) * s,
+			rootCF * CFrame.new(0, 0, 0.02 * s),
+			spec.HiltColor,
+			Enum.Material.SmoothPlastic,
+			targetLimb,
+			0
+		)
+		-- Kashira (pommel cap)
+		makeKatanaPart(
+			spec.RootName .. "_Pommel",
+			false,
+			Enum.PartType.Block,
+			Vector3.new(0.13, 0.16, 0.12) * s,
+			rootCF * CFrame.new(0, 0, 0.48 * s),
+			spec.TsubaColor,
+			Enum.Material.Metal,
+			targetLimb,
+			0
+		)
+		-- Tsuba (circular disc handguard)
+		makeKatanaPart(
+			spec.RootName .. "_Tsuba",
+			false,
+			Enum.PartType.Cylinder,
+			Vector3.new(0.065, 0.34, 0.34) * s,
+			rootCF * CFrame.new(0, 0, -0.43 * s) * CFrame.Angles(0, math.pi * 0.5, 0),
+			spec.TsubaColor,
+			Enum.Material.Metal,
+			targetLimb,
+			0
+		)
+		-- Habaki (blade collar)
+		makeKatanaPart(
+			spec.RootName .. "_Habaki",
+			false,
+			Enum.PartType.Block,
+			Vector3.new(0.105, 0.18, 0.14) * s,
+			rootCF * CFrame.new(0, 0, -0.52 * s),
+			spec.HabakiColor,
+			Enum.Material.Metal,
+			targetLimb,
+			0
+		)
+		-- Main Katana Blade
+		makeKatanaPart(
+			spec.RootName,
+			false,
+			Enum.PartType.Block,
+			Vector3.new(spec.BladeWidth, spec.BladeHeight, spec.BladeLength) * s,
+			rootCF * CFrame.new(0, 0, bladeCenterZ),
+			spec.BladeColor,
+			Enum.Material.Metal,
+			targetLimb,
+			0
+		)
+		-- Tapered Kissaki Tip
+		makeKatanaPart(
+			spec.RootName .. "_Tip",
+			true,
+			nil,
+			Vector3.new(spec.BladeWidth, spec.BladeHeight, 0.36) * s,
+			rootCF * CFrame.new(0, 0, bladeEndZ - 0.18 * s),
+			spec.BladeColor,
+			Enum.Material.Metal,
+			targetLimb,
+			0
+		)
+		-- Thin glowing Neon cutting edge strip
+		makeKatanaPart(
+			spec.RootName .. "_Edge",
+			false,
+			Enum.PartType.Block,
+			Vector3.new(0.032, 0.045, spec.BladeLength * 0.99) * s,
+			rootCF * CFrame.new(0, -spec.BladeHeight * 0.48 * s, bladeCenterZ),
+			spec.EdgeColor,
+			Enum.Material.Neon,
+			targetLimb,
+			spec.EdgeTrans
+		)
+	end
+
+	local handEdgeColor = if isEvo then Color3.fromRGB(186, 82, 245) else Color3.fromRGB(48, 218, 98)
+
+	-- 1. Right Hand Katana (Enma / Shusui)
+	if rightHandInst and rightHandInst:IsA("BasePart") then
+		local rLocalCF = CFrame.new(0, -rightHandInst.Size.Y * 0.22, 0) * CFrame.Angles(math.rad(-14), 0, 0)
+		buildKatanaOnLimb(rightHandInst, rLocalCF, {
+			RootName = "WeaponKatanaR",
+			Scale = handScale,
+			HiltColor = Color3.fromRGB(28, 22, 38),
+			TsubaColor = Color3.fromRGB(238, 192, 72),
+			HabakiColor = if isEvo then Color3.fromRGB(152, 62, 222) else Color3.fromRGB(238, 192, 72),
+			BladeColor = Color3.fromRGB(26, 28, 36),
+			EdgeColor = handEdgeColor,
+			EdgeTrans = 0.08,
+			BladeWidth = 0.08,
+			BladeHeight = 0.16,
+			BladeLength = 3.2,
+		})
+	end
+
+	-- 2. Left Hand Katana (Sandai Kitetsu)
+	if leftHandInst and leftHandInst:IsA("BasePart") then
+		local lLocalCF = CFrame.new(0, -leftHandInst.Size.Y * 0.22, 0) * CFrame.Angles(math.rad(-14), 0, 0)
+		buildKatanaOnLimb(leftHandInst, lLocalCF, {
+			RootName = "WeaponKatanaL",
+			Scale = handScale,
+			HiltColor = Color3.fromRGB(48, 18, 26),
+			TsubaColor = Color3.fromRGB(196, 36, 52),
+			HabakiColor = Color3.fromRGB(238, 192, 72),
+			BladeColor = Color3.fromRGB(26, 28, 36),
+			EdgeColor = handEdgeColor,
+			EdgeTrans = 0.08,
+			BladeWidth = 0.08,
+			BladeHeight = 0.16,
+			BladeLength = 3.2,
+		})
+	end
+
+	-- 3. Mouth Katana (Wado Ichimonji)
+	if headInst and headInst:IsA("BasePart") then
+		local headScaleY = math.clamp(headInst.Size.Y / 1.2, 0.75, 1.50)
+		local headScaleZ = math.clamp(headInst.Size.Z / 1.2, 0.75, 1.50)
+		local mouthScale = math.clamp(headScaleY, 0.85, 1.30)
+		local mouthLocalCF = CFrame.new(0, -0.22 * headScaleY, -0.58 * headScaleZ)
+			* CFrame.Angles(0, math.rad(90), 0)
+		buildKatanaOnLimb(headInst, mouthLocalCF, {
+			RootName = "WeaponKatanaMouth",
+			Scale = mouthScale,
+			HiltColor = Color3.fromRGB(238, 240, 246),
+			TsubaColor = Color3.fromRGB(238, 240, 246),
+			HabakiColor = Color3.fromRGB(224, 206, 152),
+			BladeColor = Color3.fromRGB(205, 216, 228),
+			EdgeColor = if isEvo then Color3.fromRGB(215, 168, 255) else Color3.fromRGB(228, 252, 238),
+			EdgeTrans = 0.18,
+			BladeWidth = 0.075,
+			BladeHeight = 0.15,
+			BladeLength = 3.15,
+		})
+	end
+end
+
+local function attachShanksGryphonSaber(model: Model, unitId: string)
+	if unitId ~= "OP_Shanks" and unitId ~= "OP_Shanks_Evo" then
+		return
+	end
+	if model:FindFirstChild("GryphonWeapon") ~= nil then
+		return
+	end
+
+	local rightHandInst = model:FindFirstChild("RightHand")
+		or model:FindFirstChild("RightLowerArm")
+		or model:FindFirstChild("Right Arm")
+	if not rightHandInst or not rightHandInst:IsA("BasePart") then
+		return
+	end
+
+	local isEvo = (unitId == "OP_Shanks_Evo")
+	local upperTorsoInst = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+	local s = 1.0
+	if upperTorsoInst and upperTorsoInst:IsA("BasePart") and upperTorsoInst.Size.Y > 0.2 then
+		s = math.clamp(upperTorsoInst.Size.Y / 1.6, 0.85, 1.30)
+	end
+
+	local weaponFolder = Instance.new("Folder")
+	weaponFolder.Name = "GryphonWeapon"
+	weaponFolder.Parent = model
+
+	local function makeSaberPart(
+		name: string,
+		isWedge: boolean,
+		shape: Enum.PartType?,
+		size: Vector3,
+		worldCF: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		transparency: number?
+	): BasePart
+		local p: BasePart
+		if isWedge then
+			p = Instance.new("WedgePart")
+		else
+			local part = Instance.new("Part")
+			if shape then
+				part.Shape = shape
+			end
+			part.TopSurface = Enum.SurfaceType.Smooth
+			part.BottomSurface = Enum.SurfaceType.Smooth
+			p = part
+		end
+		p.Name = name
+		p.Size = size
+		p.CFrame = worldCF
+		p.Color = color
+		p.Material = material
+		p.Transparency = transparency or 0
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.Anchored = false
+		p.CastShadow = false
+		p.Parent = weaponFolder
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = rightHandInst
+		weld.Part1 = p
+		weld.Parent = p
+		return p
+	end
+
+	local goldMetal = Color3.fromRGB(238, 192, 72)
+	local darkWrap = Color3.fromRGB(36, 28, 32)
+	local steelBlade = Color3.fromRGB(224, 232, 244)
+	local hakiEdge = if isEvo then Color3.fromRGB(255, 78, 96) else Color3.fromRGB(255, 42, 68)
+
+	-- Grip seated cleanly inside RightHand palm, saber extending forward along swing axis (-Z)
+	local rootCF = rightHandInst.CFrame
+		* CFrame.new(0, -rightHandInst.Size.Y * 0.22, 0)
+		* CFrame.Angles(math.rad(-14), 0, 0)
+
+	local bladeLength = 3.4
+	local bladeStartZ = -0.60 * s
+	local bladeCenterZ = bladeStartZ - (bladeLength * 0.5) * s
+	local bladeEndZ = bladeStartZ - bladeLength * s
+
+	-- 1. Dark wrapped grip + metallic gold pommel
+	makeSaberPart(
+		"GryphonGrip",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.11, 0.145, 0.90) * s,
+		rootCF * CFrame.new(0, 0, 0.02 * s),
+		darkWrap,
+		Enum.Material.SmoothPlastic,
+		0
+	)
+	makeSaberPart(
+		"GryphonPommel",
+		false,
+		Enum.PartType.Ball,
+		Vector3.new(0.18, 0.18, 0.18) * s,
+		rootCF * CFrame.new(0, 0, 0.50 * s),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+
+	-- 2. Circular Gold Tsuba Guard + Blade Collar
+	makeSaberPart(
+		"GryphonTsuba",
+		false,
+		Enum.PartType.Cylinder,
+		Vector3.new(0.075, 0.44, 0.44) * s,
+		rootCF * CFrame.new(0, 0, -0.44 * s) * CFrame.Angles(0, math.pi * 0.5, 0),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+	makeSaberPart(
+		"GryphonHabaki",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.11, 0.22, 0.15) * s,
+		rootCF * CFrame.new(0, 0, -0.53 * s),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+
+	-- 3. Curved Metallic Gold Saber D-Guard (knuckle-bow arcing from tsuba over grip to pommel)
+	makeSaberPart(
+		"GryphonDGuard",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.065, 0.065, 0.86) * s,
+		rootCF * CFrame.new(0, -0.30 * s, 0.03 * s),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+	makeSaberPart(
+		"GryphonDGuard_Front",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.065, 0.22, 0.07) * s,
+		rootCF * CFrame.new(0, -0.21 * s, -0.41 * s) * CFrame.Angles(math.rad(-20), 0, 0),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+	makeSaberPart(
+		"GryphonDGuard_Rear",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.065, 0.24, 0.07) * s,
+		rootCF * CFrame.new(0, -0.17 * s, 0.45 * s) * CFrame.Angles(math.rad(26), 0, 0),
+		goldMetal,
+		Enum.Material.Metal,
+		0
+	)
+
+	-- 4. Long Sleek Saber Blade + Tapered Tip + Razor-Thin Crimson Haki Edge Strip
+	makeSaberPart(
+		"GryphonBlade",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.09, 0.20, bladeLength) * s,
+		rootCF * CFrame.new(0, 0, bladeCenterZ),
+		steelBlade,
+		Enum.Material.Metal,
+		0
+	)
+	makeSaberPart(
+		"GryphonBlade_Tip",
+		true,
+		nil,
+		Vector3.new(0.09, 0.20, 0.42) * s,
+		rootCF * CFrame.new(0, 0, bladeEndZ - 0.21 * s),
+		steelBlade,
+		Enum.Material.Metal,
+		0
+	)
+	makeSaberPart(
+		"GryphonBlade_Edge",
+		false,
+		Enum.PartType.Block,
+		Vector3.new(0.032, 0.048, bladeLength * 0.99) * s,
+		rootCF * CFrame.new(0, -0.105 * s, bladeCenterZ),
+		hakiEdge,
+		Enum.Material.Neon,
+		0.06
+	)
 end
 
 local function startsWithAny(name: string, prefixes: { string }): boolean
@@ -1540,6 +1992,19 @@ local function applySculptedR15Appearance(model: Model, palette: R15UnitPalette,
 		limbColors.RightLowerLeg = palette.LowerLeg
 		limbColors.LeftFoot = palette.Foot
 		limbColors.RightFoot = palette.Foot
+	end
+
+	if applyUpper or applyLower then
+		local existingBodyColors = model:FindFirstChildOfClass("BodyColors")
+		if existingBodyColors then
+			if preserveHeadColor then
+				local headPart = model:FindFirstChild("Head")
+				if headPart and headPart:IsA("BasePart") then
+					headPart.Color = existingBodyColors.HeadColor3
+				end
+			end
+			existingBodyColors:Destroy()
+		end
 	end
 
 	for limbName, color in pairs(limbColors) do
@@ -2032,6 +2497,8 @@ local function buildProceduralR15Unit(unitDef: Types.UnitDefinition, targetFolde
 		attachEvolvedAuraAccent(model, unitDef)
 	end
 	configureR15Model(model, unitDef.Id, unitDef.Name, false)
+	attachZoroSantoryuKatanas(model, unitDef.Id)
+	attachShanksGryphonSaber(model, unitDef.Id)
 	model:SetAttribute("CatalogSignature", "")
 	model.Parent = targetFolder
 	return model
@@ -2051,6 +2518,14 @@ local function buildEvolvedCatalogClone(baseCatalogModel: Model, evoUnitDef: Typ
 	local oldDetails = evoClone:FindFirstChild("GraftedR15Details")
 	if oldDetails then
 		oldDetails:Destroy()
+	end
+	local oldSantoryu = evoClone:FindFirstChild("SantoryuWeapons")
+	if oldSantoryu then
+		oldSantoryu:Destroy()
+	end
+	local oldGryphon = evoClone:FindFirstChild("GryphonWeapon")
+	if oldGryphon then
+		oldGryphon:Destroy()
 	end
 
 	local palette = resolveUnitPalette(evoUnitDef)
@@ -2100,6 +2575,8 @@ local function buildEvolvedCatalogClone(baseCatalogModel: Model, evoUnitDef: Typ
 
 	attachEvolvedAuraAccent(evoClone, evoUnitDef)
 	configureR15Model(evoClone, evoUnitDef.Id, evoUnitDef.Name, true)
+	attachZoroSantoryuKatanas(evoClone, evoUnitDef.Id)
+	attachShanksGryphonSaber(evoClone, evoUnitDef.Id)
 	evoClone:SetAttribute("HasClassicShirt", hasShirt)
 	evoClone:SetAttribute("HasClassicPants", hasPants)
 	evoClone:SetAttribute("BaseCharacterKey", evoUnitDef.CharacterKey)
@@ -2135,7 +2612,7 @@ local function computeCatalogSignature(assetIds: { number }?): string
 	for i, id in ipairs(copy) do
 		parts[i] = tostring(id)
 	end
-	return "v7:" .. table.concat(parts, ",")
+	return "v8:" .. table.concat(parts, ",")
 end
 
 local function isMatchingCatalogModel(inst: Instance?, expectedSig: string): boolean
@@ -2144,6 +2621,9 @@ local function isMatchingCatalogModel(inst: Instance?, expectedSig: string): boo
 	end
 	if inst:FindFirstChild("UpperTorso") == nil then
 		return false
+	end
+	if inst:GetAttribute("CustomModel") == true then
+		return true
 	end
 	return inst:GetAttribute("CatalogSignature") == expectedSig
 end
@@ -2165,6 +2645,8 @@ local function buildCatalogPresetIntoFolder(
 	if isMatchingCatalogModel(existing, expectedSig) then
 		local existingModel = existing :: Model
 		configureR15Model(existingModel, modelKey, displayName, true)
+		attachZoroSantoryuKatanas(existingModel, modelKey)
+		attachShanksGryphonSaber(existingModel, modelKey)
 		baseModel = existingModel
 		catalogUpgradedKeys[modelKey] = true
 		if displayName ~= modelKey then
@@ -2216,7 +2698,7 @@ local function buildCatalogPresetIntoFolder(
 			model.Parent = stagingFolder
 		end
 
-		loadAndAttachAccessoriesAsync(model, slotAssets)
+		local hasFullBodyBundle = loadAndAttachAccessoriesAsync(model, slotAssets)
 		if stagingFolder then
 			task.wait(0.15)
 			local stgRoot = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
@@ -2250,7 +2732,15 @@ local function buildCatalogPresetIntoFolder(
 		local hasShirt = model:FindFirstChildOfClass("Shirt") ~= nil
 		local hasPants = model:FindFirstChildOfClass("Pants") ~= nil
 		local hasWrap = model:FindFirstChildWhichIsA("WrapLayer", true) ~= nil
-		if (not hasShirt or not hasPants) and not hasWrap then
+		local upperTorso = model:FindFirstChild("UpperTorso")
+		local hasCustomBodyMesh = hasFullBodyBundle
+			or (
+				upperTorso ~= nil
+				and upperTorso:IsA("MeshPart")
+				and upperTorso.MeshId ~= ""
+				and string.find(upperTorso.MeshId, "7430071038", 1, true) == nil
+			)
+		if (not hasShirt or not hasPants) and not hasWrap and not hasCustomBodyMesh then
 			local palette = resolvePaletteByKey(modelKey) or resolvePaletteByKey(displayName)
 			if palette then
 				applySculptedR15Appearance(model, palette, {
@@ -2275,6 +2765,8 @@ local function buildCatalogPresetIntoFolder(
 			end
 		end
 		configureR15Model(model, modelKey, displayName, true)
+		attachZoroSantoryuKatanas(model, modelKey)
+		attachShanksGryphonSaber(model, modelKey)
 		model:SetAttribute("CatalogSignature", expectedSig)
 		local prevByKey = targetFolder:FindFirstChild(modelKey)
 		if prevByKey and prevByKey ~= model then
@@ -2339,10 +2831,12 @@ function UnitModelFactory.BuildAll()
 	local purgedCount = 0
 	for _, child in ipairs(unitsFolder:GetChildren()) do
 		if child:IsA("Model") then
-			local expectedSig = expectedSigByUnitId[child.Name] or ""
-			if child:GetAttribute("CatalogSignature") ~= expectedSig then
-				child:Destroy()
-				purgedCount += 1
+			if child:GetAttribute("CustomModel") ~= true then
+				local expectedSig = expectedSigByUnitId[child.Name] or ""
+				if child:GetAttribute("CatalogSignature") ~= expectedSig then
+					child:Destroy()
+					purgedCount += 1
+				end
 			end
 		end
 	end

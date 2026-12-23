@@ -72,6 +72,35 @@ function StatCalculator.GetPotentialGrowthRate(potential: Types.RankTier): numbe
 	return POTENTIAL_GROWTH_RATES[potential] or 0.04
 end
 
+-- 2a-bis. Star multiplier for both Combat & Idle Mining (1*..5*)
+function StatCalculator.GetStarMultiplier(stars: number?): number
+	local s = math.clamp(math.floor(stars or 1), 1, GameConfig.ServerLimits.MaxUnitStars or 5)
+	return GameConfig.IdleMine.StarMultipliers[s] or 1.0
+end
+
+function StatCalculator.GetCombatStarMultiplier(stars: number?): number
+	local s = math.clamp(math.floor(stars or 1), 1, GameConfig.ServerLimits.MaxUnitStars or 5)
+	return 1 + (s - 1) * 0.18
+end
+
+-- Idle Mine Power: BaseRarity * StarMult * WorldBonus * MineLevelMult
+function StatCalculator.CalculateUnitMiningPower(unit: Types.UnitInstance, zoneIndex: number, mineLevel: number): number
+	local def = GameConfig.Units[unit.UnitId]
+	local rarity: Types.Rarity = if def then def.Rarity else "Common"
+	local basePower = GameConfig.IdleMine.RarityBasePower[rarity] or 10
+	local starMult = StatCalculator.GetStarMultiplier(unit.Stars)
+	local zoneCfg = GameConfig.IdleMine.Zones[zoneIndex]
+	local worldBonus = 1.0
+	if zoneCfg and def then
+		if zoneCfg.BonusWorldId == "ALL" or zoneCfg.BonusWorldId == def.WorldId then
+			worldBonus = zoneCfg.WorldBonusMult or 1.0
+		end
+	end
+	local lvCfg = GameConfig.IdleMine.MineLevelUpgrades[math.clamp(math.floor(mineLevel or 1), 1, #GameConfig.IdleMine.MineLevelUpgrades)]
+	local mineLvMult = if lvCfg then lvCfg.YieldMult else 1.0
+	return basePower * starMult * worldBonus * mineLvMult
+end
+
 -- 2b. Level growth factor G_level(L, p) = 1 + (L - 1) * g(p)
 function StatCalculator.GetLevelMultiplier(level: number, potential: Types.RankTier): number
 	local clampedLevel = math.clamp(math.floor(level), 1, GameConfig.ServerLimits.MaxUnitLevel)
@@ -214,27 +243,6 @@ function StatCalculator.GetUnitGearBonuses(unit: Types.UnitInstance, profile: Ty
 		gearSummary.ArmorHP = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
 	end
 
-	if map.Boots and equips[map.Boots] then
-		local item = equips[map.Boots]
-		gearSummary.BootsSpeed = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
-	end
-
-	if map.Necklace and equips[map.Necklace] then
-		local item = equips[map.Necklace]
-		gearSummary.NecklaceBaseBonus = StatCalculator.GetEnhancedGearStat(item.BonusStatValue, item.EnhanceLevel)
-		local enhanceScale = 1 + 0.05 * math.clamp(item.EnhanceLevel, 0, 10)
-		if item.SpecialEffectId then
-			for _, eff in ipairs(GameConfig.Forge.NecklaceEffects) do
-				if eff.Id == item.SpecialEffectId then
-					gearSummary.NecklaceDamagePct = eff.DamagePct * enhanceScale
-					gearSummary.NecklaceHPPct = eff.HPPct * enhanceScale
-					gearSummary.NecklaceCritRate = eff.CritRateBonus * enhanceScale
-					break
-				end
-			end
-		end
-	end
-
 	return gearSummary
 end
 
@@ -271,15 +279,16 @@ function StatCalculator.CalculateUnitFinalStats(
 	local passiveCritDmg = if def.PassiveType == "CritDamage" then def.PassiveValue else 0
 
 	local betaCmd = math.max(0, cmdDamageBuff or 0)
+	local starMult = StatCalculator.GetCombatStarMultiplier(unit.Stars)
 
-	local rawDamage = def.BaseDamage * dmgRankMult * levelMult + gear.WeaponDamage + (gear.NecklaceBaseBonus * 0.5)
-	local finalDamage = rawDamage * (1 + idx.DamagePct + ach.DamagePct + gear.NecklaceDamagePct + passiveDmg) * (1 + betaCmd)
+	local rawDamage = def.BaseDamage * dmgRankMult * levelMult * starMult + gear.WeaponDamage
+	local finalDamage = rawDamage * (1 + idx.DamagePct + ach.DamagePct + passiveDmg) * (1 + betaCmd)
 
-	local rawHP = def.BaseHP * hpRankMult * levelMult + gear.ArmorHP + (gear.NecklaceBaseBonus * 2.0)
-	local finalHP = rawHP * (1 + idx.HPPct + gear.NecklaceHPPct + passiveHP)
+	local rawHP = def.BaseHP * hpRankMult * levelMult * starMult + gear.ArmorHP
+	local finalHP = rawHP * (1 + idx.HPPct + passiveHP)
 
-	local finalSpeed = (def.BaseSpeed * spdRankMult + gear.BootsSpeed) * (1 + passiveSpeed)
-	local finalCritRate = math.clamp(def.CritRate + gear.NecklaceCritRate + passiveCritRate, 0, 0.95)
+	local finalSpeed = (def.BaseSpeed * spdRankMult) * (1 + passiveSpeed)
+	local finalCritRate = math.clamp(def.CritRate + passiveCritRate, 0, 0.95)
 	local finalCritDamage = math.max(1.2, def.CritDamage + passiveCritDmg)
 
 	return {
@@ -334,83 +343,54 @@ local function roundOdds1Decimal(v: number): number
 	return math.floor(v * 10 + 0.5) / 10
 end
 
--- 5. Blacksmith 5-Outcome Probability Matrix (+0 -> +10) with Hammer & Protection Support
+-- 5. Simplified 3-Outcome Enhance Odds (+0 -> +10): Success / Maintain / MinusOne (0% Destroyed, 0% RankUp)
 function StatCalculator.GetEnhanceOddsWithCap(
 	enhanceLevel: number,
 	hammerBonus: number,
-	rankUpBonus: number?,
+	_rankUpBonus: number?,
 	useProtection: boolean?
 ): EnhanceOdds
 	local k = math.clamp(math.floor(enhanceLevel), 0, GameConfig.ServerLimits.MaxEnhanceLevel - 1)
 	local baseRow = GameConfig.Forge.EnhanceMatrix[k]
 	if not baseRow then
-		baseRow = {
-			Destroyed = 20,
-			MinusOne = 32,
-			Maintain = 26,
-			Success = 19,
-			RankUp = 3,
-		}
+		baseRow = { Destroyed = 0, MinusOne = 45, Maintain = 33, Success = 22, RankUp = 0 }
 	end
 
-	local destroyed = math.max(0, baseRow.Destroyed or 0)
 	local minusOne = math.max(0, baseRow.MinusOne or 0)
 	local maintain = math.max(0, baseRow.Maintain or 0)
 	local success = math.max(0, baseRow.Success or 0)
-	local rankUp = math.max(0, baseRow.RankUp or 0)
 
 	local rawSuccessShift = math.max(0, hammerBonus or 0)
-	local rawRankShift = if rankUpBonus ~= nil
-		then math.max(0, rankUpBonus)
-		elseif rawSuccessShift >= 20 then 2
-		elseif rawSuccessShift >= 8 then 1
-		else 0
-
-	-- Shift odds cleanly from Maintain + MinusOne pool into Success & RankUp
 	local pool = maintain + minusOne
-	if pool > 0 and (rawSuccessShift > 0 or rawRankShift > 0) then
-		local rankGain = math.min(pool, rawRankShift)
-		local successGain = math.min(pool - rankGain, rawSuccessShift)
-		local remainPool = math.max(0, pool - rankGain - successGain)
-		local scale = remainPool / pool
+	if pool > 0 and rawSuccessShift > 0 then
+		local successGain = math.min(pool, rawSuccessShift)
+		local scale = math.max(0, pool - successGain) / pool
 		maintain = maintain * scale
 		minusOne = minusOne * scale
 		success += successGain
-		rankUp += rankGain
 	end
 
-	-- ProtectionHammer sets Destroyed = 0 and adds those odds cleanly into Maintain
+	-- ProtectionHammer prevents dropping -1 (shifts MinusOne into Maintain)
 	if useProtection then
-		maintain += destroyed
-		destroyed = 0
+		maintain += minusOne
+		minusOne = 0
 	end
 
-	destroyed = roundOdds1Decimal(destroyed)
 	minusOne = roundOdds1Decimal(minusOne)
 	maintain = roundOdds1Decimal(maintain)
 	success = roundOdds1Decimal(success)
-	rankUp = roundOdds1Decimal(rankUp)
 
-	local total = roundOdds1Decimal(destroyed + minusOne + maintain + success + rankUp)
-	local diff = roundOdds1Decimal(100 - total)
+	local diff = roundOdds1Decimal(100 - (minusOne + maintain + success))
 	if diff ~= 0 then
-		if maintain + diff >= 0 then
-			maintain = roundOdds1Decimal(maintain + diff)
-		elseif success + diff >= 0 then
-			success = roundOdds1Decimal(success + diff)
-		elseif minusOne + diff >= 0 then
-			minusOne = roundOdds1Decimal(minusOne + diff)
-		else
-			rankUp = math.max(0, roundOdds1Decimal(rankUp + diff))
-		end
+		maintain = math.max(0, roundOdds1Decimal(maintain + diff))
 	end
 
 	return {
-		Destroyed = destroyed,
+		Destroyed = 0,
 		MinusOne = minusOne,
 		Maintain = maintain,
 		Success = success,
-		RankUp = rankUp,
+		RankUp = 0,
 	}
 end
 

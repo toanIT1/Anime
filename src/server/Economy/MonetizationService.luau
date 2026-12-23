@@ -661,23 +661,17 @@ local function grantDevTestEquipments(data: Types.PlayerProfileData)
 
 	type EquipTemplate = { EquipId: string, Name: string, BaseStat: number }
 	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-		[Types.EquipmentSlot]: { [Types.EquipmentRarity]: EquipTemplate },
+		[Types.EquipmentSlot]: { [string]: EquipTemplate },
 	}
-	local necklaceEffects = GameConfig.Forge.NecklaceEffects
 
-	local function addGearPiece(slot: Types.EquipmentSlot, rarity: Types.EquipmentRarity, enhanceLevel: number, effectId: string?)
+	local function addGearPiece(slot: Types.EquipmentSlot, enhanceLevel: number)
 		if currentCount >= maxCap then
 			return
 		end
 		local slotMap = templatesBySlot[slot]
-		local tpl = if slotMap then slotMap[rarity] else nil
+		local tpl = if slotMap then slotMap.Standard else nil
 		if not tpl then
 			return
-		end
-
-		local resolvedEffect = effectId
-		if slot == "Necklace" and not resolvedEffect and #necklaceEffects > 0 then
-			resolvedEffect = necklaceEffects[1].Id
 		end
 
 		local guid = HttpService:GenerateGUID(false)
@@ -685,42 +679,34 @@ local function grantDevTestEquipments(data: Types.PlayerProfileData)
 			GUID = guid,
 			EquipId = tpl.EquipId,
 			Slot = slot,
-			Rarity = rarity,
+			Rarity = "Standard",
 			EnhanceLevel = enhanceLevel,
 			BonusStatValue = tpl.BaseStat,
-			SpecialEffectId = resolvedEffect,
+			SpecialEffectId = nil,
 			IsLocked = false,
 			EquippedByUnitGUID = nil,
 		}
 		currentCount += 1
 	end
 
-	-- 1. Full Mythical +10 sets for up to 5 squad members (covering all Necklace effects)
-	local nonNeckSlots: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots" }
-	for _, slot in ipairs(nonNeckSlots) do
+	-- 1. Full +10 sets (Weapon & Armor) for up to 5 squad members
+	local activeSlots: { Types.EquipmentSlot } = { "Weapon", "Armor" }
+	for _, slot in ipairs(activeSlots) do
 		for _ = 1, 5 do
-			addGearPiece(slot, "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, nil)
+			addGearPiece(slot, GameConfig.ServerLimits.MaxEnhanceLevel)
 		end
 	end
-	for _, effectEntry in ipairs(necklaceEffects) do
-		addGearPiece("Necklace", "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, effectEntry.Id)
-	end
-	if #necklaceEffects > 0 then
-		addGearPiece("Necklace", "Mythical", GameConfig.ServerLimits.MaxEnhanceLevel, necklaceEffects[#necklaceEffects].Id)
-	end
 
-	-- 2. +0 samples across every slot & rarity for Forge enhancement testing
-	local allSlots: { Types.EquipmentSlot } = { "Weapon", "Armor", "Boots", "Necklace" }
-	local allRarities: { Types.EquipmentRarity } = { "Mythical", "Epic", "Rare" }
-	for _, rarity in ipairs(allRarities) do
-		for _, slot in ipairs(allSlots) do
-			addGearPiece(slot, rarity, 0, nil)
+	-- 2. +0 samples for Forge enhancement testing
+	for _, slot in ipairs(activeSlots) do
+		for _ = 1, 3 do
+			addGearPiece(slot, 0)
 		end
 	end
 end
 
 local function applyFullDevTestKit(data: Types.PlayerProfileData)
-	-- Materials (Ores, Evolution Cores, Forge Hammers & B+ Potential Vouchers)
+	-- Materials (Ores, Evolution Cores, Forge Hammers, PotentialStone & Consumables)
 	if not data.Materials then
 		data.Materials = {}
 	end
@@ -735,11 +721,18 @@ local function applyFullDevTestKit(data: Types.PlayerProfileData)
 		IronHammer = 200,
 		MasterHammer = 200,
 		ProtectionHammer = 200,
+		PotentialStone = 200,
+		DamagePotion = 50,
+		DropPotion = 50,
+		MineBoostPotion = 50,
+		BuffRerollScroll = 50,
 		BPlusResetVoucher = 200,
 	}
 	for matId, minAmount in pairs(materialGrants) do
 		data.Materials[matId] = math.max(data.Materials[matId] or 0, minAmount)
 	end
+	data.Currencies.TowerCoin = math.max(data.Currencies.TowerCoin or 0, 999999999)
+	data.Currencies.Gold = data.Currencies.TowerCoin
 
 	-- Worlds, Mining Zones & Max Pickaxe
 	if not data.UnlockedWorlds then

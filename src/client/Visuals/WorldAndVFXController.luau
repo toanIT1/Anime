@@ -2,6 +2,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ContentProvider = game:GetService("ContentProvider")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -142,7 +143,7 @@ type UnitVisualEntry = {
 type EnemyVisualEntry = {
 	EnemyUID: string,
 	EnemyId: string,
-	WorldId: Types.WorldId,
+	WorldId: string,
 	IsBoss: boolean,
 	Model: Model,
 	RootPart: BasePart?,
@@ -165,12 +166,13 @@ type EnemyVisualEntry = {
 	HPLabel: TextLabel,
 }
 
-type OreNodeVisual = {
-	NodeId: string,
-	OreId: string,
-	Model: Instance,
-	Position: Vector3,
-	Color: Color3,
+type MineWorkerVisual = {
+	ZoneIndex: number,
+	UnitId: string,
+	NodePos: Vector3,
+	OreColor: Color3,
+	Visual: UnitVisualEntry,
+	NextSwingClock: number,
 }
 
 type StationRingEntry = {
@@ -197,11 +199,9 @@ local currentSettings: Types.PlayerSettings = {
 
 local unitVisuals: { [string]: UnitVisualEntry } = {}
 local enemyVisuals: { [string]: EnemyVisualEntry } = {}
-local oreNodes: { [string]: OreNodeVisual } = {}
-local connectedOreIds: { [string]: boolean } = {}
+local mineWorkerVisuals: { MineWorkerVisual } = {}
 local stationRings: { [Instance]: StationRingEntry } = {}
 local connectedStationInteractables: { [Instance]: boolean } = {}
-local activeEggRingInst: Instance? = nil
 
 local vfxFolder: Folder? = nil
 local unitsFolder: Folder? = nil
@@ -213,7 +213,6 @@ local serverClockOffset: number = 0
 
 local tutorialStep: number = 0 -- 0 = inactive/done, 1..3 = active steps
 local tutorialCompletedSent: boolean = false
-local tutorialHasClickedAttack: boolean = false
 local tutorialBeam: Beam? = nil
 local tutorialAttach0: Attachment? = nil
 local tutorialAttach1: Attachment? = nil
@@ -223,7 +222,27 @@ local tutorialBannerLabel: TextLabel? = nil
 
 -- Optional real audio asset overrides (no fake asset IDs)
 local ZONE_BGM_IDS: { [string]: string } = {}
-local SFX_IDS: { [string]: string } = {}
+local SFX_IDS: { [string]: string } = {
+	AnvilClink1 = "rbxassetid://9113133643",
+	AnvilClink2 = "rbxassetid://9125361455",
+	AnvilClink3 = "rbxassetid://94770719520666",
+}
+local residentClinkSounds: { [string]: Sound } = {}
+
+task.spawn(function()
+	local toPreload: { Instance } = {}
+	for key, id in pairs(SFX_IDS) do
+		local snd = Instance.new("Sound")
+		snd.Name = "Resident_" .. key
+		snd.SoundId = id
+		snd.Parent = SoundService
+		residentClinkSounds[key] = snd
+		table.insert(toPreload, snd)
+	end
+	pcall(function()
+		ContentProvider:PreloadAsync(toPreload)
+	end)
+end)
 
 local focusedEnemyUID: string? = nil
 local focusApproachOrigin: Vector3? = nil
@@ -513,7 +532,7 @@ local function createThienMenhChiTuAura(
 	outerBeam.Name = "OuterGoldenShaft"
 	outerBeam.Attachment0 = topAttach
 	outerBeam.Attachment1 = bottomAttach
-	outerBeam.Texture = VFXAssets.Textures.FX_AuraVerticalFlow
+	outerBeam.Texture = VFXAssets.Textures.Trail_1
 	outerBeam.TextureMode = Enum.TextureMode.Wrap
 	outerBeam.TextureLength = 8 * s
 	outerBeam.TextureSpeed = 1.35
@@ -536,7 +555,7 @@ local function createThienMenhChiTuAura(
 	innerBeam.Name = "InnerDivineRay"
 	innerBeam.Attachment0 = topAttach
 	innerBeam.Attachment1 = bottomAttach
-	innerBeam.Texture = VFXAssets.Textures.FX_AuraVerticalFlow
+	innerBeam.Texture = VFXAssets.Textures.Trail_1
 	innerBeam.TextureMode = Enum.TextureMode.Wrap
 	innerBeam.TextureLength = 6 * s
 	innerBeam.TextureSpeed = 1.80
@@ -658,7 +677,7 @@ local function createThienMenhChiTuAura(
 
 	local sparkles = Instance.new("ParticleEmitter")
 	sparkles.Name = "S_RankSparkles"
-	sparkles.Texture = VFXAssets.Textures.Ptc_SparkleStar
+	sparkles.Texture = VFXAssets.Textures.Star_1
 	sparkles.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
 	sparkles.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.24 * s),
@@ -674,7 +693,7 @@ local function createThienMenhChiTuAura(
 
 	local risingSparks = Instance.new("ParticleEmitter")
 	risingSparks.Name = "GroundRisingSparks"
-	risingSparks.Texture = VFXAssets.Textures.Ptc_SparkleStar
+	risingSparks.Texture = VFXAssets.Textures.Star_1
 	risingSparks.Color = ColorSequence.new(Color3.fromRGB(214, 162, 52), Color3.fromRGB(178, 124, 30))
 	risingSparks.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.22 * s),
@@ -1029,36 +1048,8 @@ local function spawnDamageNumber(
 	end)
 end
 
-local function playSkillExplosionVFX(position: Vector3, targetType: Types.SkillTargetType, radius: number, color: Color3, isLocalOwner: boolean)
-	if not isLocalOwner and currentSettings.HideOtherVFX then
-		return
-	end
-	ensureVisualContainers()
-
-	local ring = Instance.new("Part")
-	ring.Name = "SkillVFX"
-	ring.Shape = Enum.PartType.Ball
-	ring.Size = Vector3.new(2, 2, 2)
-	ring.Color = color
-	ring.Material = Enum.Material.Neon
-	ring.Transparency = 0.25
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.Position = position + Vector3.new(0, 1.5, 0)
-	ring.Parent = vfxFolder
-
-	local finalDiameter = if targetType == "AoE" then math.max(8, radius * 1.4) else 7
-	local tween = TweenService:Create(ring, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(finalDiameter, finalDiameter, finalDiameter),
-		Transparency = 1,
-	})
-	tween:Play()
-
-	task.delay(0.45, function()
-		if ring and ring.Parent then
-			ring:Destroy()
-		end
-	end)
+local function playSkillExplosionVFX(_position: Vector3, _targetType: Types.SkillTargetType, _radius: number, _color: Color3, _isLocalOwner: boolean)
+	return
 end
 
 local function playMineHitVFX(position: Vector3, color: Color3)
@@ -1813,22 +1804,25 @@ local function upgradeFallbackUnitsForAssetKey(assetKey: string)
 	end
 end
 
-local function findEnemyDisplayInfo(enemyId: string, worldId: Types.WorldId, isBoss: boolean): (string, Color3)
+local function findEnemyDisplayInfo(enemyId: string, worldId: string, isBoss: boolean): (string, Color3)
 	if enemyId == "Lobby_TrainingDummy" then
 		return "Training Dummy", Color3.fromRGB(228, 178, 92)
 	end
-	local wCfg = (GameConfig.Worlds :: any)[worldId]
-	if wCfg then
-		if isBoss and wCfg.Boss and wCfg.Boss.EnemyId == enemyId then
-			return "[BOSS] " .. wCfg.Boss.Name, wCfg.Boss.Color
-		elseif wCfg.RegularEnemy and wCfg.RegularEnemy.EnemyId == enemyId then
-			return wCfg.RegularEnemy.Name, wCfg.RegularEnemy.Color
+	for _, bossCfg in pairs(GameConfig.Tower.Bosses) do
+		if bossCfg.BossId == enemyId then
+			return "[BOSS] " .. bossCfg.Name, bossCfg.Color
 		end
 	end
-	if isBoss then
-		return "[BOSS] " .. enemyId, Color3.fromRGB(255, 95, 115)
+	local unitDef = GameConfig.Units[enemyId]
+	if unitDef then
+		local prefix = if isBoss then "[BOSS] " else ""
+		return prefix .. unitDef.Name, unitDef.PrimaryColor
 	end
-	return enemyId, Color3.fromRGB(210, 120, 235)
+	local wInfo = (GameConfig.SeriesInfo :: any)[worldId]
+	if isBoss then
+		return "[BOSS] " .. enemyId, if wInfo then wInfo.Color else Color3.fromRGB(255, 95, 115)
+	end
+	return enemyId, if wInfo then wInfo.Color else Color3.fromRGB(210, 120, 235)
 end
 
 local function prepareEnemyModelForWorld(realModel: Model, startPos: Vector3, targetScale: number, isBoss: boolean): (BasePart?, number, number, R15JointMap?)
@@ -1997,7 +1991,7 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 
 	local enemyId = tostring(rawEnemy.EnemyId or "Enemy")
 	local isDummy = (enemyId == "Lobby_TrainingDummy") or (rawEnemy.IsTrainingDummy == true)
-	local worldId: Types.WorldId = (rawEnemy.WorldId or "DragonBall") :: Types.WorldId
+	local worldId = tostring(rawEnemy.Series or rawEnemy.WorldId or "DragonBall")
 	local isBoss = rawEnemy.IsBoss == true
 	local displayName, color = findEnemyDisplayInfo(enemyId, worldId, isBoss)
 	local targetScale = if isDummy then 1.0 elseif isBoss then BOSS_WORLD_SCALE else ENEMY_WORLD_SCALE
@@ -2012,7 +2006,12 @@ local function getOrCreateEnemyVisual(enemyUID: string, rawEnemy: any): EnemyVis
 		if template and template:IsA("Model") then
 			model = template:Clone()
 		else
-			model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), 1.0, isBoss)
+			local unitTmpl = findUnitAssetTemplate(enemyId)
+			if unitTmpl then
+				model = unitTmpl:Clone()
+			else
+				model = createFallbackBlockyRig(enemyUID, color, Color3.fromRGB(38, 32, 46), 1.0, isBoss)
+			end
 		end
 	end
 
@@ -2590,87 +2589,103 @@ local function onCombatStateSync(payload: any)
 	end
 end
 
-local function setOreNodeAvailable(node: OreNodeVisual, available: boolean)
-	for _, desc in ipairs(node.Model:GetDescendants()) do
-		if desc:IsA("BasePart") then
-			desc.Transparency = if available then 0 else 0.82
-			desc.CanCollide = available
-		elseif desc:IsA("ClickDetector") then
-			desc.MaxActivationDistance = if available then 32 else 0
-		elseif desc:IsA("ProximityPrompt") then
-			desc.Enabled = available
-		elseif desc:IsA("BillboardGui") then
-			desc.Enabled = available
+local function clearMineWorkerVisuals()
+	for _, w in ipairs(mineWorkerVisuals) do
+		if w.Visual and w.Visual.Model and w.Visual.Model.Parent then
+			w.Visual.Model:Destroy()
 		end
 	end
+	table.clear(mineWorkerVisuals)
 end
 
-local function onMineNodeActivated(node: OreNodeVisual)
-	playMineHitVFX(node.Position, node.Color)
-	WorldAndVFXController.PlayLocalSFX("MineHit")
-	task.spawn(function()
-		local fn = Remotes.GetFunction(Remotes.FunctionNames.MineOreNode)
-		local ok, result = pcall(function()
-			return fn:InvokeServer(node.NodeId)
-		end)
-		if ok and type(result) == "table" then
-			if result.Success then
-				WorldAndVFXController.PlayLocalSFX("MineBreak")
-				if type(result.Message) == "string" and result.Message ~= "" then
-					UIComponents.ShowToast(result.Message, "Success")
-				end
-			elseif type(result.Message) == "string" and result.Message ~= "" then
-				UIComponents.ShowToast(result.Message, "Error")
-			end
-		end
-	end)
-end
-
-local function scanAndBindOreNodes()
-	local miningZone = Workspace:FindFirstChild("MiningZone")
-	if not miningZone then
+local function rebuildMineWorkersFromPayload(payload: any)
+	clearMineWorkerVisuals()
+	if type(payload) ~= "table" or type(payload.Zones) ~= "table" then
 		return
 	end
+	ensureVisualContainers()
 
-	for _, desc in ipairs(miningZone:GetDescendants()) do
-		local nodeIdAttr = desc:GetAttribute("NodeId")
-		if type(nodeIdAttr) == "string" and not connectedOreIds[nodeIdAttr] then
-			local oreIdAttr = desc:GetAttribute("OreId")
-			local oreId = if type(oreIdAttr) == "string" then oreIdAttr else "CopperOre"
-			local oreCfg = (GameConfig.Mining.Ores :: any)[oreId]
-			local oreColor = if oreCfg then oreCfg.Color else Color3.fromRGB(190, 190, 190)
+	local nowClock = os.clock()
+	for zoneIndex = 1, 3 do
+		local zoneState = payload.Zones[zoneIndex] or payload.Zones[tostring(zoneIndex)]
+		local zoneCfg = GameConfig.Mining.Zones[zoneIndex]
+		if type(zoneState) == "table" and zoneState.Unlocked and type(zoneState.Workers) == "table" and zoneCfg then
+			local nodePositions = zoneCfg.NodePositions
+			local primaryOre = zoneCfg.Ores[1]
+			local secondaryOre = zoneCfg.Ores[2] or primaryOre
+			for wIdx, worker in ipairs(zoneState.Workers) do
+				if type(worker) == "table" and type(worker.UnitId) == "string" then
+					local nodeIndex = ((wIdx - 1) % #nodePositions) + 1
+					local nodePos: Vector3 = nodePositions[nodeIndex]
+					local angle = (wIdx - 1) * 1.15
+					local spotPos = nodePos + Vector3.new(math.cos(angle) * 4.6, 0, math.sin(angle) * 4.6)
+					local toNode = Vector3.new(nodePos.X - spotPos.X, 0, nodePos.Z - spotPos.Z)
+					local yaw = math.atan2(-toNode.X, -toNode.Z)
+					local unitDef = GameConfig.Units[worker.UnitId]
+					local displayName = if unitDef then unitDef.Name else worker.UnitId
+					local guidKey = string.format("MineWorker_%d_%d", zoneIndex, wIdx)
+					local model, rootPart, soleOffsetY, headTopOffsetY, isR15, isFromUnitsAsset, isArtist, accCount, joints, animTracks, billboard, hpFill, shieldFill, statusLabel, auraFolder, auraAnim =
+						buildUnitVisualInstance(guidKey, worker.UnitId, displayName, "A", true, spotPos, yaw)
+					statusLabel.Text = "MINING ORE"
+					statusLabel.TextColor3 = Color3.fromRGB(251, 191, 36)
+					hpFill.Size = UDim2.fromScale(1, 1)
 
-			local targetModel: Instance = if desc:IsA("Model") then desc elseif desc.Parent and desc.Parent:IsA("Model") then desc.Parent else desc
-			local pos = Vector3.new(0, 4, 480)
-			if targetModel:IsA("Model") then
-				pos = targetModel:GetPivot().Position
-			elseif targetModel:IsA("BasePart") then
-				pos = targetModel.Position
-			end
-
-			local nodeEntry: OreNodeVisual = {
-				NodeId = nodeIdAttr,
-				OreId = oreId,
-				Model = targetModel,
-				Position = pos,
-				Color = oreColor,
-			}
-			oreNodes[nodeIdAttr] = nodeEntry
-			connectedOreIds[nodeIdAttr] = true
-
-			for _, child in ipairs(targetModel:GetDescendants()) do
-				if child:IsA("ClickDetector") then
-					child.MouseClick:Connect(function(playerWhoClicked: Player)
-						if playerWhoClicked == LocalPlayer then
-							onMineNodeActivated(nodeEntry)
-						end
-					end)
-				elseif child:IsA("ProximityPrompt") then
-					child.Triggered:Connect(function(playerWhoTriggered: Player)
-						if playerWhoTriggered == LocalPlayer then
-							onMineNodeActivated(nodeEntry)
-						end
-					end)
+					local visualEntry: UnitVisualEntry = {
+						GUID = guidKey,
+						UnitId = worker.UnitId,
+						OwnerUserId = LocalPlayer.UserId,
+						IsLocal = true,
+						Potential = "A",
+						Model = model,
+						RootPart = rootPart,
+						SoleOffsetY = soleOffsetY,
+						HeadTopOffsetY = headTopOffsetY,
+						CachedFloorY = resolveFloorY(spotPos),
+						LastFloorSamplePos = spotPos,
+						NextFloorCheckClock = nowClock + 0.5,
+						IsCatalogR15 = isR15,
+						IsFromUnitsAsset = isFromUnitsAsset,
+						IsArtistModel = isArtist,
+						AccessoryCount = accCount,
+						Joints = joints,
+						AnimTracks = animTracks,
+						SmoothedJointOffsets = createEmptyJointOffsetMap(),
+						CurrentPos = spotPos,
+						TargetPos = spotPos,
+						SmoothedSpeed = 0,
+						FacingYaw = yaw,
+						LastYaw = yaw,
+						SmoothedYawVel = 0,
+						PhaseOffset = wIdx * 0.8,
+						StridePhase = 0,
+						AttackStartClock = -10,
+						AttackTargetPos = nodePos,
+						ComboStep = 1,
+						IsBlackFlashAttack = false,
+						AttackVFXFired = false,
+						CurrentMotionHoverY = 0,
+						CurrentMotionLungeZ = 0,
+						SkillStartClock = -10,
+						SkillTargetPos = nil,
+						IsKnockedOut = false,
+						ReviveAtClock = 0,
+						LastClickCharge = 0,
+						Billboard = billboard,
+						HPFill = hpFill,
+						ShieldFill = shieldFill,
+						StatusLabel = statusLabel,
+						AuraFolder = auraFolder,
+						AuraAnim = auraAnim,
+					}
+					local oreColor = if nodeIndex % 2 == 0 then secondaryOre.Color else primaryOre.Color
+					table.insert(mineWorkerVisuals, {
+						ZoneIndex = zoneIndex,
+						UnitId = worker.UnitId,
+						NodePos = nodePos,
+						OreColor = oreColor,
+						Visual = visualEntry,
+						NextSwingClock = nowClock + (wIdx * 0.45),
+					})
 				end
 			end
 		end
@@ -2678,128 +2693,93 @@ local function scanAndBindOreNodes()
 end
 
 local function onMineStateSync(payload: any)
-	scanAndBindOreNodes()
-	if type(payload) ~= "table" then
-		return
-	end
-
-	local depleted = payload.DepletedNodes or payload.Nodes or payload
-	if type(depleted) ~= "table" then
-		return
-	end
-
-	local now = os.clock() + serverClockOffset
-	for nodeId, node in pairs(oreNodes) do
-		local state = depleted[nodeId]
-		local available = true
-		if type(state) == "boolean" then
-			available = state
-		elseif type(state) == "number" then
-			available = (state <= now)
-		elseif type(state) == "table" then
-			if type(state.Available) == "boolean" then
-				available = state.Available
-			elseif type(state.RespawnAt) == "number" then
-				available = (state.RespawnAt <= now)
-			end
-		end
-		setOreNodeAvailable(node, available)
-	end
+	rebuildMineWorkersFromPayload(payload)
 end
 
 local function detectPlayerZone(pos: Vector3): string
-	if (pos - GameConfig.DungeonArenas.Trial).Magnitude < 110 then
-		return "Trial"
-	elseif (pos - GameConfig.DungeonArenas.Raid).Magnitude < 120 then
-		return "Raid"
+	if LocalPlayer:GetAttribute("CombatMode") == "Tower" or pos.X < -1000 then
+		return "Tower"
 	end
-
-	local mineSpawn = GameConfig.Worlds.MiningZone.SpawnPosition
-	if math.abs(pos.X - mineSpawn.X) < 120 and pos.Z >= mineSpawn.Z - 60 and pos.Z <= mineSpawn.Z + 320 then
-		return "MiningZone"
-	end
-
-	local combatWorlds: { Types.WorldId } = { "DragonBall", "OnePiece", "JujutsuKaisen" }
-	for _, worldId in ipairs(combatWorlds) do
-		local wCfg = (GameConfig.Worlds :: any)[worldId]
-		if wCfg and wCfg.SpawnPosition and wCfg.BossPosition then
-			local minX = math.min(wCfg.SpawnPosition.X, wCfg.BossPosition.X)
-			local maxX = math.max(wCfg.SpawnPosition.X, wCfg.BossPosition.X)
-			local minZ = math.min(wCfg.SpawnPosition.Z, wCfg.BossPosition.Z)
-			local maxZ = math.max(wCfg.SpawnPosition.Z, wCfg.BossPosition.Z)
-			if wCfg.MobZones then
-				for _, mz in ipairs(wCfg.MobZones) do
-					minX = math.min(minX, mz.X)
-					maxX = math.max(maxX, mz.X)
-					minZ = math.min(minZ, mz.Z)
-					maxZ = math.max(maxZ, mz.Z)
-				end
-			end
-			local padLeftX = if worldId == "DragonBall" then 580 else 300
-			local padRightX = if worldId == "DragonBall" then 970 else 355
-			local padZ = if worldId == "DragonBall" then 1050 else 350
-			if pos.X >= minX - padLeftX and pos.X <= maxX + padRightX and pos.Z >= minZ - padZ and pos.Z <= maxZ + padZ then
-				return worldId
-			end
+	for zoneIndex, zoneCfg in pairs(GameConfig.Mining.Zones) do
+		if (pos - zoneCfg.SpawnPosition).Magnitude < 85 then
+			return "Mine_" .. tostring(zoneIndex)
 		end
 	end
-
 	return "Lobby"
 end
 
 -- ============================================================================
 -- WORLD STATION INTERACTION (GLOWING GROUND RINGS + PROMPT/CLICK)
 -- ============================================================================
-local function openStationByType(stationType: string, worldAttr: any, stationPos: Vector3?)
+local lastTowerPortalFireAt = 0
+
+local function isSeason1TowerPortal(inst: Instance?): boolean
+	local cur = inst
+	while cur and cur ~= Workspace do
+		if cur:GetAttribute("Floor1Portal") == true or cur.Name == "TowerPortal" then
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function openStationByType(stationType: string, worldAttr: any, _stationPos: Vector3?)
 	WorldAndVFXController.PlayLocalSFX("Button")
-	if stationType == "Egg" then
-		WorldStationModalsUI.ShowProximityEggPopup(worldAttr, stationPos)
+	if stationType == "Tower" or stationType == "Trial" then
+		local now = os.clock()
+		if now - lastTowerPortalFireAt < 1.5 then
+			return
+		end
+		lastTowerPortalFireAt = now
+		local protoRemotes = ReplicatedStorage:FindFirstChild("PrototypeCh1Remotes")
+		local openSel = if protoRemotes then protoRemotes:FindFirstChild("OpenFloorSelector") else nil
+		if openSel and openSel:IsA("RemoteEvent") then
+			UIComponents.CloseModal()
+			openSel:FireServer()
+			return
+		end
+		UIComponents.OpenModal("WorldStation", { Station = "Tower" })
+	elseif stationType == "Raid" then
+		UIComponents.OpenModal("WorldStation", { Station = "Tower" })
+	elseif stationType == "Banner" or stationType == "Egg" then
+		UIComponents.OpenModal("WorldStation", { Station = "Banner" })
+	elseif stationType == "SoulTower" then
+		UIComponents.OpenModal("WorldStation", { Station = "SoulTower" })
 	elseif stationType == "Evolution" then
 		UIComponents.OpenModal("WorldStation", { Station = "Evolution" })
 	elseif stationType == "PotentialTransfer" then
 		UIComponents.OpenModal("WorldStation", { Station = "PotentialTransfer" })
-	elseif stationType == "Craft" then
-		UIComponents.OpenModal("WorldStation", { Station = "Craft", WorldId = worldAttr })
+	elseif stationType == "Craft" or stationType == "SecretExchange" then
+		UIComponents.OpenModal("WorldStation", { Station = "Craft", Series = worldAttr })
 	elseif stationType == "Forge" then
-		UIComponents.OpenModal("WorldStation", { Station = "Forge" })
+		UIComponents.OpenModal("ForgeFullscreen", { Station = "Forge" })
 	elseif stationType == "Mine" then
-		if currentZoneId == "MiningZone" or not Workspace:FindFirstChild("MiningZone") then
-			UIComponents.OpenModal("WorldStation", { Station = "Mine" })
-		else
-			task.spawn(function()
-				local fn = Remotes.GetFunction(Remotes.FunctionNames.TeleportWorld)
-				local ok, result = pcall(function()
-					return fn:InvokeServer("MiningZone")
-				end)
-				if ok and type(result) == "table" then
-					if not result.Success and type(result.Message) == "string" then
-						UIComponents.ShowToast(result.Message, "Error")
-					end
-				else
-					UIComponents.OpenModal("WorldStation", { Station = "Mine" })
-				end
+		UIComponents.OpenModal("WorldStation", { Station = "Mine" })
+	elseif stationType == "ReturnLobby" then
+		task.spawn(function()
+			local fn = Remotes.GetFunction(Remotes.FunctionNames.MineAction)
+			local ok, result = pcall(function()
+				return fn:InvokeServer({ Action = "LeaveMineView" })
 			end)
-		end
-	elseif stationType == "Trial" then
-		UIComponents.OpenModal("WorldStation", { Station = "Trial" })
-	elseif stationType == "Raid" then
-		UIComponents.OpenModal("WorldStation", { Station = "Raid" })
-	elseif stationType == "Teleport" then
-		UIComponents.OpenModal("Teleport")
+			if ok and type(result) == "table" and result.Message then
+				UIComponents.ShowToast(result.Message, "Info")
+			end
+		end)
 	elseif stationType == "Index" then
 		UIComponents.OpenModal("Index")
 	elseif stationType == "Store" then
 		UIComponents.OpenModal("Store")
+	elseif stationType == "Leaderboards" then
+		UIComponents.OpenModal("WorldStation", { Station = "Leaderboards" })
 	end
 end
 
 local function bindStationInteractable(target: Instance, stationType: string, worldAttr: any, stationPos: Vector3?)
+	if isSeason1TowerPortal(target) then
+		return
+	end
 	if target:IsA("ProximityPrompt") then
-		if stationType == "Egg" then
-			target.Enabled = false
-			connectedStationInteractables[target] = true
-			return
-		end
 		if connectedStationInteractables[target] then
 			return
 		end
@@ -2823,11 +2803,14 @@ local function bindStationInteractable(target: Instance, stationType: string, wo
 end
 
 local function registerStationInstance(inst: Instance)
+	if isSeason1TowerPortal(inst) then
+		return
+	end
 	local stationAttr = inst:GetAttribute("StationType")
 	if type(stationAttr) ~= "string" then
 		return
 	end
-	local worldAttr = inst:GetAttribute("WorldId")
+	local worldAttr = inst:GetAttribute("Series") or inst:GetAttribute("WorldId")
 
 	local stationPos = Vector3.zero
 	if not stationRings[inst] then
@@ -2848,10 +2831,6 @@ local function registerStationInstance(inst: Instance)
 			else
 				radius = math.clamp(math.max(size.X, size.Z) * 0.5 + 1.5, 5.5, 14)
 			end
-		end
-
-		if stationAttr == "Egg" then
-			radius = 16
 		end
 
 		stationRings[inst] = {
@@ -2884,31 +2863,9 @@ local function scanStations()
 	end
 end
 
-local function clearActiveEggProximity()
-	if activeEggRingInst then
-		activeEggRingInst = nil
-	end
-	for _, entry in pairs(stationRings) do
-		if entry.StationType == "Egg" then
-			entry.IsPlayerInside = false
-		end
-	end
-	if WorldStationModalsUI.IsProximityEggOpen() then
-		WorldStationModalsUI.HideProximityEggPopup()
-	end
-end
-
 local function checkStationRings(playerPos: Vector3)
-	local nearestEggInst: Instance? = nil
-	local nearestEggEntry: StationRingEntry? = nil
-	local nearestEggDist = math.huge
-
 	for inst, entry in pairs(stationRings) do
 		if not inst.Parent then
-			if activeEggRingInst == inst then
-				activeEggRingInst = nil
-				WorldStationModalsUI.HideProximityEggPopup()
-			end
 			stationRings[inst] = nil
 			continue
 		end
@@ -2918,47 +2875,14 @@ local function checkStationRings(playerPos: Vector3)
 		local horizDist = math.sqrt(dx * dx + dz * dz)
 		local vertDist = math.abs(playerPos.Y - entry.Position.Y)
 
-		if entry.StationType == "Egg" then
-			if horizDist <= entry.Radius and vertDist <= 12 and horizDist < nearestEggDist then
-				nearestEggDist = horizDist
-				nearestEggInst = inst
-				nearestEggEntry = entry
+		if not entry.IsPlayerInside then
+			if horizDist <= entry.Radius and vertDist <= 10 then
+				entry.IsPlayerInside = true
+				openStationByType(entry.StationType, entry.WorldId, entry.Position)
 			end
 		else
-			if not entry.IsPlayerInside then
-				if horizDist <= entry.Radius and vertDist <= 10 then
-					entry.IsPlayerInside = true
-					openStationByType(entry.StationType, entry.WorldId, entry.Position)
-				end
-			else
-				if horizDist > (entry.Radius + 2.0) or vertDist > 12 then
-					entry.IsPlayerInside = false
-				end
-			end
-		end
-	end
-
-	if nearestEggInst and nearestEggEntry then
-		for inst, entry in pairs(stationRings) do
-			if entry.StationType == "Egg" then
-				entry.IsPlayerInside = (inst == nearestEggInst)
-			end
-		end
-		if activeEggRingInst ~= nearestEggInst or not WorldStationModalsUI.IsProximityEggOpen() then
-			activeEggRingInst = nearestEggInst
-			WorldStationModalsUI.ShowProximityEggPopup(nearestEggEntry.WorldId, nearestEggEntry.Position)
-		end
-	elseif activeEggRingInst then
-		local activeEntry = stationRings[activeEggRingInst]
-		if not activeEntry or not activeEggRingInst.Parent then
-			clearActiveEggProximity()
-		else
-			local dx = playerPos.X - activeEntry.Position.X
-			local dz = playerPos.Z - activeEntry.Position.Z
-			local horizDist = math.sqrt(dx * dx + dz * dz)
-			local vertDist = math.abs(playerPos.Y - activeEntry.Position.Y)
-			if horizDist > 18 or vertDist > 14 then
-				clearActiveEggProximity()
+			if horizDist > (entry.Radius + 2.0) or vertDist > 12 then
+				entry.IsPlayerInside = false
 			end
 		end
 	end
@@ -3034,17 +2958,17 @@ local function ensureTutorialUI()
 		local banner = Instance.new("Frame")
 		banner.Name = "TutorialGuideRibbon"
 		banner.AnchorPoint = Vector2.new(0.5, 0)
-		banner.Position = UDim2.new(0.5, 0, 0, 56)
-		banner.Size = UDim2.fromOffset(470, 36)
+		banner.Position = UDim2.new(0.5, 0, 0, 66)
+		banner.Size = UDim2.fromOffset(476, 36)
 		banner.BackgroundColor3 = AnimeTheme.Colors.ShellBgBottom
-		banner.BackgroundTransparency = 0.14
+		banner.BackgroundTransparency = 0.10
 		banner.BorderSizePixel = 0
 		banner.ZIndex = 18
 		banner.Parent = hudLayer
 
-		AnimeTheme.AddCorner(banner, UDim.new(0.14, 0))
+		AnimeTheme.AddCorner(banner, UDim.new(0, 10))
 		AnimeTheme.AddGradient(banner, AnimeTheme.Colors.DeepSlate, AnimeTheme.Colors.ShellBg, 90)
-		AnimeTheme.AddNeonStroke(banner, AnimeTheme.Colors.Units.Light, AnimeTheme.Colors.Units.Dark, 2.0)
+		AnimeTheme.AddNeonStroke(banner, AnimeTheme.Colors.Units.Light, AnimeTheme.Colors.Units.Dark, 1.6)
 
 		local label = Instance.new("TextLabel")
 		label.Name = "TutorialText"
@@ -3058,11 +2982,19 @@ local function ensureTutorialUI()
 		label.Text = ""
 		label.ZIndex = 19
 		label.Parent = banner
-		AnimeTheme.ApplyTextConstraint(label, 9, 14)
-		UIComponents.ApplyTextStroke(label, 1.8)
+		AnimeTheme.ApplyTextConstraint(label, 11, 14)
+		UIComponents.ApplyTextStroke(label, 1.6)
 
 		tutorialBannerFrame = banner
 		tutorialBannerLabel = label
+
+		UIComponents.OnModalStateChanged(function(activeModalId: string?)
+			if tutorialBannerFrame and tutorialBannerFrame.Parent then
+				local inCombatOrMine = LocalPlayer:GetAttribute("CombatMode") == "Tower"
+					or LocalPlayer:GetAttribute("ViewingMineZone") ~= nil
+				tutorialBannerFrame.Visible = (activeModalId == nil) and (not inCombatOrMine) and tutorialStep > 0
+			end
+		end)
 	end
 
 	if not tutorialTargetPart then
@@ -3142,6 +3074,19 @@ local function evaluateTutorialProgress()
 		return
 	end
 
+	if LocalPlayer:GetAttribute("CombatMode") == "Tower"
+		or LocalPlayer:GetAttribute("ViewingMineZone") ~= nil
+		or LocalPlayer:GetAttribute("InSeason1Floor1") == true then
+		if tutorialBannerFrame then
+			tutorialBannerFrame.Visible = false
+		end
+		updateTutorialBeam(nil)
+		return
+	end
+	if tutorialBannerFrame then
+		tutorialBannerFrame.Visible = (UIComponents.GetActiveModal() == nil)
+	end
+
 	local hasAnyUnit = false
 	for _ in pairs(currentProfile.Units) do
 		hasAnyUnit = true
@@ -3149,54 +3094,55 @@ local function evaluateTutorialProgress()
 	end
 
 	local hasEquippedSquad = #currentProfile.ActiveSquad > 0
+	local highestFloor = currentProfile.HighestTowerFloor or 1
 	local monstersKilled = if currentProfile.Achievements then (tonumber(currentProfile.Achievements.MonstersKilled) or 0) else 0
-	local hasKilled = monstersKilled > 0
+	local hasEnteredTower = highestFloor > 1 or monstersKilled > 0
 
 	if not hasAnyUnit then
 		tutorialStep = 1
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Step 1/3: Visit an Egg Pedestal to hatch your first Hero!"
+			tutorialBannerLabel.Text = "1/3: Summon a Hero at the Banner Altar"
 		end
-		local char = LocalPlayer.Character
-		local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		local targetPos = GameConfig.Gacha.Eggs.DragonBall.Position
-		if root and root.Position.X < 250 then
-			local lobby = Workspace:FindFirstChild("Lobby")
-			local summon = if lobby then lobby:FindFirstChild("SummonAltarPortal") else nil
-			if summon and summon:IsA("Model") and summon.PrimaryPart then
-				targetPos = summon.PrimaryPart.Position + Vector3.new(0, 2, 0)
-			else
-				targetPos = Vector3.new(-82, 3, 68)
-			end
+		local lobby = Workspace:FindFirstChild("Lobby")
+		local summon = if lobby then lobby:FindFirstChild("SummonAltarPortal", true) else nil
+		local targetPos = Vector3.new(-82, 3, 68)
+		if summon and summon:IsA("Model") and summon.PrimaryPart then
+			targetPos = summon.PrimaryPart.Position + Vector3.new(0, 2, 0)
+		elseif summon and summon:IsA("BasePart") then
+			targetPos = summon.Position + Vector3.new(0, 2, 0)
 		end
 		updateTutorialBeam(targetPos)
 	elseif not hasEquippedSquad then
 		tutorialStep = 2
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Step 2/3: Open Heroes Bag and equip a Hero to your Party!"
+			tutorialBannerLabel.Text = "2/3: Open Inventory [B] & Equip Heroes"
 		end
 		updateTutorialBeam(nil)
-	elseif not (tutorialHasClickedAttack or hasKilled) then
+	elseif not hasEnteredTower then
 		tutorialStep = 3
 		ensureTutorialUI()
 		if tutorialBannerLabel then
-			tutorialBannerLabel.Text = "Step 3/3: Click or tap anywhere (or enter Tower Trial) to attack!"
+			tutorialBannerLabel.Text = "3/3: Enter Central Tower (Floor 1)"
 		end
 		local targetPos: Vector3? = nil
-		for _, enemy in pairs(enemyVisuals) do
-			targetPos = enemy.CurrentPos
-			break
-		end
-		if not targetPos then
+		local spawnPlaza = Workspace:FindFirstChild("SpawnPlaza")
+		local towerPortal: Instance? = if spawnPlaza
+			then (spawnPlaza:FindFirstChild("TowerPortal", true) or spawnPlaza:FindFirstChild("TrialPortal", true))
+			else nil
+		if not towerPortal then
 			local lobby = Workspace:FindFirstChild("Lobby")
-			local trial = if lobby then lobby:FindFirstChild("TrialPortal", true) else nil
-			if trial and trial:IsA("Model") and trial.PrimaryPart then
-				targetPos = trial.PrimaryPart.Position + Vector3.new(0, 2, 0)
-			elseif Workspace:FindFirstChild("DragonBall") then
-				targetPos = GameConfig.Worlds.DragonBall.MobZones[1]
-			end
+			towerPortal = if lobby
+				then (lobby:FindFirstChild("TowerPortal", true) or lobby:FindFirstChild("TrialPortal", true))
+				else nil
+		end
+		if towerPortal and towerPortal:IsA("Model") and towerPortal.PrimaryPart then
+			targetPos = towerPortal.PrimaryPart.Position + Vector3.new(0, 2, 0)
+		elseif towerPortal and towerPortal:IsA("BasePart") then
+			targetPos = towerPortal.Position + Vector3.new(0, 2, 0)
+		else
+			targetPos = Vector3.new(445.8, 145, 0)
 		end
 		updateTutorialBeam(targetPos)
 	else
@@ -3242,7 +3188,7 @@ function WorldAndVFXController.ApplySettings(settings: Types.PlayerSettings)
 	end
 end
 
-function WorldAndVFXController.PlayLocalSFX(sfxName: string)
+function WorldAndVFXController.PlayLocalSFX(sfxName: string, pitchMult: number?, volScale: number?)
 	if currentSettings.SFXVolume <= 0 then
 		return
 	end
@@ -3250,9 +3196,28 @@ function WorldAndVFXController.PlayLocalSFX(sfxName: string)
 	if type(assetId) ~= "string" or assetId == "" then
 		return
 	end
+	local targetVol = math.clamp(currentSettings.SFXVolume, 0, 1) * (volScale or 0.6)
+	local cached = residentClinkSounds[sfxName]
+	if cached and cached.Parent then
+		for key, other in pairs(residentClinkSounds) do
+			if key ~= sfxName and other.IsPlaying then
+				other:Stop()
+			end
+		end
+		cached:Stop()
+		cached.TimePosition = 0
+		cached.Volume = targetVol
+		cached.PlaybackSpeed = pitchMult or 1.0
+		pcall(function()
+			cached:Play()
+		end)
+		return
+	end
+
 	local sound = Instance.new("Sound")
 	sound.SoundId = assetId
-	sound.Volume = math.clamp(currentSettings.SFXVolume, 0, 1) * 0.6
+	sound.Volume = targetVol
+	sound.PlaybackSpeed = pitchMult or 1.0
 	sound.Parent = SoundService
 	pcall(function()
 		sound:Play()
@@ -3603,17 +3568,40 @@ function WorldAndVFXController.Init(controllers: any)
 	_registeredControllers = controllers
 end
 
+local function ensureClientHighThresholdBloom()
+	local existing = Lighting:FindFirstChild("SimulatorBloom") or Lighting:FindFirstChildOfClass("BloomEffect")
+	local bloom: BloomEffect
+	if existing and existing:IsA("BloomEffect") then
+		bloom = existing
+	else
+		local created = Instance.new("BloomEffect")
+		created.Name = "SimulatorBloom"
+		created.Parent = Lighting
+		bloom = created
+	end
+	bloom.Enabled = true
+	bloom.Threshold = 1.65
+	bloom.Intensity = 0.52
+	bloom.Size = 22
+end
+
 function WorldAndVFXController.Start()
 	if isStarted then
 		return
 	end
 	isStarted = true
 
+	ensureClientHighThresholdBloom()
+
 	task.spawn(function()
 		VFXAssets.WarmupMeshesAsync()
 		local preloadTargets: { any } = {}
-		for _, texId in pairs(VFXAssets.Textures :: { [string]: string }) do
-			table.insert(preloadTargets, texId)
+		local tempDecals: { Decal } = {}
+		for _, assetId in ipairs(VFXAssets.PreloadList) do
+			local d = Instance.new("Decal")
+			d.Texture = assetId
+			table.insert(tempDecals, d)
+			table.insert(preloadTargets, d)
 		end
 		for meshName, _ in pairs(VFXAssets.Meshes :: { [string]: string }) do
 			local meshTmpl = VFXAssets.GetMeshTemplate(meshName)
@@ -3624,11 +3612,23 @@ function WorldAndVFXController.Start()
 		pcall(function()
 			ContentProvider:PreloadAsync(preloadTargets)
 		end)
+		for _, d in ipairs(tempDecals) do
+			d:Destroy()
+		end
 	end)
 
 	ensureVisualContainers()
-	scanAndBindOreNodes()
 	scanStations()
+
+	task.spawn(function()
+		local fn = Remotes.GetFunction(Remotes.FunctionNames.MineAction)
+		local ok, res = pcall(function()
+			return fn:InvokeServer({ Action = "GetMineState" })
+		end)
+		if ok and type(res) == "table" and res.State then
+			onMineStateSync(res.State)
+		end
+	end)
 
 	local pendingAssetUpgrade: { [string]: boolean } = {}
 	local function scheduleUnitAssetUpgrade(assetKey: string)
@@ -3689,11 +3689,9 @@ function WorldAndVFXController.Start()
 						elseif parent:IsA("BasePart") then parent.Position
 						elseif parent:IsA("Model") then parent:GetPivot().Position
 						else nil
-					bindStationInteractable(desc, sType, parent:GetAttribute("WorldId"), sPos)
+					bindStationInteractable(desc, sType, parent:GetAttribute("Series") or parent:GetAttribute("WorldId"), sPos)
 				end
 			end
-		elseif desc:GetAttribute("NodeId") ~= nil then
-			scanAndBindOreNodes()
 		end
 	end)
 
@@ -3708,21 +3706,17 @@ function WorldAndVFXController.Start()
 		applyProfileData(existingProfile)
 	end
 	UIComponents.OnProfileChanged(applyProfileData)
+	LocalPlayer:GetAttributeChangedSignal("CombatMode"):Connect(evaluateTutorialProgress)
+	LocalPlayer:GetAttributeChangedSignal("ViewingMineZone"):Connect(evaluateTutorialProgress)
+	LocalPlayer:GetAttributeChangedSignal("InSeason1Floor1"):Connect(evaluateTutorialProgress)
 
-	-- Track click-to-attack for Tutorial Step 3 & [G] Goku preview
+	-- [G] Goku preview hotkey
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.G then
 			triggerGokuPreviewSkill()
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if tutorialStep == 3 then
-				tutorialHasClickedAttack = true
-				evaluateTutorialProgress()
-			end
 		end
 	end)
 
@@ -3749,6 +3743,18 @@ function WorldAndVFXController.Start()
 		local renderNow = os.clock()
 		for _, entry in pairs(unitVisuals) do
 			stepUnitMotionC0(entry, dtRender, auraElapsed, renderNow)
+		end
+		for _, w in ipairs(mineWorkerVisuals) do
+			if w.Visual and w.Visual.Model and w.Visual.Model.Parent then
+				if renderNow >= w.NextSwingClock then
+					w.NextSwingClock = renderNow + 1.65
+					triggerUnitAttackVisual(w.Visual, w.NodePos, 1, false)
+					if currentZoneId == "Mine_" .. tostring(w.ZoneIndex) then
+						playMineHitVFX(w.NodePos, w.OreColor)
+					end
+				end
+				stepUnitMotionC0(w.Visual, dtRender, auraElapsed, renderNow)
+			end
 		end
 		if previewGokuEntry then
 			local pEntry = previewGokuEntry
@@ -3850,8 +3856,10 @@ function WorldAndVFXController.Start()
 
 		local activeFocusedEnemy = if focusedEnemyUID then enemyVisuals[focusedEnemyUID] else nil
 		local hasActiveFocus = activeFocusedEnemy ~= nil and activeFocusedEnemy.LastHP > 0
+		local isInTowerMode = (LocalPlayer:GetAttribute("CombatMode") == "Tower")
 
 		-- Move ONLY PrimaryPart.CFrame; stay engaged right around focused/attacked enemy instead of chasing player
+		-- In Tower mode, strictly preserve server-authoritative grid/BFS positions on entry.TargetPos
 		for _, entry in pairs(unitVisuals) do
 			local skillElapsed = nowClock - entry.SkillStartClock
 			local skillDur = UnitSkillVFXEngine.GetSkillDuration(entry.UnitId)
@@ -3860,7 +3868,7 @@ function WorldAndVFXController.Start()
 				and skillElapsed >= 0
 				and skillElapsed <= skillDur
 
-			if entry.IsLocal and not entry.IsKnockedOut and isLocalCommanderAlive and root then
+			if (not isInTowerMode) and entry.IsLocal and not entry.IsKnockedOut and isLocalCommanderAlive and root then
 				local slotIdx = localSlotByGUID[entry.GUID] or 1
 				local slotCount = math.max(1, totalLocalUnits)
 				local atkTarget = entry.AttackTargetPos
@@ -4043,7 +4051,7 @@ function WorldAndVFXController.Start()
 				local lockDecal = Instance.new("Decal")
 				lockDecal.Name = "TargetLockRingDecal"
 				lockDecal.Face = Enum.NormalId.Top
-				lockDecal.Texture = VFXAssets.Textures.UI_TargetLockRing
+				lockDecal.Texture = VFXAssets.Textures.Crosshair_1
 				lockDecal.Color3 = Color3.fromRGB(250, 204, 21)
 				lockDecal.Transparency = 0.12
 				lockDecal.Parent = disc
@@ -4124,10 +4132,9 @@ function WorldAndVFXController.Start()
 				ringCheckAccum = 0
 				checkStationRings(root.Position)
 			end
-		else
-			clearActiveEggProximity()
 		end
 	end)
 end
 
 return WorldAndVFXController
+

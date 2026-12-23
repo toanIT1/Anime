@@ -572,6 +572,7 @@ local function createSkillSession(ctx: any, folderName: string, duration: number
 		TrackExternal = function(inst: Instance)
 			table.insert(extraCleanup, inst)
 		end,
+		Teardown = teardown,
 		BindRenderStepped = function(stepFn: (elapsed: number, dt: number) -> ())
 			local startClk = os.clock()
 			local lastClk = startClk
@@ -2422,173 +2423,164 @@ end
 -- ============================================================================
 local ZORO_DURATION = 3.10
 
+-- Note on LungeZ sign convention: WorldAndVFXController negates ComputePose's
+-- recoilZ and applies CFrame.new(0, 0, -lungeOffsetZ) = CFrame.new(0, 0, +recoilZ).
+-- Negative LungeZ (-14) surges Zoro +14 * scaleUnit studs forward along LookVector.
 local ZORO_KFS: { PoseKeyframe } = {
 	{
-		-- 0.00-0.92s: Low crouched Three-Sword stance (Knees -52)
+		-- Beat 1 (0.00-0.90s): Low Santoryu crouch + level head aiming mouth katana ahead
 		Time = 0.00,
 		HoverY = 0,
 		LungeZ = 0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.56, 0),
-			Waist = Vector3.new(-24, -10, 0),
-			Neck = Vector3.new(20, 10, 0),
-			LeftShoulder = Vector3.new(44, -18, -32),
-			RightShoulder = Vector3.new(44, 18, 32),
-			LeftElbow = Vector3.new(54, 0, 0),
-			RightElbow = Vector3.new(54, 0, 0),
+			RootPos = Vector3.new(0, -0.55, 0),
+			Root = Vector3.new(-24, 0, 0),
+			Waist = Vector3.new(-18, 0, 0),
+			Neck = Vector3.new(28, 0, 0),
+			LeftShoulder = Vector3.new(38, -22, -34),
+			RightShoulder = Vector3.new(38, 22, 34),
+			LeftElbow = Vector3.new(46, 0, 0),
+			RightElbow = Vector3.new(46, 0, 0),
+			LeftWrist = Vector3.new(0, 0, -22),
+			RightWrist = Vector3.new(0, 0, 22),
+			LeftHip = Vector3.new(58, 0, -10),
+			LeftKnee = Vector3.new(-72, 0, 0),
+			RightHip = Vector3.new(-32, 0, 10),
+			RightKnee = Vector3.new(-54, 0, 0),
+			LeftAnkle = Vector3.new(18, 0, 0),
+			RightAnkle = Vector3.new(22, 0, 0),
+		}),
+	},
+	{
+		-- End of dual blade-spin coil at 0.90s (compression tension right before launch)
+		Time = 0.90,
+		HoverY = 0,
+		LungeZ = 0,
+		Pose = VFXToolkit.BuildPoseFromDeg({
+			RootPos = Vector3.new(0, -0.55, 0),
+			Root = Vector3.new(-24, 0, 0),
+			Waist = Vector3.new(-18, 0, 0),
+			Neck = Vector3.new(28, 0, 0),
+			LeftShoulder = Vector3.new(34, -26, -40),
+			RightShoulder = Vector3.new(34, 26, 40),
+			LeftElbow = Vector3.new(50, 0, 0),
+			RightElbow = Vector3.new(50, 0, 0),
 			LeftWrist = Vector3.new(0, 0, -24),
 			RightWrist = Vector3.new(0, 0, 24),
-			LeftHip = Vector3.new(46, 12, -14),
-			RightHip = Vector3.new(32, -14, 14),
-			LeftKnee = Vector3.new(-52, 0, 0),
-			RightKnee = Vector3.new(-52, 0, 0),
-			LeftAnkle = Vector3.new(14, 0, 0),
-			RightAnkle = Vector3.new(18, 0, 0),
+			LeftHip = Vector3.new(58, 0, -10),
+			LeftKnee = Vector3.new(-72, 0, 0),
+			RightHip = Vector3.new(-32, 0, 10),
+			RightKnee = Vector3.new(-54, 0, 0),
+			LeftAnkle = Vector3.new(18, 0, 0),
+			RightAnkle = Vector3.new(22, 0, 0),
 		}),
 	},
 	{
-		-- End of sword-spin crouch coil at 0.92s
-		Time = 0.92,
-		HoverY = 0,
-		LungeZ = 0.35,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.62, 0),
-			Waist = Vector3.new(-28, -22, 0),
-			Neck = Vector3.new(22, 20, 0),
-			LeftShoulder = Vector3.new(38, -24, -42),
-			RightShoulder = Vector3.new(38, 24, 42),
-			LeftElbow = Vector3.new(58, 0, 0),
-			RightElbow = Vector3.new(58, 0, 0),
-			LeftWrist = Vector3.new(0, 0, -26),
-			RightWrist = Vector3.new(0, 0, 26),
-			LeftHip = Vector3.new(48, 12, -14),
-			RightHip = Vector3.new(36, -14, 14),
-			LeftKnee = Vector3.new(-52, 0, 0),
-			RightKnee = Vector3.new(-52, 0, 0),
-			LeftAnkle = Vector3.new(16, 0, 0),
-			RightAnkle = Vector3.new(18, 0, 0),
-		}),
-	},
-	{
-		-- 0.92-1.38s: Explosive hyper-speed blitz forward (LungeZ: 0 -> -5.5), arms sweeping wide (Shoulders Z = ±84)
+		-- Beat 2 (0.90-1.55s): Horizontal Blitz Lunge (arms swept wide like Ep. 1062)
 		Time = 1.15,
 		HoverY = 0.18,
-		LungeZ = -2.8,
+		LungeZ = -6.8,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.44, 0),
-			Root = Vector3.new(0, 12, 0),
-			Waist = Vector3.new(-28, 16, 0),
-			Neck = Vector3.new(22, -14, 0),
-			LeftShoulder = Vector3.new(18, -10, -84),
-			RightShoulder = Vector3.new(18, 10, 84),
-			LeftElbow = Vector3.new(16, 0, 0),
-			RightElbow = Vector3.new(16, 0, 0),
-			LeftWrist = Vector3.new(0, 0, -28),
-			RightWrist = Vector3.new(0, 0, 28),
-			LeftHip = Vector3.new(44, 10, -12),
-			RightHip = Vector3.new(-28, -10, 12),
-			LeftKnee = Vector3.new(-48, 0, 0),
-			RightKnee = Vector3.new(-24, 0, 0),
-		}),
-	},
-	{
-		Time = 1.38,
-		HoverY = 0,
-		LungeZ = -5.5,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.50, 0),
-			Root = Vector3.new(0, 96, 0),
-			Waist = Vector3.new(-22, 24, 0),
-			Neck = Vector3.new(16, -24, 0),
-			LeftShoulder = Vector3.new(-10, 8, -84),
-			RightShoulder = Vector3.new(12, -8, 84),
-			LeftElbow = Vector3.new(20, 0, 0),
-			RightElbow = Vector3.new(20, 0, 0),
-			LeftHip = Vector3.new(42, 10, -12),
-			RightHip = Vector3.new(18, -10, 12),
+			RootPos = Vector3.new(0, 0.15, 0),
+			Root = Vector3.new(-38, 0, 0),
+			Waist = Vector3.new(-24, 0, 0),
+			Neck = Vector3.new(38, 0, 0),
+			LeftShoulder = Vector3.new(12, -26, -78),
+			RightShoulder = Vector3.new(12, 26, 78),
+			LeftElbow = Vector3.new(18, 0, 0),
+			RightElbow = Vector3.new(18, 0, 0),
+			LeftWrist = Vector3.new(-8, 0, -24),
+			RightWrist = Vector3.new(-8, 0, 24),
+			LeftHip = Vector3.new(44, 0, -10),
 			LeftKnee = Vector3.new(-52, 0, 0),
-			RightKnee = Vector3.new(-44, 0, 0),
+			RightHip = Vector3.new(-42, 0, 10),
+			RightKnee = Vector3.new(-34, 0, 0),
 		}),
 	},
 	{
-		-- 1.38-1.95s: Dead-stop crouch with dramatic turned back (Root.Y turned silhouette, LungeZ = -5.5)
-		Time = 1.56,
-		HoverY = 0,
-		LungeZ = -5.5,
+		-- Peak of horizontal blitz surge arriving across targetGround (+14 * scaleUnit forward)
+		Time = 1.55,
+		HoverY = 0.08,
+		LungeZ = -14.0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.52, 0),
-			Root = Vector3.new(0, 152, 0),
-			Waist = Vector3.new(-16, 18, 0),
-			Neck = Vector3.new(12, -32, 0),
-			LeftShoulder = Vector3.new(-14, 12, -38),
-			RightShoulder = Vector3.new(18, -18, 46),
-			LeftElbow = Vector3.new(36, 0, 0),
-			RightElbow = Vector3.new(48, 0, 0),
-			LeftHip = Vector3.new(42, 10, -12),
-			RightHip = Vector3.new(24, -10, 12),
-			LeftKnee = Vector3.new(-54, 0, 0),
+			RootPos = Vector3.new(0, 0.15, 0),
+			Root = Vector3.new(-38, 0, 0),
+			Waist = Vector3.new(-24, 0, 0),
+			Neck = Vector3.new(38, 0, 0),
+			LeftShoulder = Vector3.new(12, -26, -78),
+			RightShoulder = Vector3.new(12, 26, 78),
+			LeftElbow = Vector3.new(18, 0, 0),
+			RightElbow = Vector3.new(18, 0, 0),
+			LeftWrist = Vector3.new(-10, 0, -26),
+			RightWrist = Vector3.new(-10, 0, 26),
+			LeftHip = Vector3.new(48, 0, -10),
+			LeftKnee = Vector3.new(-58, 0, 0),
+			RightHip = Vector3.new(-38, 0, 10),
+			RightKnee = Vector3.new(-42, 0, 0),
+		}),
+	},
+	{
+		-- Beat 3 (1.55-2.35s): Cross-Cleave snap across chest & dead-stop Iai crouch hold
+		Time = 1.66,
+		HoverY = 0,
+		LungeZ = -14.0,
+		Pose = VFXToolkit.BuildPoseFromDeg({
+			RootPos = Vector3.new(0, -0.42, 0),
+			Root = Vector3.new(-16, 12, 0),
+			Waist = Vector3.new(-12, 34, 0),
+			Neck = Vector3.new(16, -28, 0),
+			LeftShoulder = Vector3.new(75, 42, -28),
+			RightShoulder = Vector3.new(75, -42, 28),
+			LeftElbow = Vector3.new(58, 0, 0),
+			RightElbow = Vector3.new(58, 0, 0),
+			LeftWrist = Vector3.new(-14, 0, -18),
+			RightWrist = Vector3.new(-14, 0, 18),
+			LeftHip = Vector3.new(50, 8, -10),
+			LeftKnee = Vector3.new(-62, 0, 0),
+			RightHip = Vector3.new(-26, -8, 10),
 			RightKnee = Vector3.new(-46, 0, 0),
 		}),
 	},
 	{
-		Time = 1.95,
+		-- Tense Iai crouch hold until 2.35s (sheathe click beat)
+		Time = 2.35,
 		HoverY = 0,
-		LungeZ = -5.5,
+		LungeZ = -14.0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.50, 0),
-			Root = Vector3.new(0, 150, 0),
-			Waist = Vector3.new(-14, 16, 0),
-			Neck = Vector3.new(10, -28, 0),
-			LeftShoulder = Vector3.new(-10, 10, -34),
-			RightShoulder = Vector3.new(20, -14, 42),
-			LeftElbow = Vector3.new(42, 0, 0),
-			RightElbow = Vector3.new(54, 0, 0),
-			LeftHip = Vector3.new(40, 10, -12),
-			RightHip = Vector3.new(22, -10, 12),
-			LeftKnee = Vector3.new(-52, 0, 0),
-			RightKnee = Vector3.new(-44, 0, 0),
+			RootPos = Vector3.new(0, -0.40, 0),
+			Root = Vector3.new(-14, 10, 0),
+			Waist = Vector3.new(-12, 34, 0),
+			Neck = Vector3.new(14, -26, 0),
+			LeftShoulder = Vector3.new(75, 42, -28),
+			RightShoulder = Vector3.new(75, -42, 28),
+			LeftElbow = Vector3.new(62, 0, 0),
+			RightElbow = Vector3.new(62, 0, 0),
+			LeftWrist = Vector3.new(-12, 0, -16),
+			RightWrist = Vector3.new(-12, 0, 16),
+			LeftHip = Vector3.new(46, 8, -10),
+			LeftKnee = Vector3.new(-58, 0, 0),
+			RightHip = Vector3.new(-24, -8, 10),
+			RightKnee = Vector3.new(-42, 0, 0),
 		}),
 	},
 	{
-		-- 1.95-2.20s: Crisp sword-sheathe click (hands snapping to left hip)
-		Time = 2.08,
+		-- Smooth recovery return from 2.35s -> 3.10s
+		Time = 2.76,
 		HoverY = 0,
-		LungeZ = -5.5,
+		LungeZ = -3.0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.34, 0),
-			Root = Vector3.new(0, 144, 0),
-			Waist = Vector3.new(-10, 12, 0),
-			Neck = Vector3.new(8, -22, 0),
-			LeftShoulder = Vector3.new(28, -32, 18),
-			LeftElbow = Vector3.new(76, 0, 0),
-			LeftWrist = Vector3.new(-14, 0, 20),
-			RightShoulder = Vector3.new(44, 48, -28),
-			RightElbow = Vector3.new(98, 0, 0),
-			RightWrist = Vector3.new(18, 0, -14),
-			LeftHip = Vector3.new(28, 8, -10),
-			RightHip = Vector3.new(14, -8, 10),
-			LeftKnee = Vector3.new(-38, 0, 0),
-			RightKnee = Vector3.new(-30, 0, 0),
-		}),
-	},
-	{
-		-- 2.20-3.10s: Stand & return (LungeZ -> 0, Root.Y -> 0)
-		Time = 2.74,
-		HoverY = 0,
-		LungeZ = 0,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.05, 0),
-			Root = Vector3.new(0, 20, 0),
-			Waist = Vector3.new(2, 4, 0),
-			Neck = Vector3.new(-2, -6, 0),
-			LeftShoulder = Vector3.new(6, 0, -12),
-			RightShoulder = Vector3.new(6, 0, 12),
-			LeftElbow = Vector3.new(22, 0, 0),
-			RightElbow = Vector3.new(22, 0, 0),
-			LeftHip = Vector3.new(6, 4, -4),
-			RightHip = Vector3.new(-4, -4, 4),
-			LeftKnee = Vector3.new(-8, 0, 0),
-			RightKnee = Vector3.new(-8, 0, 0),
+			RootPos = Vector3.new(0, -0.08, 0),
+			Root = Vector3.new(-4, 4, 0),
+			Waist = Vector3.new(-3, 8, 0),
+			Neck = Vector3.new(3, -6, 0),
+			LeftShoulder = Vector3.new(14, 4, -14),
+			RightShoulder = Vector3.new(14, -4, 14),
+			LeftElbow = Vector3.new(24, 0, 0),
+			RightElbow = Vector3.new(24, 0, 0),
+			LeftHip = Vector3.new(10, 4, -4),
+			RightHip = Vector3.new(-6, -4, 4),
+			LeftKnee = Vector3.new(-14, 0, 0),
+			RightKnee = Vector3.new(-10, 0, 0),
 		}),
 	},
 	{
@@ -2606,24 +2598,22 @@ local function computeZoroPose(_unitId: string, elapsed: number, dur: number, ri
 	local env = entryExitEnvelope(elapsed, safeDur)
 	if env > 0.001 then
 		local t = math.clamp(elapsed, 0, safeDur) * (ZORO_DURATION / safeDur)
-		-- Rapid counter-rotating sword-spin circles during 0.00-0.92s crouch
-		local spinEnv = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.14, 0.30))
-			* (1 - VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.82, 0.94)))
+		-- Beat 1 (0.00-0.90s): Rapid counter-rotating dual blade-spin oscillations (t * 22.0)
+		local spinEnv = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.06, 0.22))
+			* (1 - VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.80, 0.90)))
 			* env
 		if spinEnv > 0.001 then
-			local spinP = t * 18.0
-			addOsc(pose, "LeftShoulder", math.sin(spinP) * 40 * spinEnv, math.cos(spinP) * 18 * spinEnv, math.cos(spinP) * 32 * spinEnv)
-			addOsc(pose, "RightShoulder", -math.sin(spinP) * 40 * spinEnv, -math.cos(spinP) * 18 * spinEnv, math.cos(spinP) * 32 * spinEnv)
-			addOsc(pose, "LeftElbow", math.cos(spinP) * 24 * spinEnv, 0, 0)
-			addOsc(pose, "RightElbow", -math.cos(spinP) * 24 * spinEnv, 0, 0)
-			addOsc(pose, "LeftWrist", 0, 0, math.sin(spinP) * 24 * spinEnv)
-			addOsc(pose, "RightWrist", 0, 0, -math.sin(spinP) * 24 * spinEnv)
+			local spinP = t * 22.0
+			addOsc(pose, "LeftShoulder", math.sin(spinP) * 38 * spinEnv, math.cos(spinP) * 20 * spinEnv, math.cos(spinP) * 30 * spinEnv)
+			addOsc(pose, "RightShoulder", -math.sin(spinP) * 38 * spinEnv, -math.cos(spinP) * 20 * spinEnv, math.cos(spinP) * 30 * spinEnv)
+			addOsc(pose, "LeftWrist", math.cos(spinP) * 18 * spinEnv, 0, math.sin(spinP) * 36 * spinEnv)
+			addOsc(pose, "RightWrist", -math.cos(spinP) * 18 * spinEnv, 0, -math.sin(spinP) * 36 * spinEnv)
 		end
 
-		-- Continuous breathing/tension oscillation during dead-stop crouch & return
-		local breath = math.sin(t * 4.6) * 1.2 * env
+		-- Subtle taut combat breathing during dead-stop hold & recovery
+		local breath = math.sin(t * 4.8) * 1.15 * env
 		addOsc(pose, "Waist", breath, 0, 0)
-		addOsc(pose, "Neck", -breath * 0.75, 0, 0)
+		addOsc(pose, "Neck", -breath * 0.7, 0, 0)
 	end
 	return pose, hoverY, lungeZ
 end
@@ -2633,615 +2623,566 @@ local function playZoroVFX(ctx: any)
 	if not session then
 		return
 	end
+	-- Deterministic cleanup guarantee: zero leftover instances after 3.5s
+	task.delay(3.35, session.Teardown)
+
 	local folder = session.Folder
 	local scaleUnit = math.max(0.25, ctx.RigScale or 1)
 	local initRig = sampleRigOrigin(ctx)
-	local targetGround = resolveTargetGround(ctx, initRig.RootPos, initRig.FlatFwd, 16 * scaleUnit, 44)
+	local targetGround = resolveTargetGround(ctx, initRig.RootPos, initRig.FlatFwd, 15 * scaleUnit, 44)
+	local tier2Emerald = Color3.fromRGB(18, 245, 105)
 
-	local emeraldMain = Color3.fromRGB(18, 245, 105)
-	local emeraldBright = Color3.fromRGB(95, 255, 155)
-	local emeraldMist = Color3.fromRGB(225, 255, 238)
-	local emeraldDark = Color3.fromRGB(6, 88, 38)
-
-	-- Phase 1 (0.10-0.98s): Spinning blade cyclone card + emerald wind rings + sparks
-	local windSpawned = false
-	local windCleaned = false
-	local windRingL: BasePart? = nil
-	local windRingR: BasePart? = nil
-	local windSparkL: ParticleEmitter? = nil
-	local windSparkR: ParticleEmitter? = nil
-	local windLight: PointLight? = nil
-
-	-- Phase 2 (0.98-1.75s): 4-plane Detail_Zoro_DashWindStreak ribbon + Ptc_SpeedLines blitz
-	local blitzSpawned = false
-	local blitzCleaned = false
-	local speedLineAnchor: Part? = nil
-	local speedLineEm: ParticleEmitter? = nil
-	local ribbonStartAnchor: Part? = nil
-	local ribbonEndAnchor: Part? = nil
-	local dashBeams: { Beam } = {}
-	local blitzLight: PointLight? = nil
-
-	-- Phase 3 (1.85-2.65s): Iai katana sheathe click flash + crossed Canon_ZoroThreeBladeCross + 3 delayed slashes
-	local didSheatheFlash = false
-	local slash1Fired = false
-	local slash2Fired = false
-	local slash3Fired = false
-	local tornadoSpawned = false
-	local tornadoCleaned = false
-	local tornadoMesh: BasePart? = nil
-	local tornadoLight: PointLight? = nil
-	local tornadoSpin = 0
-
-	local function spawnDelayedSlashDetonation(rollDeg: number, dirOffsetYawRad: number)
-		local rotDir = (CFrame.Angles(0, dirOffsetYawRad, 0):VectorToWorldSpace(initRig.FlatFwd)).Unit
-		local strikeCenter = targetGround + Vector3.new(0, 2.8 * scaleUnit, 0)
-		local originPos = strikeCenter - rotDir * (9 * scaleUnit)
-		VFXToolkit.SpawnSakugaHitFlash(folder, strikeCenter, emeraldMain, 1.55 * scaleUnit)
-		VFXToolkit.SpawnSlashWave3D(folder, originPos, rotDir, {
-			WideWave = false,
-			Color = emeraldMain,
-			RimColor = emeraldMist,
-			Width = 14.0 * scaleUnit,
-			Range = 22 * scaleUnit,
-			RollDeg = rollDeg,
-			TravelSec = 0.36,
-			TextureId = VFXAssets.Textures.Beam_SlashRibbon,
-		})
-		VFXToolkit.EmitSpriteBurst(folder, strikeCenter, VFXAssets.Textures.Canon_ZoroThreeBladeCross, 4, {
-			Name = "ZoroThreeBladeCrossBurst",
-			Color = ColorSequence.new(emeraldMist, emeraldMain),
-			Size = NumberSequence.new(7.2 * scaleUnit, 12.2 * scaleUnit),
-			Speed = NumberRange.new(3 * scaleUnit, 10 * scaleUnit),
-			Lifetime = NumberRange.new(0.24, 0.42),
-			SpreadAngle = Vector2.new(120, 95),
-			LightEmission = 0.80,
-			Brightness = 4.0,
-		})
-		VFXToolkit.EmitSpriteBurst(folder, strikeCenter, VFXAssets.Textures.Ptc_ImpactStarBurst, 12, {
-			Name = "ZoroSlashStarBurst",
-			Color = ColorSequence.new(emeraldMist, emeraldMain),
-			Size = NumberSequence.new(4.5 * scaleUnit, 0),
-			Speed = NumberRange.new(12 * scaleUnit, 28 * scaleUnit),
-			Lifetime = NumberRange.new(0.20, 0.36),
-			SpreadAngle = Vector2.new(165, 165),
-			LightEmission = 0.80,
-			Brightness = 3.8,
-		})
+	-- Locate imported Roblox Studio VFX templates (100% StudioVFX.OP_Zoro — ZERO legacy VFXAssets or blocky Part clutter)
+	local assetsRoot = ReplicatedStorage:FindFirstChild("Assets")
+	local studioVfxRoot = if assetsRoot then assetsRoot:FindFirstChild("StudioVFX") else nil
+	local studioZoroFolder = if studioVfxRoot then studioVfxRoot:FindFirstChild("OP_Zoro") else nil
+	if not studioZoroFolder then
+		warn("[OP_Zoro] Missing ReplicatedStorage.Assets.StudioVFX.OP_Zoro folder! Cannot render StudioVFX.")
+		return
 	end
 
-	session.BindRenderStepped(function(elapsed: number, dt: number)
+	local requiredTemplates = {
+		"SlashSpinAura",
+		"DashTrailAndBurst",
+		"CrossSlashImpact",
+		"HakiLightningBurst",
+		"GroundCleaveCrater",
+	}
+	for _, tmplName in ipairs(requiredTemplates) do
+		local found = studioZoroFolder:FindFirstChild(tmplName)
+		if not (found and found:IsA("Model")) then
+			warn(string.format("[OP_Zoro] Missing StudioVFX Model template: ReplicatedStorage.Assets.StudioVFX.OP_Zoro.%s", tmplName))
+		end
+	end
+
+	local function cloneStudioTemplate(templateName: string, targetCF: CFrame, scaleMult: number?): Model?
+		if not folder.Parent or not studioZoroFolder then
+			return nil
+		end
+		local tmpl = studioZoroFolder:FindFirstChild(templateName)
+		if not tmpl or not tmpl:IsA("Model") then
+			warn(string.format("[OP_Zoro] Missing StudioVFX template '%s' in ReplicatedStorage.Assets.StudioVFX.OP_Zoro", templateName))
+			return nil
+		end
+		local clone = tmpl:Clone()
+		local origPivot = clone:GetPivot()
+		local s = (scaleMult or 1.0) * scaleUnit
+		for _, desc in ipairs(clone:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+				desc.CastShadow = false
+				desc.Massless = true
+				if desc ~= clone.PrimaryPart and desc.Size.Magnitude > 0.12 then
+					local rel = origPivot:ToObjectSpace(desc.CFrame)
+					local relRot = rel - rel.Position
+					desc.Size *= s
+					desc.CFrame = origPivot * CFrame.new(rel.Position * s) * relRot
+				end
+			elseif desc:IsA("ParticleEmitter") then
+				desc.Enabled = false
+				if math.abs(s - 1.0) > 0.05 then
+					local kps: { NumberSequenceKeypoint } = {}
+					for _, kp in ipairs(desc.Size.Keypoints) do
+						table.insert(kps, NumberSequenceKeypoint.new(kp.Time, kp.Value * s, kp.Envelope * s))
+					end
+					desc.Size = NumberSequence.new(kps)
+					desc.Speed = NumberRange.new(desc.Speed.Min * s, desc.Speed.Max * s)
+				end
+			end
+		end
+		clone:PivotTo(targetCF)
+		clone.Parent = folder
+		return clone
+	end
+
+	local function emitTemplateBurst(mdl: Model?, countScale: number?)
+		if not mdl then
+			return
+		end
+		local mult = countScale or 1.0
+		for _, desc in ipairs(mdl:GetDescendants()) do
+			if desc:IsA("ParticleEmitter") then
+				local baseCnt = tonumber(desc:GetAttribute("EmitCount")) or 8
+				local scaled = math.max(1, math.floor(baseCnt * mult + 0.5))
+				desc:Emit(math.clamp(scaled, 1, 18))
+			end
+		end
+	end
+
+	local function setTemplateContinuous(mdl: Model?, enabled: boolean)
+		if not mdl then
+			return
+		end
+		for _, desc in ipairs(mdl:GetDescendants()) do
+			if desc:IsA("ParticleEmitter") then
+				desc.Enabled = enabled
+				if enabled then
+					session.TrackEmitter(desc)
+				end
+			end
+		end
+	end
+
+	local function fadeTemplateMeshes(mdl: Model?, fadeDur: number)
+		if not mdl then
+			return
+		end
+		local ti = TweenInfo.new(fadeDur, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+		for _, desc in ipairs(mdl:GetDescendants()) do
+			if desc:IsA("BasePart") and desc ~= mdl.PrimaryPart and desc.Transparency < 1 then
+				TweenService:Create(desc, ti, { Transparency = 1 }):Play()
+			end
+		end
+	end
+
+	-- Discrete client-only impact frame (<= 67ms, guaranteed teardown)
+	local function fireLocalImpactFrame()
+		if not ctx.IsLocal then
+			return
+		end
+		local Lighting = game:GetService("Lighting")
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "Zoro_SanzenSekai_ImpactCC"
+		cc.Saturation = -1
+		cc.Contrast = -9
+		cc.Brightness = 0.16
+		cc.Parent = Lighting
+		session.TrackExternal(cc)
+
+		task.spawn(function()
+			RunService.RenderStepped:Wait()
+			RunService.RenderStepped:Wait()
+			if cc.Parent then
+				cc.Saturation = -1
+				cc.Contrast = 10
+				cc.Brightness = -0.06
+			end
+			RunService.RenderStepped:Wait()
+			RunService.RenderStepped:Wait()
+			if cc.Parent then
+				cc:Destroy()
+			end
+		end)
+	end
+
+	-- Beat 1 state (0.00-0.90s): Dual StudioVFX SlashSpinAura
+	local beat1Spawned = false
+	local beat1SecondPulse = false
+	local beat1Cleaned = false
+	local spinAuraL: Model? = nil
+	local spinAuraR: Model? = nil
+	local chargeLight: PointLight? = nil
+
+	-- Beat 2 state (0.90-1.55s): StudioVFX DashTrailAndBurst
+	local beat2Spawned = false
+	local beat2Cleaned = false
+	local dashLiveMdl: Model? = nil
+	local blitzLight: PointLight? = nil
+
+	-- Beat 3 state (1.55-1.75s): 3-Way StudioVFX CrossSlashImpact
+	local beat3Triggered = false
+
+	-- Beat 4 state (1.65-2.35s): StudioVFX HakiLightningBurst + GroundCleaveCrater
+	local beat4GroundSpawned = false
+	local beat4Pulse1 = false
+	local beat4Pulse2 = false
+	local beat4Pulse3 = false
+	local craterMdl: Model? = nil
+	local bladeHakiMdl: Model? = nil
+
+	-- Beat 5-6 state (2.35-3.10s): Sheathe pop, emitter stop & staggered MeshPart fade
+	local beat5Triggered = false
+	local beat6GlowFade = false
+	local beat6InkFade = false
+
+	local flatToTarget = Vector3.new(targetGround.X - initRig.RootPos.X, 0, targetGround.Z - initRig.RootPos.Z)
+	local dashDir = if flatToTarget.Magnitude > 0.1 then flatToTarget.Unit else initRig.FlatFwd
+	local backDir = -dashDir
+	local safeBackUp = safeUpForDir(backDir, initRig.FlatRight)
+
+	session.BindRenderStepped(function(elapsed: number, _dt: number)
 		local rig = sampleRigOrigin(ctx)
 		local lHandPos = samplePartPos(ctx, "LeftHand", rig, scaleUnit)
 		local rHandPos = samplePartPos(ctx, "RightHand", rig, scaleUnit)
+		local headPos = samplePartPos(ctx, "Head", rig, scaleUnit)
+		local torsoPos = samplePartPos(ctx, "UpperTorso", rig, scaleUnit)
+		local mouthPos = headPos + rig.FlatFwd * (0.52 * scaleUnit) - Vector3.new(0, 0.20 * scaleUnit, 0)
 
-		-- 0.10-0.98s: Spinning Detail_Zoro_SpinningBladeCyclone + emerald wind rings + ground Ptc_WindPressureRing
-		if elapsed >= 0.10 and elapsed <= 0.98 then
-			if not windSpawned then
-				windSpawned = true
-				local torsoPos = samplePartPos(ctx, "UpperTorso", rig, scaleUnit)
-				local cyclonePos = torsoPos + rig.FlatFwd * (2.2 * scaleUnit)
-				VFXToolkit.SpawnSakugaCard3D(
-					folder,
-					CFrame.lookAt(cyclonePos, cyclonePos + rig.FlatFwd, Vector3.yAxis),
-					VFXAssets.Textures.Detail_Zoro_SpinningBladeCyclone,
-					7.0 * scaleUnit,
-					7.0 * scaleUnit,
-					{
-						Name = "ZoroSpinningBladeCycloneCard",
-						Color = emeraldMain,
-						DeepRimColor = emeraldDark,
-						Brightness = 3.9,
-						StartScale = 1.0,
-						EndScale = 1.64,
-						SpinDegPerSec = 520,
-						LifeSec = 0.90,
-						StartTransparency = 0.02,
-					}
-				)
-				local floorUnderZoro = Vector3.new(rig.RootPos.X, resolveFloor(ctx, rig.RootPos) + 0.25 * scaleUnit, rig.RootPos.Z)
-				VFXToolkit.EmitSpriteBurst(folder, floorUnderZoro, VFXAssets.Textures.Ptc_WindPressureRing, 8, {
-					Name = "ZoroChargeWindPressure",
-					Color = ColorSequence.new(emeraldMist, emeraldMain),
-					Size = NumberSequence.new(4.5 * scaleUnit, 11.0 * scaleUnit),
-					Speed = NumberRange.new(4 * scaleUnit, 10 * scaleUnit),
-					Lifetime = NumberRange.new(0.45, 0.85),
-					SpreadAngle = Vector2.new(12, 12),
-					Orientation = Enum.ParticleOrientation.VelocityPerpendicular,
-					LightEmission = 0.78,
-					Brightness = 3.8,
-				})
-				local wL = VFXToolkit.SpawnVFXMesh(
-					folder,
-					"Mesh_ShockRing",
-					Vector3.new(4.2 * scaleUnit, 0.22 * scaleUnit, 4.2 * scaleUnit),
-					CFrame.new(lHandPos),
-					emeraldMain,
-					Enum.Material.Neon,
-					0.30
-				)
-				local wR = VFXToolkit.SpawnVFXMesh(
-					folder,
-					"Mesh_ShockRing",
-					Vector3.new(4.2 * scaleUnit, 0.22 * scaleUnit, 4.2 * scaleUnit),
-					CFrame.new(rHandPos),
-					emeraldBright,
-					Enum.Material.Neon,
-					0.30
-				)
-				windLight = session.TrackLight(makeSafePointLight(wL, emeraldMain, 16 * scaleUnit, 1.15))
-				windSparkL = session.TrackEmitter(makeContinuousEmitter(
-					wL,
-					"ZoroWindSparkL",
-					VFXAssets.Textures.Ptc_SparkStreak,
-					ColorSequence.new(emeraldMist, emeraldMain),
-					NumberSequence.new(0.9 * scaleUnit, 0),
-					24,
-					NumberRange.new(6 * scaleUnit, 14 * scaleUnit),
-					NumberRange.new(0.16, 0.30),
-					0.62,
-					Vector2.new(140, 140),
-					nil,
-					Enum.ParticleOrientation.VelocityParallel
-				))
-				windSparkR = session.TrackEmitter(makeContinuousEmitter(
-					wR,
-					"ZoroWindSparkR",
-					VFXAssets.Textures.Ptc_SparkStreak,
-					ColorSequence.new(emeraldMist, emeraldMain),
-					NumberSequence.new(0.9 * scaleUnit, 0),
-					24,
-					NumberRange.new(6 * scaleUnit, 14 * scaleUnit),
-					NumberRange.new(0.16, 0.30),
-					0.62,
-					Vector2.new(140, 140),
-					nil,
-					Enum.ParticleOrientation.VelocityParallel
-				))
-				windRingL = wL
-				windRingR = wR
+		-- ====================================================================
+		-- BEAT 1 (0.00s - 0.90s): Dual Spinning Blade Wind (SlashSpinAura)
+		-- ====================================================================
+		if elapsed >= 0.02 and elapsed <= 0.90 then
+			if not beat1Spawned then
+				beat1Spawned = true
+				local handFwdInit = CFrame.lookAt(Vector3.zero, initRig.FlatFwd, Vector3.yAxis)
+				spinAuraL = cloneStudioTemplate("SlashSpinAura", CFrame.new(lHandPos) * handFwdInit, 0.95)
+				spinAuraR = cloneStudioTemplate("SlashSpinAura", CFrame.new(rHandPos) * handFwdInit, 0.95)
+				setTemplateContinuous(spinAuraL, true)
+				setTemplateContinuous(spinAuraR, true)
+				emitTemplateBurst(spinAuraL, 0.65)
+				emitTemplateBurst(spinAuraR, 0.65)
+
+				if spinAuraL and spinAuraL.PrimaryPart then
+					chargeLight = session.TrackLight(makeSafePointLight(spinAuraL.PrimaryPart, tier2Emerald, 16 * scaleUnit, 1.30))
+				end
+
+				-- Subtle grounded wind ring pulse via StudioVFX GroundCleaveCrater
+				local floorPos = Vector3.new(rig.RootPos.X, resolveFloor(ctx, rig.RootPos) + 0.04, rig.RootPos.Z)
+				local floorPulse = cloneStudioTemplate("GroundCleaveCrater", CFrame.new(floorPos) * CFrame.Angles(0, initRig.Yaw, 0), 0.52)
+				if floorPulse then
+					emitTemplateBurst(floorPulse, 0.60)
+					fadeTemplateMeshes(floorPulse, 0.42)
+					Debris:AddItem(floorPulse, 0.55)
+				end
 			end
 
-			local rampA = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(elapsed, 0.10, 0.45))
-			local spinA = elapsed * 18.0
-			local ringSize = Vector3.new(4.8 * scaleUnit * rampA, 0.24 * scaleUnit, 4.8 * scaleUnit * rampA)
-			if windRingL and windRingL.Parent then
-				windRingL.Size = ringSize
-				windRingL.CFrame = CFrame.new(lHandPos) * CFrame.Angles(math.rad(68), spinA, math.rad(16))
-				windRingL.Transparency = lerpNum(0.70, 0.26, rampA)
+			if elapsed >= 0.46 and not beat1SecondPulse then
+				beat1SecondPulse = true
+				emitTemplateBurst(spinAuraL, 0.55)
+				emitTemplateBurst(spinAuraR, 0.55)
+				local floorPos = Vector3.new(rig.RootPos.X, resolveFloor(ctx, rig.RootPos) + 0.04, rig.RootPos.Z)
+				local floorPulse2 = cloneStudioTemplate("GroundCleaveCrater", CFrame.new(floorPos) * CFrame.Angles(0, initRig.Yaw, 0), 0.68)
+				if floorPulse2 then
+					emitTemplateBurst(floorPulse2, 0.60)
+					fadeTemplateMeshes(floorPulse2, 0.36)
+					Debris:AddItem(floorPulse2, 0.48)
+				end
 			end
-			if windRingR and windRingR.Parent then
-				windRingR.Size = ringSize
-				windRingR.CFrame = CFrame.new(rHandPos) * CFrame.Angles(math.rad(-68), -spinA, math.rad(-16))
-				windRingR.Transparency = lerpNum(0.70, 0.26, rampA)
+
+			local spinAngle = elapsed * 26.0
+			local handFwd = CFrame.lookAt(Vector3.zero, rig.FlatFwd, Vector3.yAxis)
+			if spinAuraL and spinAuraL.Parent then
+				spinAuraL:PivotTo(CFrame.new(lHandPos) * handFwd * CFrame.Angles(math.rad(78), spinAngle, math.rad(-14)))
 			end
-			if windLight then
-				windLight.Brightness = 1.15 * rampA
+			if spinAuraR and spinAuraR.Parent then
+				spinAuraR:PivotTo(CFrame.new(rHandPos) * handFwd * CFrame.Angles(math.rad(78), -spinAngle, math.rad(14)))
 			end
-		elseif windSpawned and not windCleaned then
-			windCleaned = true
-			if windSparkL then
-				windSparkL.Enabled = false
-			end
-			if windSparkR then
-				windSparkR.Enabled = false
-			end
-			if windLight then
-				windLight.Brightness = 0
-			end
-			if windRingL and windRingL.Parent then
-				windRingL.Transparency = 1
-			end
-			if windRingR and windRingR.Parent then
-				windRingR.Transparency = 1
+		elseif beat1Spawned and not beat1Cleaned then
+			beat1Cleaned = true
+			setTemplateContinuous(spinAuraL, false)
+			setTemplateContinuous(spinAuraR, false)
+			fadeTemplateMeshes(spinAuraL, 0.16)
+			fadeTemplateMeshes(spinAuraR, 0.16)
+			if chargeLight then
+				chargeLight.Brightness = 0
 			end
 		end
 
-		-- 0.98-1.75s: Blazing 4-plane Detail_Zoro_DashWindStreak ribbon + Ptc_SpeedLines blitz
-		if elapsed >= 0.98 and elapsed <= 1.75 then
-			if not blitzSpawned then
-				blitzSpawned = true
-				local backDir = -initRig.FlatFwd
-				local safeUp = safeUpForDir(backDir, initRig.FlatRight)
-				local sAnchor = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroSpeedLineAnchor",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.lookAt(rig.RootPos, rig.RootPos + backDir, safeUp) * CFrame.Angles(math.rad(-90), 0, 0),
-					emeraldMain,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				speedLineEm = session.TrackEmitter(makeContinuousEmitter(
-					sAnchor,
-					"ZoroBlitzSpeedLines",
-					VFXAssets.Textures.Ptc_SpeedLines,
-					ColorSequence.new(emeraldMist, emeraldMain),
-					NumberSequence.new(2.4 * scaleUnit, 0.4 * scaleUnit),
-					44,
-					NumberRange.new(28 * scaleUnit, 52 * scaleUnit),
-					NumberRange.new(0.16, 0.28),
-					0.64,
-					Vector2.new(18, 18),
-					nil,
-					Enum.ParticleOrientation.VelocityParallel
-				))
-
-				local dashStart = initRig.RootPos + Vector3.new(0, 2.4 * scaleUnit, 0) - initRig.FlatFwd * (2.0 * scaleUnit)
-				local dashEnd = targetGround + Vector3.new(0, 2.6 * scaleUnit, 0) + initRig.FlatFwd * (7.5 * scaleUnit)
-				local dashVec = dashEnd - dashStart
-				local dashDir = if dashVec.Magnitude > 0.05 then dashVec.Unit else initRig.FlatFwd
-				local dashSide = if math.abs(dashDir:Dot(Vector3.yAxis)) > 0.98 then initRig.FlatRight else dashDir:Cross(Vector3.yAxis).Unit
-				local dashUp = dashDir:Cross(dashSide).Unit
-
-				local rStart = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroRibbonStart",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(dashStart),
-					emeraldMain,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local rEnd = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroRibbonEnd",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(dashEnd),
-					emeraldMain,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				for _, deg in ipairs({ 0, 45, 90, 135 }) do
-					local rad = math.rad(deg)
-					local wDir = dashSide * math.cos(rad) + dashUp * math.sin(rad)
-					local basis = CFrame.fromMatrix(Vector3.zero, dashDir, wDir)
-					local rAtt0 = Instance.new("Attachment")
-					rAtt0.CFrame = basis
-					rAtt0.Parent = rStart
-					local rAtt1 = Instance.new("Attachment")
-					rAtt1.CFrame = basis
-					rAtt1.Parent = rEnd
-
-					local bm = session.TrackBeam(makeSafeBeam(
-						rStart,
-						"ZoroDashWindStreak_" .. tostring(deg),
-						rAtt0,
-						rAtt1,
-						VFXAssets.Textures.Detail_Zoro_DashWindStreak,
-						ColorSequence.new(emeraldMist, emeraldMain),
-						6.5 * scaleUnit,
-						6.5 * scaleUnit,
-						0.82,
-						NumberSequence.new(0.06),
-						14 * scaleUnit,
-						8.0,
-						0,
-						0,
-						4.2
-					))
-					bm.FaceCamera = false
-					bm.Segments = 4
-					table.insert(dashBeams, bm)
+		-- ====================================================================
+		-- BEAT 2 (0.90s - 1.55s): Horizontal Blitz Dash (DashTrailAndBurst)
+		-- ====================================================================
+		if elapsed >= 0.90 and elapsed <= 1.56 then
+			if not beat2Spawned then
+				beat2Spawned = true
+				local launchCF = CFrame.lookAt(rig.RootPos, rig.RootPos + dashDir, Vector3.yAxis)
+				local launchBurst = cloneStudioTemplate("DashTrailAndBurst", launchCF, 1.05)
+				emitTemplateBurst(launchBurst, 0.75)
+				if launchBurst then
+					Debris:AddItem(launchBurst, 0.85)
 				end
-				blitzLight = session.TrackLight(makeSafePointLight(sAnchor, emeraldMain, 20 * scaleUnit, 1.35))
 
-				speedLineAnchor = sAnchor
-				ribbonStartAnchor = rStart
-				ribbonEndAnchor = rEnd
-			end
-
-			local backDir = -initRig.FlatFwd
-			local safeUp = safeUpForDir(backDir, initRig.FlatRight)
-			if speedLineAnchor and speedLineAnchor.Parent then
-				speedLineAnchor.CFrame = CFrame.lookAt(rig.RootPos, rig.RootPos + backDir, safeUp) * CFrame.Angles(math.rad(-90), 0, 0)
-			end
-			if speedLineEm then
-				speedLineEm.Enabled = elapsed <= 1.42
-			end
-			local dashFade = VFXToolkit.SubProgress(elapsed, 1.45, 1.75)
-			local dashAlpha = lerpNum(0.06, 1, dashFade)
-			local dashWidth = 6.5 * scaleUnit * lerpNum(1.0, 0.35, dashFade)
-			for _, bm in ipairs(dashBeams) do
-				if bm.Parent then
-					bm.Width0 = dashWidth
-					bm.Width1 = dashWidth
-					bm.Transparency = NumberSequence.new(dashAlpha)
+				dashLiveMdl = cloneStudioTemplate("DashTrailAndBurst", CFrame.lookAt(torsoPos, torsoPos + backDir, safeBackUp), 0.95)
+				setTemplateContinuous(dashLiveMdl, true)
+				if dashLiveMdl and dashLiveMdl.PrimaryPart then
+					blitzLight = session.TrackLight(makeSafePointLight(dashLiveMdl.PrimaryPart, tier2Emerald, 20 * scaleUnit, 1.45))
 				end
 			end
-			if blitzLight then
-				blitzLight.Brightness = 1.35 * (1 - dashFade)
+
+			if dashLiveMdl and dashLiveMdl.Parent then
+				dashLiveMdl:PivotTo(CFrame.lookAt(torsoPos, torsoPos + backDir, safeBackUp))
 			end
-		elseif blitzSpawned and not blitzCleaned then
-			blitzCleaned = true
-			if speedLineEm then
-				speedLineEm.Enabled = false
+			if elapsed >= 1.48 then
+				setTemplateContinuous(dashLiveMdl, false)
 			end
-			for _, bm in ipairs(dashBeams) do
-				if bm.Parent then
-					bm.Enabled = false
-				end
-			end
+		elseif beat2Spawned and not beat2Cleaned then
+			beat2Cleaned = true
+			setTemplateContinuous(dashLiveMdl, false)
 			if blitzLight then
 				blitzLight.Brightness = 0
 			end
 		end
 
-		-- 1.85-2.65s: Crisp Iai katana sheathe click flash (1.88s) -> Triple-Blade detonation
-		if elapsed >= 1.88 and not didSheatheFlash then
-			didSheatheFlash = true
-			local torsoPos = samplePartPos(ctx, "UpperTorso", rig, scaleUnit)
-			local glintPos = torsoPos - rig.FlatRight * (0.9 * scaleUnit) + rig.FlatFwd * (0.8 * scaleUnit)
-			VFXToolkit.SpawnSakugaCard3D(
-				folder,
-				CFrame.lookAt(glintPos, glintPos + rig.FlatFwd, Vector3.yAxis),
-				VFXAssets.Textures.Detail_Zoro_SheatheClickFlash,
-				12 * scaleUnit,
-				12 * scaleUnit,
-				{
-					Name = "ZoroSheatheClickFlashCard",
-					Color = Color3.fromRGB(235, 255, 245),
-					DeepRimColor = emeraldMain,
-					Brightness = 4.4,
-					StartScale = 1.0,
-					EndScale = 1.67,
-					SpinDegPerSec = 14,
-					LifeSec = 0.55,
-					StartTransparency = 0.01,
-				}
-			)
-		end
-		if elapsed >= 1.94 and not slash1Fired then
-			slash1Fired = true
-			spawnDelayedSlashDetonation(28, math.rad(-22))
-		end
-		if elapsed >= 2.06 and not slash2Fired then
-			slash2Fired = true
-			spawnDelayedSlashDetonation(-36, math.rad(24))
-		end
-		if elapsed >= 2.18 and not slash3Fired then
-			slash3Fired = true
-			spawnDelayedSlashDetonation(85, 0)
-			VFXToolkit.SpawnSakugaCard3D(
-				folder,
-				CFrame.lookAt(
-					targetGround + Vector3.new(0, 8.5 * scaleUnit, 0),
-					targetGround + Vector3.new(0, 8.5 * scaleUnit, 0) + initRig.FlatFwd,
-					Vector3.yAxis
-				),
-				VFXAssets.Textures.Canon_ZoroThreeBladeCross,
-				22 * scaleUnit,
-				22 * scaleUnit,
-				{
-					Name = "ZoroThreeBladeCrossCard",
-					CrossPlanes = true,
-					Color = emeraldMain,
-					DeepRimColor = emeraldDark,
-					Brightness = 4.2,
-					StartScale = 1.0,
-					EndScale = 1.36,
-					SpinDegPerSec = 18,
-					LifeSec = 1.0,
-					StartTransparency = 0.02,
-				}
-			)
-			VFXToolkit.SpawnSakugaHitFlash(folder, targetGround + Vector3.new(0, 3.0 * scaleUnit, 0), emeraldMist, 2.2 * scaleUnit)
-			VFXToolkit.SpawnAnimeDetonation(folder, targetGround, {
-				Radius = 15 * scaleUnit,
-				PrimaryColor = emeraldMain,
-				SecondaryColor = emeraldDark,
-				LifeSec = 1.35,
-				RockCount = 8,
-				LightningCount = 0,
-				PlumeHeight = 27 * scaleUnit,
+		-- ====================================================================
+		-- BEAT 3 (1.55s - 1.75s): 3-Sword Cross-Slash Impact (CrossSlashImpact)
+		-- ====================================================================
+		if elapsed >= 1.55 and not beat3Triggered then
+			beat3Triggered = true
+			local impactCenter = targetGround + Vector3.new(0, 2.8 * scaleUnit, 0)
+
+			fireLocalImpactFrame()
+			VFXToolkit.CameraJuice({
+				Epicenter = impactCenter,
+				Tier = "Impact",
+				Intensity = 1.25,
+				Duration = 0.28,
+				FovPunch = 10,
+				IsLocal = ctx.IsLocal,
 			})
-			VFXToolkit.EmitSpriteBurst(folder, targetGround + Vector3.new(0, 3.2 * scaleUnit, 0), VFXAssets.Textures.Canon_ZoroThreeBladeCross, 6, {
-				Name = "ZoroThreeBladeCrossFinale",
-				Color = ColorSequence.new(emeraldMist, emeraldMain),
-				Size = NumberSequence.new(9.5 * scaleUnit, 15.0 * scaleUnit),
-				Speed = NumberRange.new(3 * scaleUnit, 9 * scaleUnit),
-				Lifetime = NumberRange.new(0.28, 0.48),
-				SpreadAngle = Vector2.new(140, 95),
-				LightEmission = 0.80,
-				Brightness = 4.0,
-			})
+
+			local slashSpecs = {
+				{ RollDeg = 38, YawRad = math.rad(-14), Delay = 0.00, BurstScale = 0.65 },
+				{ RollDeg = -38, YawRad = math.rad(14), Delay = 0.05, BurstScale = 0.35 },
+				{ RollDeg = 0, YawRad = 0, Delay = 0.10, BurstScale = 0.35 },
+			}
+			for _, sc in ipairs(slashSpecs) do
+				task.delay(sc.Delay, function()
+					if not folder.Parent then
+						return
+					end
+					local rotDir = (CFrame.Angles(0, sc.YawRad, 0):VectorToWorldSpace(dashDir)).Unit
+					local startPos = impactCenter - rotDir * (7.5 * scaleUnit)
+					local endPos = impactCenter + rotDir * (12.5 * scaleUnit)
+					local startCF = CFrame.lookAt(startPos, startPos + rotDir, Vector3.yAxis) * CFrame.Angles(0, 0, math.rad(sc.RollDeg))
+					local endCF = CFrame.lookAt(endPos, endPos + rotDir, Vector3.yAxis) * CFrame.Angles(0, 0, math.rad(sc.RollDeg))
+
+					local slashMdl = cloneStudioTemplate("CrossSlashImpact", startCF, 1.15)
+					if slashMdl then
+						emitTemplateBurst(slashMdl, sc.BurstScale)
+						local travelTI = TweenInfo.new(0.48, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+						for _, desc in ipairs(slashMdl:GetDescendants()) do
+							if desc:IsA("BasePart") and desc ~= slashMdl.PrimaryPart then
+								local relOff = startCF:ToObjectSpace(desc.CFrame)
+								TweenService:Create(desc, travelTI, {
+									CFrame = endCF * relOff,
+									Size = desc.Size * Vector3.new(0.65, 1.38, 1.28),
+									Transparency = 1,
+								}):Play()
+							end
+						end
+						Debris:AddItem(slashMdl, 0.85)
+					end
+				end)
+			end
 		end
 
-		-- 2.18-2.85s: Emerald Mesh_VortexTornado sword-wind burst over target
-		if elapsed >= 2.18 and elapsed <= 2.85 then
-			if not tornadoSpawned then
-				tornadoSpawned = true
-				local tMesh = VFXToolkit.SpawnVFXMesh(
-					folder,
-					"Mesh_VortexTornado",
-					Vector3.new(6 * scaleUnit, 10 * scaleUnit, 6 * scaleUnit),
-					CFrame.new(targetGround.X, targetGround.Y + 5 * scaleUnit, targetGround.Z),
-					emeraldMain,
-					Enum.Material.Neon,
-					0.32
-				)
-				tornadoLight = session.TrackLight(makeSafePointLight(tMesh, emeraldMain, 24 * scaleUnit, 1.30))
-				tornadoMesh = tMesh
+		-- ====================================================================
+		-- BEAT 4 (1.65s - 2.35s): Conqueror's Haki Lightning & Cleaved Ground
+		-- ====================================================================
+		if elapsed >= 1.65 and not beat4GroundSpawned then
+			beat4GroundSpawned = true
+			local floorY = resolveFloor(ctx, targetGround) + 0.04
+			local craterCF = CFrame.new(targetGround.X, floorY, targetGround.Z) * CFrame.Angles(0, initRig.Yaw, 0)
+
+			craterMdl = cloneStudioTemplate("GroundCleaveCrater", craterCF, 1.15)
+			if craterMdl then
+				emitTemplateBurst(craterMdl, 0.85)
+				local popTI = TweenInfo.new(0.32, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+				for _, desc in ipairs(craterMdl:GetDescendants()) do
+					if desc:IsA("BasePart") and desc ~= craterMdl.PrimaryPart then
+						local finalSz = desc.Size
+						desc.Size = finalSz * Vector3.new(0.25, 0.40, 0.25)
+						TweenService:Create(desc, popTI, { Size = finalSz }):Play()
+					end
+				end
 			end
 
-			tornadoSpin += dt * 16.0
-			local tU = VFXToolkit.SubProgress(elapsed, 2.18, 2.85)
-			local growA = easeOutCubic(VFXToolkit.SubProgress(tU, 0, 0.30))
-			local fadeA = VFXToolkit.SubProgress(tU, 0.45, 1.0)
-			local curW = lerpNum(6.5, 16.5, growA) * scaleUnit
-			local curH = lerpNum(10.0, 22.0, growA) * scaleUnit
-			if tornadoMesh and tornadoMesh.Parent then
-				tornadoMesh.Size = Vector3.new(curW, curH, curW)
-				tornadoMesh.CFrame = CFrame.new(targetGround.X, targetGround.Y + curH * 0.5, targetGround.Z)
-					* CFrame.Angles(0, tornadoSpin, 0)
-				tornadoMesh.Transparency = lerpNum(0.28, 1, fadeA)
+			-- Continuous HakiLightningBurst crackling off Zoro's blades
+			bladeHakiMdl = cloneStudioTemplate("HakiLightningBurst", CFrame.new(lHandPos:Lerp(rHandPos, 0.5)), 0.68)
+			setTemplateContinuous(bladeHakiMdl, true)
+		end
+
+		if bladeHakiMdl and bladeHakiMdl.Parent and elapsed <= 2.35 then
+			bladeHakiMdl:PivotTo(CFrame.new(lHandPos:Lerp(rHandPos, 0.5)))
+		end
+
+		local function fireConquerorHakiPulse(intensity: number)
+			local impactCenter = targetGround + Vector3.new(0, 2.5 * scaleUnit, 0)
+			local burstMdl = cloneStudioTemplate(
+				"HakiLightningBurst",
+				CFrame.lookAt(impactCenter, impactCenter + dashDir, Vector3.yAxis),
+				1.05 * intensity
+			)
+			emitTemplateBurst(burstMdl, 0.80 * intensity)
+			if burstMdl then
+				Debris:AddItem(burstMdl, 0.72)
 			end
-			if tornadoLight then
-				tornadoLight.Brightness = 1.30 * (1 - fadeA)
+		end
+
+		if elapsed >= 1.66 and not beat4Pulse1 then
+			beat4Pulse1 = true
+			fireConquerorHakiPulse(1.10)
+		end
+		if elapsed >= 1.90 and not beat4Pulse2 then
+			beat4Pulse2 = true
+			fireConquerorHakiPulse(0.95)
+		end
+		if elapsed >= 2.12 and not beat4Pulse3 then
+			beat4Pulse3 = true
+			fireConquerorHakiPulse(0.80)
+		end
+
+		-- ====================================================================
+		-- BEAT 5-6 (2.35s - 3.10s): Sheathe Pop, Emitter Stop & Mesh Fade
+		-- ====================================================================
+		if elapsed >= 2.35 and not beat5Triggered then
+			beat5Triggered = true
+			setTemplateContinuous(bladeHakiMdl, false)
+			for _, desc in ipairs(folder:GetDescendants()) do
+				if desc:IsA("ParticleEmitter") then
+					desc.Enabled = false
+				end
 			end
-		elseif tornadoSpawned and not tornadoCleaned then
-			tornadoCleaned = true
-			if tornadoLight then
-				tornadoLight.Brightness = 0
+
+			local clickPos = rHandPos:Lerp(mouthPos, 0.45)
+			local clickMdl = cloneStudioTemplate("SlashSpinAura", CFrame.new(clickPos), 0.38)
+			if clickMdl then
+				for _, d in ipairs(clickMdl:GetDescendants()) do
+					if d:IsA("BasePart") and d ~= clickMdl.PrimaryPart then
+						d.Transparency = 1
+					end
+				end
+				emitTemplateBurst(clickMdl, 0.45)
+				Debris:AddItem(clickMdl, 0.45)
 			end
-			if tornadoMesh and tornadoMesh.Parent then
-				tornadoMesh.Transparency = 1
+		end
+
+		if elapsed >= 2.58 and not beat6GlowFade then
+			beat6GlowFade = true
+			setTemplateContinuous(bladeHakiMdl, false)
+			-- Tier 3A: Fade emissive emerald & violet crater rings first (Exponential)
+			if craterMdl then
+				local glowTI = TweenInfo.new(0.28, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+				for _, desc in ipairs(craterMdl:GetDescendants()) do
+					if desc:IsA("BasePart") and (desc.Name == "CraterEmeraldRing" or desc.Name == "CraterVioletShock") then
+						TweenService:Create(desc, glowTI, { Transparency = 1 }):Play()
+					end
+				end
+			end
+		end
+
+		if elapsed >= 2.76 and not beat6InkFade then
+			beat6InkFade = true
+			-- Tier 3B: Fade pitch-black ink crater ring + any remaining MeshParts (Exponential)
+			local inkTI = TweenInfo.new(0.30, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+			for _, desc in ipairs(folder:GetDescendants()) do
+				if desc:IsA("MeshPart") and desc.Transparency < 1 then
+					TweenService:Create(desc, inkTI, { Transparency = 1 }):Play()
+				end
 			end
 		end
 	end)
 end
 
 -- ============================================================================
--- 4. OP_Zoro_Evo (King of Hell: Dragon Damnation, Duration = 3.60s)
+-- 4. OP_Zoro_Evo (King of Hell: Zoro vs King Blitz Climax, Duration = 3.60s)
+-- 100% StudioVFX.OP_Zoro_Evo (VFX Studio + Flipdeck) — NEGATIVE recoilZ = FORWARD!
 -- ============================================================================
 local ZORO_EVO_DURATION = 3.60
 
+local function zoroEaseOutExp(t: number): number
+	local c = clamp01(t)
+	if c >= 1 then
+		return 1
+	end
+	return 1 - math.pow(2, -10 * c)
+end
+
 local ZORO_EVO_KFS: { PoseKeyframe } = {
 	{
-		-- 0.00-1.05s: Dark menacing stance, arms pulled wide back coiling Enma (Shoulders Z = ±78, X = -28, Waist Y = -38)
+		-- F0..F13 (0.00s..0.45s): Beat 0 Iaijutsu Low Crouch & 3-Sword Haki Ignition
 		Time = 0.00,
 		HoverY = 0,
-		LungeZ = 0.25,
+		LungeZ = 0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.34, 0),
-			Waist = Vector3.new(-16, -38, 0),
-			Neck = Vector3.new(14, 34, 0),
-			LeftShoulder = Vector3.new(-28, -14, -78),
-			RightShoulder = Vector3.new(-28, 14, 78),
-			LeftElbow = Vector3.new(32, 0, 0),
-			RightElbow = Vector3.new(32, 0, 0),
-			LeftWrist = Vector3.new(-8, 0, -24),
-			RightWrist = Vector3.new(-8, 0, 24),
-			LeftHip = Vector3.new(30, 12, -12),
-			RightHip = Vector3.new(-18, -12, 12),
-			LeftKnee = Vector3.new(-38, 0, 0),
-			RightKnee = Vector3.new(-28, 0, 0),
+			RootPos = Vector3.new(0, -0.55, 0),
+			Root = Vector3.new(-26, -34, 0),
+			Waist = Vector3.new(-24, -22, 0),
+			Neck = Vector3.new(22, 48, 0),
+			LeftShoulder = Vector3.new(42, 44, -18),
+			LeftElbow = Vector3.new(76, 0, 0),
+			RightShoulder = Vector3.new(28, -36, 48),
+			RightElbow = Vector3.new(84, 0, 0),
+			LeftHip = Vector3.new(62, 12, -14),
+			LeftKnee = Vector3.new(-104, 0, 0),
+			RightHip = Vector3.new(-24, -10, 14),
+			RightKnee = Vector3.new(-54, 0, 0),
 		}),
 	},
 	{
+		-- F13..F31 (0.45s..1.05s): Beat 1 Aura Coil (+0.6 tiny backward coil) & Compression
 		Time = 1.05,
 		HoverY = 0,
-		LungeZ = 0.55,
+		LungeZ = 0.6,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.42, 0),
-			Waist = Vector3.new(-18, -38, 0),
-			Neck = Vector3.new(16, 36, 0),
-			LeftShoulder = Vector3.new(-28, -18, -78),
-			RightShoulder = Vector3.new(-28, 18, 78),
-			LeftElbow = Vector3.new(38, 0, 0),
-			RightElbow = Vector3.new(38, 0, 0),
-			LeftWrist = Vector3.new(-12, 0, -26),
-			RightWrist = Vector3.new(-12, 0, 26),
-			LeftHip = Vector3.new(34, 12, -12),
-			RightHip = Vector3.new(-20, -12, 12),
-			LeftKnee = Vector3.new(-44, 0, 0),
-			RightKnee = Vector3.new(-32, 0, 0),
+			RootPos = Vector3.new(0, -0.55, 0),
+			Root = Vector3.new(-26, -34, 0),
+			Waist = Vector3.new(-24, -22, 0),
+			Neck = Vector3.new(22, 48, 0),
+			LeftShoulder = Vector3.new(42, 44, -18),
+			LeftElbow = Vector3.new(76, 0, 0),
+			RightShoulder = Vector3.new(28, -36, 48),
+			RightElbow = Vector3.new(84, 0, 0),
+			LeftHip = Vector3.new(62, 12, -14),
+			LeftKnee = Vector3.new(-104, 0, 0),
+			RightHip = Vector3.new(-24, -10, 14),
+			RightKnee = Vector3.new(-54, 0, 0),
 		}),
 	},
 	{
-		-- 1.05-1.65s: Aerial leap to HoverY = +4.2, LungeZ = -1.6 raising swords overhead
-		Time = 1.65,
-		HoverY = 4.2,
-		LungeZ = -1.6,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			Waist = Vector3.new(10, -34, 0),
-			Neck = Vector3.new(-8, 28, 0),
-			LeftShoulder = Vector3.new(142, -18, -22),
-			RightShoulder = Vector3.new(142, 18, 22),
-			LeftElbow = Vector3.new(44, 0, 0),
-			RightElbow = Vector3.new(44, 0, 0),
-			LeftWrist = Vector3.new(14, 0, -16),
-			RightWrist = Vector3.new(14, 0, 16),
-			LeftHip = Vector3.new(38, 8, -8),
-			RightHip = Vector3.new(12, -8, 8),
-			LeftKnee = Vector3.new(-58, 0, 0),
-			RightKnee = Vector3.new(-22, 0, 0),
-		}),
-	},
-	{
-		-- 1.65-2.25s: Ferocious diving slash (HoverY: +4.2 -> 0.2, LungeZ: -1.6 -> -4.8, Waist Y: -38 -> +48, Waist X = -26, Neck X = +20)
-		Time = 1.98,
-		HoverY = 1.8,
-		LungeZ = -3.6,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.22, 0),
-			Waist = Vector3.new(-26, 20, 0),
-			Neck = Vector3.new(20, -16, 0),
-			LeftShoulder = Vector3.new(54, 16, -68),
-			RightShoulder = Vector3.new(50, -16, 68),
-			LeftElbow = Vector3.new(22, 0, 0),
-			RightElbow = Vector3.new(22, 0, 0),
-			LeftWrist = Vector3.new(-24, 0, -24),
-			RightWrist = Vector3.new(-24, 0, 24),
-			LeftHip = Vector3.new(36, 10, -10),
-			RightHip = Vector3.new(-22, -10, 10),
-			LeftKnee = Vector3.new(-42, 0, 0),
-			RightKnee = Vector3.new(-24, 0, 0),
-		}),
-	},
-	{
-		Time = 2.25,
-		HoverY = 0.2,
-		LungeZ = -4.8,
-		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.44, 0),
-			Waist = Vector3.new(-26, 48, 0),
-			Neck = Vector3.new(20, -40, 0),
-			LeftShoulder = Vector3.new(28, 22, -74),
-			RightShoulder = Vector3.new(24, -22, 74),
-			LeftElbow = Vector3.new(20, 0, 0),
-			RightElbow = Vector3.new(20, 0, 0),
-			LeftWrist = Vector3.new(-22, 0, -24),
-			RightWrist = Vector3.new(-22, 0, 24),
-			LeftHip = Vector3.new(44, 10, -12),
-			RightHip = Vector3.new(-22, -10, 12),
-			LeftKnee = Vector3.new(-48, 0, 0),
-			RightKnee = Vector3.new(-32, 0, 0),
-		}),
-	},
-	{
-		-- 2.25-3.60s: King of Hell sword-shake stance -> neutral
-		Time = 2.65,
+		-- F31..F42 (1.05s..1.40s): Beat 2 FORWARD Blitz Dash Through Target (NEGATIVE LungeZ = FORWARD!)
+		Time = 1.40,
 		HoverY = 0,
-		LungeZ = -4.2,
+		LungeZ = -26.0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.22, 0),
-			Waist = Vector3.new(-10, 24, 0),
-			Neck = Vector3.new(8, -22, 0),
-			LeftShoulder = Vector3.new(10, -12, -52),
-			RightShoulder = Vector3.new(12, 12, 52),
-			LeftElbow = Vector3.new(30, 0, 0),
-			RightElbow = Vector3.new(30, 0, 0),
-			LeftWrist = Vector3.new(-12, 0, -26),
-			RightWrist = Vector3.new(-12, 0, 26),
-			LeftHip = Vector3.new(24, 8, -8),
-			RightHip = Vector3.new(-14, -8, 8),
-			LeftKnee = Vector3.new(-28, 0, 0),
-			RightKnee = Vector3.new(-22, 0, 0),
+			RootPos = Vector3.new(0, -0.35, 0),
+			Root = Vector3.new(-32, 24, 0),
+			Waist = Vector3.new(-26, 44, 0),
+			Neck = Vector3.new(18, -28, 0),
+			LeftShoulder = Vector3.new(-38, -20, -64),
+			LeftElbow = Vector3.new(24, 0, 0),
+			RightShoulder = Vector3.new(-38, 20, 64),
+			RightElbow = Vector3.new(24, 0, 0),
+			LeftHip = Vector3.new(48, 10, -10),
+			LeftKnee = Vector3.new(-68, 0, 0),
+			RightHip = Vector3.new(-28, -10, 10),
+			RightKnee = Vector3.new(-36, 0, 0),
 		}),
 	},
 	{
-		Time = 3.12,
+		-- F42..F61 (1.40s..2.05s): Beat 3 Back-Turned Sheathe Behind Target
+		Time = 1.95,
 		HoverY = 0,
-		LungeZ = -1.2,
+		LungeZ = -26.0,
 		Pose = VFXToolkit.BuildPoseFromDeg({
-			RootPos = Vector3.new(0, -0.06, 0),
-			Waist = Vector3.new(-4, 8, 0),
-			Neck = Vector3.new(3, -8, 0),
-			LeftShoulder = Vector3.new(4, -6, -24),
-			RightShoulder = Vector3.new(4, 6, 24),
-			LeftElbow = Vector3.new(20, 0, 0),
-			RightElbow = Vector3.new(20, 0, 0),
-			LeftHip = Vector3.new(8, 4, -4),
+			RootPos = Vector3.new(0, -0.05, 0),
+			Root = Vector3.new(0, 180, 0),
+			Waist = Vector3.new(0, -12, 0),
+			Neck = Vector3.new(4, 18, 0),
+			LeftShoulder = Vector3.new(26, 18, -14),
+			LeftElbow = Vector3.new(68, 0, 0),
+			RightShoulder = Vector3.new(26, -18, 14),
+			RightElbow = Vector3.new(68, 0, 0),
+			LeftHip = Vector3.new(6, 4, -4),
+			LeftKnee = Vector3.new(-8, 0, 0),
 			RightHip = Vector3.new(-4, -4, 4),
-			LeftKnee = Vector3.new(-10, 0, 0),
 			RightKnee = Vector3.new(-8, 0, 0),
 		}),
 	},
 	{
+		-- F61..F78 (2.05s..2.60s): Beat 4 Motionless Back-Turned Climax Pose
+		Time = 2.60,
+		HoverY = 0,
+		LungeZ = -26.0,
+		Pose = VFXToolkit.BuildPoseFromDeg({
+			RootPos = Vector3.new(0, -0.05, 0),
+			Root = Vector3.new(0, 180, 0),
+			Waist = Vector3.new(0, -12, 0),
+			Neck = Vector3.new(4, 18, 0),
+			LeftShoulder = Vector3.new(18, 12, -10),
+			LeftElbow = Vector3.new(44, 0, 0),
+			RightShoulder = Vector3.new(18, -12, 10),
+			RightElbow = Vector3.new(44, 0, 0),
+			LeftHip = Vector3.new(6, 4, -4),
+			LeftKnee = Vector3.new(-8, 0, 0),
+			RightHip = Vector3.new(-4, -4, 4),
+			RightKnee = Vector3.new(-8, 0, 0),
+		}),
+	},
+	{
+		-- F78..F108 (2.60s..3.60s): Beat 5 Return & Idle Recovery
 		Time = 3.60,
 		HoverY = 0,
 		LungeZ = 0,
@@ -3252,804 +3193,732 @@ local ZORO_EVO_KFS: { PoseKeyframe } = {
 local function computeZoroEvoPose(_unitId: string, elapsed: number, dur: number, rigScale: number): (R15SkillPose, number, number)
 	local scaleUnit = math.max(0.25, rigScale)
 	local safeDur = math.max(0.1, dur)
-	local pose, hoverY, lungeZ = evaluateScaledTimeline(ZORO_EVO_KFS, ZORO_EVO_DURATION, elapsed, safeDur, scaleUnit)
+	local pose, _hoverY, recoilZ = evaluateScaledTimeline(ZORO_EVO_KFS, ZORO_EVO_DURATION, elapsed, safeDur, scaleUnit)
 	local env = entryExitEnvelope(elapsed, safeDur)
-
 	local t = math.clamp(elapsed, 0, safeDur) * (ZORO_EVO_DURATION / safeDur)
-	-- Continuous 360-deg Root.Y spinning windup during aerial leap (1.05-1.65s) without shortest-path CFrame:Lerp collapse
-	if t >= 1.05 and t <= 1.65 then
-		local spinA = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 1.05, 1.65))
-		pose.Root = pose.Root * CFrame.Angles(0, math.rad(360 * spinA), 0)
+
+	-- Strictly grounded high-speed dash: HoverY = 0 throughout
+	local hoverY = 0
+
+	-- CRITICAL ENGINE SIGN: NEGATIVE recoilZ moves Zoro FORWARD past the target!
+	if t >= 1.05 and t <= 1.40 then
+		local dashU = VFXToolkit.SubProgress(t, 1.05, 1.33)
+		recoilZ = lerpNum(0.6, -26.0, zoroEaseOutExp(dashU)) * scaleUnit
+	elseif t > 1.40 and t <= 2.60 then
+		recoilZ = -26.0 * scaleUnit
 	end
 
-	if env > 0.001 then
-		-- King of Hell sword-shake flick (2.42-2.80s) + living aura tension
-		local shakeEnv = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 2.38, 2.48))
-			* (1 - VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 2.74, 2.90)))
+	-- Beat 1 wrist/elbow micro-tremor (0.45s..0.80s), then dead-still lock (0.80s..1.05s)
+	if env > 0.001 and t >= 0.45 and t <= 0.80 then
+		local shakeEnv = VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.45, 0.55))
+			* (1 - VFXToolkit.SmootherStep(VFXToolkit.SubProgress(t, 0.72, 0.80)))
 			* env
-		local breath = math.sin(t * 4.8) * 1.2 * env
-		addOsc(pose, "Waist", breath, 0, 0)
-		addOsc(pose, "Neck", -breath * 0.7, 0, 0)
 		if shakeEnv > 0.001 then
-			local flick = math.sin(t * 32.0) * 14 * shakeEnv
-			addOsc(pose, "LeftWrist", flick, 0, flick * 0.6)
-			addOsc(pose, "RightWrist", flick, 0, -flick * 0.6)
-			addOsc(pose, "LeftElbow", flick * 0.4, 0, 0)
-			addOsc(pose, "RightElbow", flick * 0.4, 0, 0)
+			local tremor = math.sin(t * 36.0) * 8 * shakeEnv
+			addOsc(pose, "LeftWrist", tremor, 0, tremor * 0.5)
+			addOsc(pose, "RightWrist", tremor, 0, -tremor * 0.5)
+			addOsc(pose, "LeftElbow", tremor * 0.4, 0, 0)
+			addOsc(pose, "RightElbow", tremor * 0.4, 0, 0)
 		end
 	end
 
-	return pose, hoverY, lungeZ
+	return pose, hoverY, recoilZ
 end
 
 local function playZoroEvoVFX(ctx: any)
-	local session = createSkillSession(ctx, "OP_Zoro_Evo_KingOfHellDragonDamnationVFX", ZORO_EVO_DURATION)
+	local assetsRoot = ReplicatedStorage:FindFirstChild("Assets")
+	local studioVfxRoot = if assetsRoot then assetsRoot:FindFirstChild("StudioVFX") else nil
+	local studioZoroEvo = if studioVfxRoot then studioVfxRoot:FindFirstChild("OP_Zoro_Evo") else nil
+	if not studioZoroEvo then
+		warn("[OP_Zoro_Evo] Missing ReplicatedStorage.Assets.StudioVFX.OP_Zoro_Evo folder!")
+		return
+	end
+
+	local session = createSkillSession(ctx, "OP_Zoro_Evo_ZoroVsKingClimaxVFX", ZORO_EVO_DURATION)
 	if not session then
 		return
 	end
 	local folder = session.Folder
+	Debris:AddItem(folder, ZORO_EVO_DURATION + 1.5)
+
 	local scaleUnit = math.max(0.25, ctx.RigScale or 1)
 	local initRig = sampleRigOrigin(ctx)
-	local targetGround = resolveTargetGround(ctx, initRig.RootPos, initRig.FlatFwd, 18 * scaleUnit, 48)
+	local casterGroundY = resolveFloor(ctx, initRig.RootPos) + 0.04
+	local targetGround = resolveTargetGround(ctx, initRig.RootPos, initRig.FlatFwd, 14 * scaleUnit, 24 * scaleUnit)
+	local targetGroundPos = Vector3.new(targetGround.X, resolveFloor(ctx, targetGround) + 0.04, targetGround.Z)
 
-	local hellfireEmerald = Color3.fromRGB(8, 128, 48)
-	local hellfireBright = Color3.fromRGB(22, 255, 95)
-	local dragonEmerald = Color3.fromRGB(12, 210, 82)
-	local pitchBlack = Color3.fromRGB(5, 5, 8)
-	local hakiCrimson = Color3.fromRGB(240, 20, 42)
+	-- Anime Reference Palette (Zoro vs King)
+	local CoreWhite = Color3.fromRGB(255, 255, 255)
+	local CoreMint = Color3.fromRGB(168, 255, 221)
+	local Emerald = Color3.fromRGB(48, 218, 98)
+	local FieryGold = Color3.fromRGB(255, 184, 51)
+	local FieryRed = Color3.fromRGB(216, 40, 40)
+	local HakiBlack = Color3.fromRGB(11, 9, 16)
 
-	-- Phase 1 (0.05-2.80s): Dual-layer vertical Detail_ZoroEvo_EnmaHellfireAura sheath + Haki arcs + Highlight
-	local auraSpawned = false
-	local auraCleaned = false
-	local torsoAuraAnchor: Part? = nil
-	local sheathBotAnchor: Part? = nil
-	local sheathTopAnchor: Part? = nil
-	local sheathOuterBeams: { Beam } = {}
-	local sheathInnerBeams: { Beam } = {}
-	local handFlameAnchorL: Part? = nil
-	local handFlameAnchorR: Part? = nil
-	local torsoHellfireEm: ParticleEmitter? = nil
-	local handFlameEmL: ParticleEmitter? = nil
-	local handFlameEmR: ParticleEmitter? = nil
-	local blackFlashEm: ParticleEmitter? = nil
-	local rigHL: Highlight? = nil
-	local auraLight: PointLight? = nil
-	local nextHakiArcClock = 0.14
+	local auraTmpl = studioZoroEvo:FindFirstChild("HakiBladeAura")
+	local blitzTmpl = studioZoroEvo:FindFirstChild("EmeraldLaserBlitz")
+	local climaxTmpl = studioZoroEvo:FindFirstChild("ClimaxDetonation")
 
-	-- Phase 2 (1.15-2.45s): 4-plane Detail_ZoroEvo_DragonTornadoCoil column + Mesh_DragonHead + Canon_ZoroHellfireDragon dive card
-	local tornadoColSpawned = false
-	local tornadoColCleaned = false
-	local tornadoColStartAnchor: Part? = nil
-	local tornadoColEndAnchor: Part? = nil
-	local tornadoColBeams: { Beam } = {}
-	local didHellfireDiveCard = false
-	local dragonSpawned = false
-	local dragonCleaned = false
-	local dragonHead: BasePart? = nil
-	local dragonHL: Highlight? = nil
-	local dragonLight: PointLight? = nil
-	local dragonFlameEm: ParticleEmitter? = nil
-	local dragonTailAnchor: Part? = nil
-	local dragonHeadTrailAnchor: Part? = nil
-	local dragonSpiralA: Beam? = nil
-	local dragonSpiralB: Beam? = nil
-	local dragonStartPos = initRig.RootPos + Vector3.new(0, 8.5 * scaleUnit, 0) - initRig.FlatFwd * (2.0 * scaleUnit)
-	local dragonEndPos = targetGround + Vector3.new(0, 2.2 * scaleUnit, 0) + initRig.FlatFwd * (18.0 * scaleUnit)
-	local dragonDiveVec = dragonEndPos - dragonStartPos
-	local dragonDiveDir = if dragonDiveVec.Magnitude > 0.05 then dragonDiveVec.Unit else initRig.FlatFwd
+	local FEATHERED_BEAM_TRANS = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.15, 0),
+		NumberSequenceKeypoint.new(0.85, 0),
+		NumberSequenceKeypoint.new(1, 1),
+	})
 
-	-- Phase 3 (2.25-3.25s impact): 38-stud Detail_ZoroEvo_GroundCleaveScars + 8 Haki pillars + crimson-emerald climax detonation
-	local didDragonImpact = false
+	local function normalizeInstance(inst: Instance)
+		local function fixPart(p: BasePart)
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Massless = true
+		end
+		if inst:IsA("BasePart") then
+			fixPart(inst)
+		end
+		for _, desc in ipairs(inst:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				fixPart(desc)
+			elseif desc:IsA("ParticleEmitter") then
+				desc.Enabled = false
+			elseif desc:IsA("Trail") then
+				desc.Enabled = false
+			end
+		end
+	end
+
+	local function makeZeroAnchor(name: string, cf: CFrame): (Part, Attachment)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = Vector3.new(0.2, 0.2, 0.2)
+		p.Transparency = 1
+		p.CFrame = cf
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Massless = true
+		p.Parent = folder
+		local att = Instance.new("Attachment")
+		att.Position = Vector3.zero
+		att.Parent = p
+		return p, att
+	end
+
+	local function cloneEmitterFrom(parentFolder: Instance?, containerName: string, groupName: string, emName: string, targetAtt: Attachment): ParticleEmitter?
+		if not parentFolder then
+			return nil
+		end
+		local container = parentFolder:FindFirstChild(containerName)
+		local grp = if container then container:FindFirstChild(groupName) else nil
+		local src = if grp then grp:FindFirstChild(emName) else nil
+		if src and src:IsA("ParticleEmitter") then
+			local c = src:Clone()
+			c.Enabled = false
+			c.Rate = 0
+			c.Parent = targetAtt
+			session.TrackEmitter(c)
+			return c
+		end
+		return nil
+	end
+
+	local function sampleThreeBladeTips(rig: RigSample): { Vector3 }
+		local lHand = samplePartPos(ctx, "LeftHand", rig, scaleUnit)
+		local rHand = samplePartPos(ctx, "RightHand", rig, scaleUnit)
+		local head = samplePartPos(ctx, "Head", rig, scaleUnit)
+		return {
+			lHand + rig.FlatFwd * (1.8 * scaleUnit),
+			rHand + rig.FlatFwd * (1.8 * scaleUnit),
+			head + rig.FlatRight * (1.6 * scaleUnit) + rig.FlatFwd * (0.6 * scaleUnit),
+		}
+	end
+
+	-- Pure Flipdeck 4-Point Cross-Starburst (Burst_1 13736993818, Squash = -3.6 / +3.6, ZERO MeshParts!)
+	local function emitCrossStarburst(pos: Vector3, peakSize: number, withLight: boolean?)
+		local starSrc = if climaxTmpl then climaxTmpl:FindFirstChild("CrossStarburst") else nil
+		if starSrc and starSrc:IsA("BasePart") then
+			local cloneP = starSrc:Clone()
+			normalizeInstance(cloneP)
+			cloneP.CFrame = CFrame.new(pos)
+			cloneP.Parent = folder
+			for _, desc in ipairs(cloneP:GetDescendants()) do
+				if desc:IsA("ParticleEmitter") then
+					desc.Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, peakSize * 0.14 * scaleUnit),
+						NumberSequenceKeypoint.new(0.28, peakSize * scaleUnit),
+						NumberSequenceKeypoint.new(1, 0),
+					})
+					session.TrackEmitter(desc)
+					desc:Emit(1)
+				end
+			end
+			if withLight then
+				local pl = makeSafePointLight(cloneP, CoreMint, 20 * scaleUnit, 1.65)
+				session.TrackLight(pl)
+				TweenService:Create(pl, TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Brightness = 0,
+				}):Play()
+			end
+		end
+	end
+
+	-- 2-Layer Feathered Slash Beam (Inner Razor White Core 0.6->0 + Outer Emerald Aura 2.4->0, ZERO solid slabs!)
+	local function spawnFeatheredSlashCut(p0: Vector3, p1: Vector3, coreW: number, outerW: number, coreFade: number, outerFade: number)
+		local beamTmplF = if blitzTmpl then blitzTmpl:FindFirstChild("FeatheredSlashBeams") else nil
+		if not beamTmplF then
+			return
+		end
+		local _, a0 = makeZeroAnchor("SlashCutA0", CFrame.new(p0))
+		local _, a1 = makeZeroAnchor("SlashCutA1", CFrame.new(p1))
+
+		local coreSrc = beamTmplF:FindFirstChild("RazorCore")
+		if coreSrc and coreSrc:IsA("Beam") then
+			local c = coreSrc:Clone()
+			c.Attachment0 = a0
+			c.Attachment1 = a1
+			c.Width0 = coreW * scaleUnit
+			c.Width1 = coreW * scaleUnit
+			c.Transparency = FEATHERED_BEAM_TRANS
+			c.Parent = folder
+			session.TrackBeam(c)
+			TweenService:Create(c, TweenInfo.new(coreFade, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+				Width0 = 0,
+				Width1 = 0,
+			}):Play()
+		end
+
+		local outerSrc = beamTmplF:FindFirstChild("EmeraldAura")
+		if outerSrc and outerSrc:IsA("Beam") then
+			local o = outerSrc:Clone()
+			o.Attachment0 = a0
+			o.Attachment1 = a1
+			o.Width0 = outerW * scaleUnit
+			o.Width1 = outerW * scaleUnit
+			o.Transparency = FEATHERED_BEAM_TRANS
+			o.Parent = folder
+			session.TrackBeam(o)
+			TweenService:Create(o, TweenInfo.new(outerFade, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+				Width0 = 0,
+				Width1 = 0,
+			}):Play()
+		end
+	end
+
+	-- State holders across Beats 0..5
+	local beat0Fired = false
+	local torsoAnchor: Part? = nil
+	local bladeAnchors: { Part } = {}
+	local auraEmitters: { ParticleEmitter } = {}
+	local dashTrails: { Trail } = {}
+
+	local compressionGlintFired = false
+	local dashFired = false
+	local hairlinesFired = false
+	local hairlineBeams: { Beam } = {}
+	local hairlineSparkClock = 1.40
+	local sheatheClickFired = false
+	local climaxFired = false
+
+	local savedFov: number? = nil
+	local function restoreFov()
+		local cam = workspace.CurrentCamera
+		if cam and savedFov then
+			TweenService:Create(cam, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				FieldOfView = savedFov,
+			}):Play()
+			savedFov = nil
+		end
+	end
 
 	session.BindRenderStepped(function(elapsed: number, _dt: number)
 		local rig = sampleRigOrigin(ctx)
 		local torsoPos = samplePartPos(ctx, "UpperTorso", rig, scaleUnit)
-		local lHandPos = samplePartPos(ctx, "LeftHand", rig, scaleUnit)
-		local rHandPos = samplePartPos(ctx, "RightHand", rig, scaleUnit)
+		local bladeTips = sampleThreeBladeTips(rig)
 
-		-- 0.05-2.80s: Enma King of Hell Ignition (dual-layer Detail_ZoroEvo_EnmaHellfireAura + Conqueror Haki arcs)
-		if elapsed >= 0.05 and elapsed <= 2.80 then
-			if not auraSpawned then
-				auraSpawned = true
-				local tAnc = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroHellfireTorso",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(torsoPos),
-					hellfireEmerald,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local sBot = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroEnmaSheathBot",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(torsoPos - Vector3.new(0, 3.0 * scaleUnit, 0)),
-					hellfireEmerald,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local sTop = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroEnmaSheathTop",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(torsoPos + Vector3.new(0, 4.8 * scaleUnit, 0)),
-					hellfireBright,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local outerObsidian = Color3.fromRGB(8, 48, 22)
-				for _, deg in ipairs({ 0, 90 }) do
-					local rad = math.rad(deg)
-					local wDir = Vector3.new(math.cos(rad), 0, math.sin(rad))
-					local basis = CFrame.fromMatrix(Vector3.zero, Vector3.yAxis, wDir)
-
-					local oa0 = Instance.new("Attachment")
-					oa0.CFrame = basis
-					oa0.Parent = sBot
-					local oa1 = Instance.new("Attachment")
-					oa1.CFrame = basis
-					oa1.Parent = sTop
-					local outerBm = session.TrackBeam(makeSafeBeam(
-						sBot,
-						"EnmaOuterAuraSheath_" .. tostring(deg),
-						oa0,
-						oa1,
-						VFXAssets.Textures.Detail_ZoroEvo_EnmaHellfireAura,
-						ColorSequence.new(outerObsidian, outerObsidian:Lerp(hellfireEmerald, 0.45)),
-						6.2 * scaleUnit,
-						5.4 * scaleUnit,
-						0.25,
-						NumberSequence.new(0.18),
-						7.8 * scaleUnit,
-						3.4,
-						0,
-						0,
-						2.6
-					))
-					outerBm.FaceCamera = false
-					outerBm.LightEmission = 0.25
-					outerBm.Segments = 4
-					table.insert(sheathOuterBeams, outerBm)
-
-					local ia0 = Instance.new("Attachment")
-					ia0.CFrame = basis
-					ia0.Parent = sBot
-					local ia1 = Instance.new("Attachment")
-					ia1.CFrame = basis
-					ia1.Parent = sTop
-					local innerBm = session.TrackBeam(makeSafeBeam(
-						sBot,
-						"EnmaInnerAuraSheath_" .. tostring(deg),
-						ia0,
-						ia1,
-						VFXAssets.Textures.Detail_ZoroEvo_EnmaHellfireAura,
-						ColorSequence.new(hellfireBright, dragonEmerald),
-						4.6 * scaleUnit,
-						3.8 * scaleUnit,
-						0.82,
-						NumberSequence.new(0.06),
-						7.8 * scaleUnit,
-						4.8,
-						0,
-						0,
-						4.2
-					))
-					innerBm.FaceCamera = false
-					innerBm.Segments = 4
-					table.insert(sheathInnerBeams, innerBm)
-				end
-				sheathBotAnchor = sBot
-				sheathTopAnchor = sTop
-				local hL = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroHellfireHandL",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(lHandPos),
-					hellfireBright,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local hR = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroHellfireHandR",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(rHandPos),
-					hellfireBright,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-
-				torsoHellfireEm = session.TrackEmitter(makeContinuousEmitter(
-					tAnc,
-					"ZoroCursedAuraFlame",
-					VFXAssets.Textures.Ptc_CursedAuraFlame,
-					ColorSequence.new(hellfireEmerald, hellfireBright),
-					NumberSequence.new(2.4 * scaleUnit, 0.4 * scaleUnit),
-					28,
-					NumberRange.new(4 * scaleUnit, 11 * scaleUnit),
-					NumberRange.new(0.24, 0.46),
-					0.78,
-					Vector2.new(95, 95),
-					Vector3.new(0, 8 * scaleUnit, 0),
-					nil,
-					nil,
-					3.8
-				))
-				handFlameEmL = session.TrackEmitter(makeContinuousEmitter(
-					hL,
-					"ZoroEnmaFlameL",
-					VFXAssets.Textures.Ptc_CursedAuraFlame,
-					ColorSequence.new(hellfireEmerald, hellfireBright),
-					NumberSequence.new(1.65 * scaleUnit, 0.2 * scaleUnit),
-					26,
-					NumberRange.new(3 * scaleUnit, 9 * scaleUnit),
-					NumberRange.new(0.18, 0.34),
-					0.80,
-					Vector2.new(120, 120),
-					Vector3.new(0, 6 * scaleUnit, 0),
-					nil,
-					nil,
-					4.0
-				))
-				handFlameEmR = session.TrackEmitter(makeContinuousEmitter(
-					hR,
-					"ZoroEnmaFlameR",
-					VFXAssets.Textures.Ptc_CursedAuraFlame,
-					ColorSequence.new(hellfireEmerald, hellfireBright),
-					NumberSequence.new(1.65 * scaleUnit, 0.2 * scaleUnit),
-					26,
-					NumberRange.new(3 * scaleUnit, 9 * scaleUnit),
-					NumberRange.new(0.18, 0.34),
-					0.80,
-					Vector2.new(120, 120),
-					Vector3.new(0, 6 * scaleUnit, 0),
-					nil,
-					nil,
-					4.0
-				))
-				-- Ptc_BlackFlashBolt: LightEmission = 0.34, Color = Color3.new(1, 1, 1)
-				blackFlashEm = session.TrackEmitter(makeContinuousEmitter(
-					tAnc,
-					"ZoroConquerorFlashBolts",
-					VFXAssets.Textures.Ptc_BlackFlashBolt,
-					ColorSequence.new(Color3.new(1, 1, 1)),
-					NumberSequence.new(2.6 * scaleUnit, 0.5 * scaleUnit),
-					12,
-					NumberRange.new(12 * scaleUnit, 24 * scaleUnit),
-					NumberRange.new(0.16, 0.30),
-					0.34,
-					Vector2.new(180, 180)
-				))
-				blackFlashEm.LightEmission = 0.34
-
-				auraLight = session.TrackLight(makeSafePointLight(tAnc, hellfireEmerald, 22 * scaleUnit, 1.35))
-				local unitModel: Model? = ctx.UnitModel
-				if unitModel and unitModel.Parent then
-					rigHL = session.TrackHighlight(makeSafeHighlight(unitModel, hellfireEmerald, 0.88, hellfireBright, 0.22))
-				end
-
-				torsoAuraAnchor = tAnc
-				handFlameAnchorL = hL
-				handFlameAnchorR = hR
-			end
-
-			if torsoAuraAnchor and torsoAuraAnchor.Parent then
-				torsoAuraAnchor.CFrame = CFrame.new(torsoPos)
-			end
-			if handFlameAnchorL and handFlameAnchorL.Parent then
-				handFlameAnchorL.CFrame = CFrame.new(lHandPos)
-			end
-			if handFlameAnchorR and handFlameAnchorR.Parent then
-				handFlameAnchorR.CFrame = CFrame.new(rHandPos)
-			end
-			if sheathBotAnchor and sheathBotAnchor.Parent then
-				sheathBotAnchor.CFrame = CFrame.new(torsoPos - Vector3.new(0, 3.0 * scaleUnit, 0))
-			end
-			if sheathTopAnchor and sheathTopAnchor.Parent then
-				sheathTopAnchor.CFrame = CFrame.new(torsoPos + Vector3.new(0, 4.8 * scaleUnit, 0))
-			end
-			local sheathFade = VFXToolkit.SubProgress(elapsed, 1.15, 1.65)
-			local outerTrans = lerpNum(0.18, 1, sheathFade)
-			local innerTrans = lerpNum(0.06, 1, sheathFade)
-			for _, bm in ipairs(sheathOuterBeams) do
-				if bm.Parent then
-					bm.Transparency = NumberSequence.new(outerTrans)
-					bm.Enabled = elapsed <= 1.70
+		-- ================================================================
+		-- Beat 0 & 1 (F0..F31, 0.00s..1.05s): 3-Sword Haki Ignition & Compression
+		-- ================================================================
+		if not beat0Fired and elapsed >= 0.01 then
+			beat0Fired = true
+			-- Pure Roblox Disc Inward Suction (ZERO MeshParts)
+			local inSrc = if auraTmpl then auraTmpl:FindFirstChild("InwardSuctionDisc") else nil
+			if inSrc and inSrc:IsA("BasePart") then
+				local disc = inSrc:Clone()
+				normalizeInstance(disc)
+				disc.Size = Vector3.new(20 * scaleUnit, 0.12, 20 * scaleUnit)
+				disc.CFrame = CFrame.new(rig.RootPos.X, casterGroundY, rig.RootPos.Z)
+				disc.Parent = folder
+				for _, em in ipairs(disc:GetChildren()) do
+					if em:IsA("ParticleEmitter") then
+						session.TrackEmitter(em)
+						em:Emit(24)
+					end
 				end
 			end
-			for _, bm in ipairs(sheathInnerBeams) do
-				if bm.Parent then
-					bm.Transparency = NumberSequence.new(innerTrans)
-					bm.Enabled = elapsed <= 1.70
-				end
+
+			local tAnc, tAtt = makeZeroAnchor("ZoroBlitzTorso", CFrame.new(torsoPos))
+			torsoAnchor = tAnc
+			local tFire = cloneEmitterFrom(auraTmpl, "AuraEmitters", "BladeHakiFirePtc", "Fire_1", tAtt)
+			if tFire then
+				tFire.ZOffset = -1.75
+				tFire.Size = NumberSequence.new(1.8 * scaleUnit, 0.3 * scaleUnit)
+				tFire.Speed = NumberRange.new(2 * scaleUnit, 6 * scaleUnit)
+				tFire.Lifetime = NumberRange.new(0.24, 0.40)
+				tFire.Rate = 12
+				tFire.Enabled = true
+				table.insert(auraEmitters, tFire)
 			end
-			local activeFlame = elapsed <= 2.48
-			if torsoHellfireEm then
-				torsoHellfireEm.Enabled = activeFlame
-			end
-			if handFlameEmL then
-				handFlameEmL.Enabled = activeFlame
-			end
-			if handFlameEmR then
-				handFlameEmR.Enabled = activeFlame
-			end
-			if blackFlashEm then
-				blackFlashEm.Enabled = elapsed <= 2.25
-			end
-			if rigHL and rigHL.Parent then
-				local hlFade = VFXToolkit.SubProgress(elapsed, 2.35, 2.78)
-				rigHL.FillTransparency = lerpNum(0.88, 1, hlFade)
-				rigHL.OutlineTransparency = lerpNum(0.22, 1, hlFade)
-				if hlFade >= 1 then
-					rigHL:Destroy()
-					rigHL = nil
-				end
-			end
-			if auraLight then
-				local fadeA = VFXToolkit.SubProgress(elapsed, 2.35, 2.80)
-				auraLight.Brightness = 1.35 * (1 - fadeA)
+			local tSmk = cloneEmitterFrom(auraTmpl, "AuraEmitters", "HakiSmokePtc", "Smoke_1", tAtt)
+			if tSmk then
+				tSmk.ZOffset = -1.5
+				tSmk.Size = NumberSequence.new(2.0 * scaleUnit, 3.4 * scaleUnit)
+				tSmk.Speed = NumberRange.new(1 * scaleUnit, 4 * scaleUnit)
+				tSmk.Lifetime = NumberRange.new(0.30, 0.48)
+				tSmk.Rate = 10
+				tSmk.Enabled = true
+				table.insert(auraEmitters, tSmk)
 			end
 
-			if elapsed >= nextHakiArcClock and elapsed <= 2.35 then
-				nextHakiArcClock = elapsed + 0.16
-				local ang = math.random() * math.pi * 2
-				local rad = (5.0 + math.random() * 6.0) * scaleUnit
-				local arcEnd = rig.RootPos + Vector3.new(math.cos(ang) * rad, (math.random() - 0.3) * 4.5 * scaleUnit, math.sin(ang) * rad)
-				spawnConquerorHakiArcs(folder, torsoPos, arcEnd, hakiCrimson, 2, 1.05 * scaleUnit, 1.75 * scaleUnit, 0.16)
+			local function attachDashTrails(host: Part, halfH: number)
+				if not blitzTmpl then
+					return
+				end
+				local trFolder = blitzTmpl:FindFirstChild("DashTrails")
+				if not trFolder then
+					return
+				end
+				local a0 = Instance.new("Attachment")
+				a0.Position = Vector3.new(0, halfH, 0)
+				a0.Parent = host
+				local a1 = Instance.new("Attachment")
+				a1.Position = Vector3.new(0, -halfH, 0)
+				a1.Parent = host
+				for _, trName in ipairs({ "TrailCore", "TrailEmerald", "TrailInk" }) do
+					local srcTr = trFolder:FindFirstChild(trName)
+					if srcTr and srcTr:IsA("Trail") then
+						local tr = srcTr:Clone()
+						tr.Attachment0 = a0
+						tr.Attachment1 = a1
+						tr.Enabled = false
+						tr.Parent = host
+						session.TrackExternal(tr)
+						table.insert(dashTrails, tr)
+					end
+				end
 			end
-		elseif auraSpawned and not auraCleaned then
-			auraCleaned = true
-			if torsoHellfireEm then
-				torsoHellfireEm.Enabled = false
+			attachDashTrails(tAnc, 1.4 * scaleUnit)
+
+			for bIdx = 1, 3 do
+				local bPart, bAtt = makeZeroAnchor("ZoroBlitzBlade_" .. tostring(bIdx), CFrame.new(bladeTips[bIdx]))
+				table.insert(bladeAnchors, bPart)
+
+				local fireEm = cloneEmitterFrom(auraTmpl, "AuraEmitters", "BladeHakiFirePtc", "Fire_" .. tostring(bIdx), bAtt)
+				if fireEm then
+					fireEm.Size = NumberSequence.new(1.4 * scaleUnit, 0.2 * scaleUnit)
+					fireEm.Speed = NumberRange.new(2 * scaleUnit, 6 * scaleUnit)
+					fireEm.Lifetime = NumberRange.new(0.22, 0.36)
+					fireEm.Rate = 20
+					fireEm.Enabled = true
+					table.insert(auraEmitters, fireEm)
+				end
+
+				local smkEm = cloneEmitterFrom(auraTmpl, "AuraEmitters", "HakiSmokePtc", "Smoke_1", bAtt)
+				if smkEm then
+					smkEm.Size = NumberSequence.new(1.4 * scaleUnit, 2.4 * scaleUnit)
+					smkEm.Speed = NumberRange.new(1 * scaleUnit, 4 * scaleUnit)
+					smkEm.Lifetime = NumberRange.new(0.25, 0.42)
+					smkEm.Rate = 10
+					smkEm.Enabled = true
+					table.insert(auraEmitters, smkEm)
+				end
+
+				local boltEm = cloneEmitterFrom(auraTmpl, "AuraEmitters", "HakiBoltPtc", "Lightning_" .. tostring(7 + bIdx), bAtt)
+				if boltEm then
+					boltEm.Size = NumberSequence.new(1.3 * scaleUnit, 0.2 * scaleUnit)
+					boltEm.Speed = NumberRange.new(8 * scaleUnit, 16 * scaleUnit)
+					boltEm.Lifetime = NumberRange.new(0.14, 0.24)
+					boltEm.SpreadAngle = Vector2.new(180, 180)
+					boltEm.Rate = 12
+					boltEm.Enabled = true
+					table.insert(auraEmitters, boltEm)
+				end
+
+				attachDashTrails(bPart, 0.65 * scaleUnit)
 			end
-			if handFlameEmL then
-				handFlameEmL.Enabled = false
+		end
+
+		if torsoAnchor and torsoAnchor.Parent then
+			torsoAnchor.CFrame = CFrame.new(torsoPos)
+		end
+		for bIdx, bPart in ipairs(bladeAnchors) do
+			if bPart.Parent and bladeTips[bIdx] then
+				bPart.CFrame = CFrame.new(bladeTips[bIdx])
 			end
-			if handFlameEmR then
-				handFlameEmR.Enabled = false
+		end
+
+		if not compressionGlintFired and elapsed >= 0.85 then
+			compressionGlintFired = true
+			local headPos = samplePartPos(ctx, "Head", rig, scaleUnit)
+			emitCrossStarburst(headPos + rig.FlatFwd * (0.6 * scaleUnit), 7.5, true)
+			local cam = workspace.CurrentCamera
+			if cam and ctx.IsLocal ~= false then
+				savedFov = cam.FieldOfView
+				TweenService:Create(cam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					FieldOfView = 62,
+				}):Play()
 			end
-			if blackFlashEm then
-				blackFlashEm.Enabled = false
+		end
+
+		-- ================================================================
+		-- Beat 2 (F31..F42, 1.05s..1.40s): Forward Feathered Comet Blitz Dash
+		-- ================================================================
+		if not dashFired and elapsed >= 1.05 then
+			dashFired = true
+			local dashStart = initRig.RootPos + Vector3.new(0, 1.8 * scaleUnit, 0)
+			local dashEnd = dashStart + initRig.FlatFwd * (26 * scaleUnit)
+			spawnFeatheredSlashCut(dashStart, dashEnd, 0.55, 2.0, 0.22, 0.32)
+
+			for _, tr in ipairs(dashTrails) do
+				tr.Enabled = true
 			end
-			if auraLight then
-				auraLight.Brightness = 0
+
+			local cam = workspace.CurrentCamera
+			if cam and ctx.IsLocal ~= false then
+				TweenService:Create(cam, TweenInfo.new(0.14, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+					FieldOfView = 80,
+				}):Play()
+				task.delay(0.28, restoreFov)
 			end
-			if rigHL and rigHL.Parent then
-				rigHL:Destroy()
-				rigHL = nil
+		end
+
+		-- Leading 4-pt Cross-Starburst + 3 feathered hairline cut beams (+35, -35, 0 deg)
+		if not hairlinesFired and elapsed >= 1.18 then
+			hairlinesFired = true
+			local cutCenter = targetGroundPos + Vector3.new(0, 3.4 * scaleUnit, 0)
+			emitCrossStarburst(cutCenter, 13.0, true)
+
+			local cutHalfLen = 14.0 * scaleUnit
+			for idx, deg in ipairs({ 35, -35, 0 }) do
+				local rad = math.rad(deg)
+				local cutDir = (initRig.FlatRight * math.cos(rad) + Vector3.yAxis * math.sin(rad)).Unit
+				local _, a0 = makeZeroAnchor("HairlineA_" .. tostring(idx), CFrame.new(cutCenter - cutDir * cutHalfLen))
+				local _, a1 = makeZeroAnchor("HairlineB_" .. tostring(idx), CFrame.new(cutCenter + cutDir * cutHalfLen))
+				local bm = Instance.new("Beam")
+				bm.Name = "DelayedHairlineCut_" .. tostring(idx)
+				bm.Attachment0 = a0
+				bm.Attachment1 = a1
+				bm.Texture = "rbxassetid://5155825850"
+				bm.TextureMode = Enum.TextureMode.Stretch
+				bm.Color = ColorSequence.new(CoreWhite, Emerald)
+				bm.Transparency = FEATHERED_BEAM_TRANS
+				bm.Width0 = 0.20 * scaleUnit
+				bm.Width1 = 0.20 * scaleUnit
+				bm.LightEmission = 1
+				bm.LightInfluence = 0
+				bm.Brightness = 14
+				bm.FaceCamera = true
+				bm.Parent = folder
+				session.TrackBeam(bm)
+				table.insert(hairlineBeams, bm)
 			end
-			for _, bm in ipairs(sheathOuterBeams) do
+		end
+
+		-- ================================================================
+		-- Beat 3 (F42..F61, 1.40s..2.05s): Back-Turned Sheathe Behind Target
+		-- ================================================================
+		if elapsed >= 1.40 and elapsed < 2.05 then
+			for _, tr in ipairs(dashTrails) do
+				tr.Enabled = false
+			end
+			if elapsed >= hairlineSparkClock then
+				hairlineSparkClock = elapsed + 0.14
+				local _, hAtt = makeZeroAnchor("HairlineHumSparks", CFrame.new(targetGroundPos + Vector3.new(0, 3.4 * scaleUnit, 0)))
+				local sEm = cloneEmitterFrom(auraTmpl, "AuraEmitters", "HakiBoltPtc", "Lightning_8", hAtt)
+				if sEm then
+					sEm.Size = NumberSequence.new(1.5 * scaleUnit, 0.2 * scaleUnit)
+					sEm.Speed = NumberRange.new(10 * scaleUnit, 22 * scaleUnit)
+					sEm.SpreadAngle = Vector2.new(180, 120)
+					sEm:Emit(3)
+				end
+			end
+		end
+
+		if not sheatheClickFired and elapsed >= 1.95 then
+			sheatheClickFired = true
+			local hipPos = rig.RootPos + rig.FlatRight * (0.9 * scaleUnit) - Vector3.new(0, 0.3 * scaleUnit, 0)
+			emitCrossStarburst(hipPos, 8.5, true)
+			for _, em in ipairs(auraEmitters) do
+				em.Enabled = false
+			end
+		end
+
+		-- ================================================================
+		-- Beat 4 (F61..F85, 2.05s..2.85s): HYPER-DETAILED 5-LAYER ANIME CLIMAX (0 MESHPARTS!)
+		-- ================================================================
+		if not climaxFired and elapsed >= 2.05 then
+			climaxFired = true
+			for _, bm in ipairs(hairlineBeams) do
 				if bm.Parent then
 					bm.Enabled = false
 				end
 			end
-			for _, bm in ipairs(sheathInnerBeams) do
-				if bm.Parent then
-					bm.Enabled = false
+
+			local detCenter = targetGroundPos + Vector3.new(0, 4.0 * scaleUnit, 0)
+
+			-- LAYER 1: Staggered 6-Cut Razor Slash Web (0ms, 25ms, 50ms, 75ms, 100ms, 125ms) + 2x Cross-Starbursts + Vertical LE=0 Ink Cut
+			local slashWeb = {
+				{ Delay = 0.000, Deg = 38, Yaw = 0, Span = 52 },
+				{ Delay = 0.025, Deg = -38, Yaw = 12, Span = 50 },
+				{ Delay = 0.050, Deg = 10, Yaw = -10, Span = 58 },
+				{ Delay = 0.075, Deg = -72, Yaw = 18, Span = 44 },
+				{ Delay = 0.100, Deg = 145, Yaw = -16, Span = 46 },
+				{ Delay = 0.125, Deg = 0, Yaw = 6, Span = 56 },
+			}
+			for _, sw in ipairs(slashWeb) do
+				local function fireCut()
+					if not folder.Parent then
+						return
+					end
+					local basis = CFrame.lookAt(detCenter, detCenter + initRig.FlatFwd) * CFrame.Angles(0, math.rad(sw.Yaw), math.rad(sw.Deg))
+					local cutDir = basis.RightVector
+					local halfL = (sw.Span * 0.5) * scaleUnit
+					spawnFeatheredSlashCut(detCenter - cutDir * halfL, detCenter + cutDir * halfL, 0.60, 2.40, 0.24, 0.36)
+				end
+				if sw.Delay <= 0 then
+					fireCut()
+				else
+					task.delay(sw.Delay, fireCut)
 				end
 			end
-		end
 
-		-- 1.15-2.45s: 4-plane Detail_ZoroEvo_DragonTornadoCoil dive column + Canon_ZoroHellfireDragon plunge card
-		if elapsed >= 1.15 and elapsed <= 2.45 then
-			if not tornadoColSpawned then
-				tornadoColSpawned = true
-				local colSide = if math.abs(dragonDiveDir:Dot(Vector3.yAxis)) > 0.98 then initRig.FlatRight else dragonDiveDir:Cross(Vector3.yAxis).Unit
-				local colPerp = dragonDiveDir:Cross(colSide).Unit
-				local cStart = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroDragonTornadoStart",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(dragonStartPos),
-					hellfireBright,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local cEnd = VFXToolkit.MakeSafePart(
-					folder,
-					"ZoroDragonTornadoEnd",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.new(targetGround + Vector3.new(0, 1.0 * scaleUnit, 0)),
-					dragonEmerald,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				for _, deg in ipairs({ 0, 45, 90, 135 }) do
-					local rad = math.rad(deg)
-					local wDir = colSide * math.cos(rad) + colPerp * math.sin(rad)
-					local basis = CFrame.fromMatrix(Vector3.zero, dragonDiveDir, wDir)
-					local ca0 = Instance.new("Attachment")
-					ca0.CFrame = basis
-					ca0.Parent = cStart
-					local ca1 = Instance.new("Attachment")
-					ca1.CFrame = basis
-					ca1.Parent = cEnd
-					local tBeam = session.TrackBeam(makeSafeBeam(
-						cStart,
-						"ZoroDragonTornadoCoil_" .. tostring(deg),
-						ca0,
-						ca1,
-						VFXAssets.Textures.Detail_ZoroEvo_DragonTornadoCoil,
-						ColorSequence.new(hellfireBright, dragonEmerald),
-						9.5 * scaleUnit,
-						11.5 * scaleUnit,
-						0.82,
-						NumberSequence.new(0.06),
-						16 * scaleUnit,
-						7.5,
-						0,
-						0,
-						4.2
-					))
-					tBeam.FaceCamera = false
-					tBeam.Segments = 4
-					table.insert(tornadoColBeams, tBeam)
+			emitCrossStarburst(detCenter, 22.0, false)
+			task.delay(0.07, function()
+				if folder.Parent then
+					emitCrossStarburst(detCenter + Vector3.new(0, 0.6 * scaleUnit, 0), 20.0, false)
 				end
-				tornadoColStartAnchor = cStart
-				tornadoColEndAnchor = cEnd
+			end)
+
+			do
+				local _, inkA0 = makeZeroAnchor("VerticalInkTop", CFrame.new(detCenter + Vector3.new(0, 24 * scaleUnit, 0)))
+				local _, inkA1 = makeZeroAnchor("VerticalInkBot", CFrame.new(targetGroundPos))
+				local inkBm = Instance.new("Beam")
+				inkBm.Name = "VerticalInkCutLine"
+				inkBm.Attachment0 = inkA0
+				inkBm.Attachment1 = inkA1
+				inkBm.Color = ColorSequence.new(HakiBlack)
+				inkBm.Width0 = 0.16 * scaleUnit
+				inkBm.Width1 = 0.16 * scaleUnit
+				inkBm.LightEmission = 0
+				inkBm.LightInfluence = 0
+				inkBm.FaceCamera = true
+				inkBm.Parent = folder
+				session.TrackBeam(inkBm)
+				task.delay(0.20, function()
+					if inkBm.Parent then
+						inkBm.Enabled = false
+					end
+				end)
 			end
 
-			if elapsed >= 1.72 and not didHellfireDiveCard then
-				didHellfireDiveCard = true
-				local diveCardStart = dragonStartPos:Lerp(targetGround + Vector3.new(0, 11 * scaleUnit, 0), 0.35)
-				local diveCardEnd = targetGround + Vector3.new(0, 10.5 * scaleUnit, 0)
-				VFXToolkit.SpawnSakugaCard3D(
-					folder,
-					CFrame.lookAt(diveCardStart, diveCardStart + initRig.FlatFwd, Vector3.yAxis),
-					VFXAssets.Textures.Canon_ZoroHellfireDragon,
-					22 * scaleUnit,
-					22 * scaleUnit,
-					{
-						Name = "ZoroHellfireDragonPlungeCard",
-						CrossPlanes = true,
-						Color = hellfireBright,
-						DeepRimColor = Color3.fromRGB(165, 12, 28),
-						Brightness = 4.2,
-						StartScale = 0.85,
-						EndScale = 1.15,
-						TravelOffset = diveCardEnd - diveCardStart,
-						LifeSec = 1.05,
-						StartTransparency = 0.02,
-					}
-				)
-			end
-
-			local coilGrow = easeOutCubic(VFXToolkit.SubProgress(elapsed, 1.15, 1.55))
-			local coilFade = VFXToolkit.SubProgress(elapsed, 2.22, 2.45)
-			local coilAlpha = lerpNum(lerpNum(0.75, 0.06, coilGrow), 1, coilFade)
-			for _, tBeam in ipairs(tornadoColBeams) do
-				if tBeam.Parent then
-					tBeam.Transparency = NumberSequence.new(coilAlpha)
+			if climaxTmpl then
+				-- LAYER 2A: Outer Fiery Anime Ring (Disc + Volume + ShapePartial = 0, 55 dense puffs!)
+				local fierySrc = climaxTmpl:FindFirstChild("FieryDiscRing")
+				if fierySrc and fierySrc:IsA("BasePart") then
+					local fRing = fierySrc:Clone()
+					normalizeInstance(fRing)
+					fRing.Size = Vector3.new(36 * scaleUnit, 0.12, 36 * scaleUnit)
+					fRing.CFrame = CFrame.new(targetGroundPos + Vector3.new(0, 0.08, 0))
+					fRing.Parent = folder
+					local fEmits = fRing:GetChildren()
+					for idx, em in ipairs(fEmits) do
+						if em:IsA("ParticleEmitter") then
+							em.Speed = NumberRange.new(24 * scaleUnit, 42 * scaleUnit)
+							session.TrackEmitter(em)
+							em:Emit(if idx <= 6 then 8 else 7) -- 6*8 + 7 = 55 dense fiery puffs!
+						end
+					end
 				end
-			end
-			if tornadoColStartAnchor and tornadoColStartAnchor.Parent then
-				tornadoColStartAnchor.CFrame = CFrame.new(dragonStartPos)
-			end
-			if tornadoColEndAnchor and tornadoColEndAnchor.Parent then
-				tornadoColEndAnchor.CFrame = CFrame.new(targetGround + Vector3.new(0, 1.0 * scaleUnit, 0))
-			end
-		elseif tornadoColSpawned and not tornadoColCleaned then
-			tornadoColCleaned = true
-			for _, tBeam in ipairs(tornadoColBeams) do
-				if tBeam.Parent then
-					tBeam.Enabled = false
+
+				-- LAYER 2B: Inner Emerald Hellfire Pillar (Cylinder + Volume, 42 flames!) + 28 Volumetric Smoke_Disolve
+				local pillarSrc = climaxTmpl:FindFirstChild("EmeraldHellfirePillar")
+				if pillarSrc and pillarSrc:IsA("BasePart") then
+					local pil = pillarSrc:Clone()
+					normalizeInstance(pil)
+					pil.Size = Vector3.new(14 * scaleUnit, 18 * scaleUnit, 14 * scaleUnit)
+					pil.CFrame = CFrame.new(targetGroundPos + Vector3.new(0, 9 * scaleUnit, 0))
+					pil.Parent = folder
+					for idx, em in ipairs(pil:GetChildren()) do
+						if em:IsA("ParticleEmitter") then
+							em.Speed = NumberRange.new(12 * scaleUnit, 26 * scaleUnit)
+							session.TrackEmitter(em)
+							em:Emit(if idx <= 2 then 11 else 10) -- 2*11 + 2*10 = 42 rising emerald flames!
+						end
+					end
 				end
-			end
-		end
 
-		-- 1.45-2.45s: Roaring sculpted SmoothPlastic emerald Mesh_DragonHead (+Z snout inverted 180 deg along dive dir) + Beam_EnergySpiral trail
-		if elapsed >= 1.45 and elapsed <= 2.45 then
-			if not dragonSpawned then
-				dragonSpawned = true
-				local dSafeUp = safeUpForDir(dragonDiveDir, initRig.FlatFwd)
-				local dHead = VFXToolkit.SpawnVFXMesh(
-					folder,
-					"Mesh_DragonHead",
-					Vector3.new(10.5 * scaleUnit, 14.5 * scaleUnit, 13.0 * scaleUnit),
-					CFrame.lookAt(dragonStartPos, dragonStartPos + dragonDiveDir, dSafeUp) * CFrame.Angles(0, math.pi, 0),
-					Color3.fromRGB(28, 225, 115),
-					Enum.Material.SmoothPlastic,
-					0.04
-				)
-				dragonHL = session.TrackHighlight(makeSafeHighlight(
-					dHead,
-					Color3.fromRGB(16, 185, 85),
-					0.88,
-					Color3.fromRGB(220, 255, 230),
-					0.06
-				))
-				dragonLight = session.TrackLight(makeSafePointLight(dHead, dragonEmerald, 32 * scaleUnit, 1.55))
-				dragonFlameEm = session.TrackEmitter(makeContinuousEmitter(
-					dHead,
-					"DragonHellfireTrail",
-					VFXAssets.Textures.Canon_DragonScaleFlame,
-					ColorSequence.new(hellfireEmerald, hellfireBright),
-					NumberSequence.new(4.2 * scaleUnit, 0.8 * scaleUnit),
-					38,
-					NumberRange.new(6 * scaleUnit, 16 * scaleUnit),
-					NumberRange.new(0.24, 0.45),
-					0.80,
-					Vector2.new(65, 65),
-					nil,
-					nil,
-					nil,
-					4.2
-				))
+				local mistSrc = climaxTmpl:FindFirstChild("EmeraldMistRing")
+				if mistSrc and mistSrc:IsA("BasePart") then
+					local mist = mistSrc:Clone()
+					normalizeInstance(mist)
+					mist.Size = Vector3.new(24 * scaleUnit, 0.15, 24 * scaleUnit)
+					mist.CFrame = CFrame.new(targetGroundPos + Vector3.new(0, 0.10, 0))
+					mist.Parent = folder
+					for _, em in ipairs(mist:GetChildren()) do
+						if em:IsA("ParticleEmitter") then
+							em.Speed = NumberRange.new(10 * scaleUnit, 22 * scaleUnit)
+							session.TrackEmitter(em)
+							em:Emit(7) -- 4*7 = 28 volumetric mist rings!
+						end
+					end
+				end
 
-				local headAnchor = VFXToolkit.MakeSafePart(
-					folder,
-					"DragonTrailHead",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.lookAt(dragonStartPos, dragonStartPos + dragonDiveDir, dSafeUp),
-					dragonEmerald,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local tailAnchor = VFXToolkit.MakeSafePart(
-					folder,
-					"DragonTrailTail",
-					Enum.PartType.Ball,
-					Vector3.new(0.2, 0.2, 0.2),
-					CFrame.lookAt(dragonStartPos - dragonDiveDir * (6 * scaleUnit), dragonStartPos, dSafeUp),
-					dragonEmerald,
-					Enum.Material.SmoothPlastic,
-					1
-				)
-				local hAtt0 = Instance.new("Attachment")
-				hAtt0.Parent = headAnchor
-				local tAtt0 = Instance.new("Attachment")
-				tAtt0.Parent = tailAnchor
-				local hAtt1 = Instance.new("Attachment")
-				hAtt1.CFrame = CFrame.Angles(0, 0, math.pi * 0.5)
-				hAtt1.Parent = headAnchor
-				local tAtt1 = Instance.new("Attachment")
-				tAtt1.CFrame = CFrame.Angles(0, 0, math.pi * 0.5)
-				tAtt1.Parent = tailAnchor
+				-- LAYER 3: Conqueror Haki Dual-Polarity Lightning Cage (18 Red Glow + 16 Pitch-Black Ink Bolts)
+				local cageSrc = climaxTmpl:FindFirstChild("HakiLightningCage")
+				if cageSrc and cageSrc:IsA("BasePart") then
+					local cage = cageSrc:Clone()
+					normalizeInstance(cage)
+					cage.Size = Vector3.new(40 * scaleUnit, 40 * scaleUnit, 40 * scaleUnit)
+					cage.CFrame = CFrame.new(targetGroundPos + Vector3.new(0, 8 * scaleUnit, 0))
+					cage.Parent = folder
+					local redIdx = 0
+					for _, em in ipairs(cage:GetChildren()) do
+						if em:IsA("ParticleEmitter") then
+							session.TrackEmitter(em)
+							if string.sub(em.Name, 1, 7) == "RedHaki" then
+								redIdx += 1
+								em:Emit(if redIdx <= 4 then 3 else 2) -- 4*3 + 3*2 = 18 red glow bolts
+							else
+								em:Emit(4) -- 4*4 = 16 pitch-black ink bolts (+0.35s longer life!)
+							end
+						end
+					end
+				end
 
-				dragonSpiralA = session.TrackBeam(makeSafeBeam(
-					headAnchor,
-					"DragonSpiralBodyA",
-					hAtt0,
-					tAtt0,
-					VFXAssets.Textures.Beam_EnergySpiral,
-					ColorSequence.new(dragonEmerald, hakiCrimson),
-					7.2 * scaleUnit,
-					4.5 * scaleUnit,
-					0.80,
-					NumberSequence.new(0.12),
-					14 * scaleUnit,
-					4.8,
-					4.2 * scaleUnit,
-					-4.2 * scaleUnit,
-					4.0
-				))
-				dragonSpiralB = session.TrackBeam(makeSafeBeam(
-					headAnchor,
-					"DragonSpiralBodyB",
-					hAtt1,
-					tAtt1,
-					VFXAssets.Textures.Beam_EnergySpiral,
-					ColorSequence.new(hellfireEmerald, dragonEmerald),
-					6.0 * scaleUnit,
-					3.8 * scaleUnit,
-					0.80,
-					NumberSequence.new(0.14),
-					14 * scaleUnit,
-					-5.2,
-					-4.2 * scaleUnit,
-					4.2 * scaleUnit,
-					4.0
-				))
-
-				dragonHead = dHead
-				dragonHeadTrailAnchor = headAnchor
-				dragonTailAnchor = tailAnchor
-			end
-
-			local flyU = VFXToolkit.SubProgress(elapsed, 1.45, 2.45)
-			local moveA = easeOutCubic(VFXToolkit.SubProgress(flyU, 0, 0.78))
-			local fadeA = VFXToolkit.SubProgress(flyU, 0.62, 1.0)
-			local curDragonPos = dragonStartPos:Lerp(dragonEndPos, moveA)
-			local dSafeUp = safeUpForDir(dragonDiveDir, initRig.FlatFwd)
-			local dragonCF = CFrame.lookAt(curDragonPos, curDragonPos + dragonDiveDir, dSafeUp) * CFrame.Angles(0, math.pi, 0)
-			local growS = lerpNum(0.65, 1.15, easeOutCubic(VFXToolkit.SubProgress(flyU, 0, 0.25)))
-
-			if dragonHead and dragonHead.Parent then
-				dragonHead.Size = Vector3.new(10.5 * scaleUnit * growS, 14.5 * scaleUnit * growS, 13.0 * scaleUnit * growS)
-				dragonHead.CFrame = dragonCF
-				dragonHead.Transparency = lerpNum(0.04, 1, fadeA)
-			end
-			if dragonHL and dragonHL.Parent then
-				local hlFade = VFXToolkit.SubProgress(flyU, 0.56, 0.94)
-				dragonHL.FillTransparency = lerpNum(0.88, 1, hlFade)
-				dragonHL.OutlineTransparency = lerpNum(0.06, 1, hlFade)
-				if hlFade >= 1 then
-					dragonHL:Destroy()
-					dragonHL = nil
+				-- LAYER 4: Micro Detail (80 Speed-Needles + 38 Dark Ink Debris Flakes + 55 Floating Bokeh Embers)
+				local microSrc = climaxTmpl:FindFirstChild("MicroDetailEmitter")
+				if microSrc and microSrc:IsA("BasePart") then
+					local micro = microSrc:Clone()
+					normalizeInstance(micro)
+					micro.CFrame = CFrame.new(detCenter)
+					micro.Parent = folder
+					local debIdx = 0
+					for _, em in ipairs(micro:GetChildren()) do
+						if em:IsA("ParticleEmitter") then
+							session.TrackEmitter(em)
+							if string.sub(em.Name, 1, 11) == "SpeedNeedle" then
+								em.Speed = NumberRange.new(48 * scaleUnit, 88 * scaleUnit)
+								em:Emit(40) -- 2*40 = 80 VelocityParallel speed-needles!
+							elseif string.sub(em.Name, 1, 9) == "InkDebris" then
+								debIdx += 1
+								em.Speed = NumberRange.new(22 * scaleUnit, 44 * scaleUnit)
+								em:Emit(if debIdx <= 3 then 8 else 7) -- 3*8 + 2*7 = 38 dark anime debris flakes!
+							elseif em.Name == "BokehEmbers" then
+								em.Speed = NumberRange.new(10 * scaleUnit, 24 * scaleUnit)
+								em:Emit(55) -- 55 high-Drag floating bokeh embers!
+							end
+						end
+					end
 				end
 			end
-			if dragonLight then
-				dragonLight.Brightness = 1.55 * (1 - fadeA)
-			end
-			if dragonFlameEm then
-				dragonFlameEm.Enabled = flyU < 0.72
-			end
 
-			local neckPos = curDragonPos - dragonDiveDir * (6.5 * scaleUnit)
-			local distTravelled = (curDragonPos - dragonStartPos).Magnitude
-			local trailDist = math.max(2.5 * scaleUnit, distTravelled * 0.65)
-			local tailPos = neckPos - dragonDiveDir * trailDist
-			if dragonHeadTrailAnchor and dragonHeadTrailAnchor.Parent then
-				dragonHeadTrailAnchor.CFrame = CFrame.lookAt(neckPos, neckPos + dragonDiveDir, dSafeUp) * CFrame.Angles(0, 0, elapsed * 5.0)
-			end
-			if dragonTailAnchor and dragonTailAnchor.Parent then
-				dragonTailAnchor.CFrame = CFrame.lookAt(tailPos, tailPos + dragonDiveDir, dSafeUp) * CFrame.Angles(0, 0, -elapsed * 5.0)
-			end
-			local bodyWave = math.sin(elapsed * 14) * (4.4 * scaleUnit)
-			if dragonSpiralA and dragonSpiralA.Parent then
-				dragonSpiralA.CurveSize0 = bodyWave
-				dragonSpiralA.CurveSize1 = -bodyWave
-				dragonSpiralA.Enabled = flyU < 0.80
-			end
-			if dragonSpiralB and dragonSpiralB.Parent then
-				dragonSpiralB.CurveSize0 = -bodyWave
-				dragonSpiralB.CurveSize1 = bodyWave
-				dragonSpiralB.Enabled = flyU < 0.80
-			end
-		elseif dragonSpawned and not dragonCleaned then
-			dragonCleaned = true
-			if dragonFlameEm then
-				dragonFlameEm.Enabled = false
-			end
-			if dragonSpiralA then
-				dragonSpiralA.Enabled = false
-			end
-			if dragonSpiralB then
-				dragonSpiralB.Enabled = false
-			end
-			if dragonLight then
-				dragonLight.Brightness = 0
-			end
-			if dragonHead and dragonHead.Parent then
-				dragonHead.Transparency = 1
-			end
-			if dragonHL and dragonHL.Parent then
-				dragonHL:Destroy()
-				dragonHL = nil
-			end
-		end
+			-- LAYER 5: Dual Dynamic PointLights + 2-Layer Ground Scorch Crack (30 * scale) + Camera Punch
+			local lightHost, _ = makeZeroAnchor("ZoroClimaxDualLight", CFrame.new(targetGroundPos + Vector3.new(0, 4 * scaleUnit, 0)))
+			local plEmerald = Instance.new("PointLight")
+			plEmerald.Name = "ClimaxEmeraldLight"
+			plEmerald.Color = Emerald
+			plEmerald.Range = 55 * scaleUnit
+			plEmerald.Brightness = 8
+			plEmerald.Shadows = false
+			plEmerald.Parent = lightHost
+			session.TrackLight(plEmerald)
+			TweenService:Create(plEmerald, TweenInfo.new(0.55, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+				Brightness = 0,
+			}):Play()
 
-		-- 2.25-3.25s: 38-stud Detail_ZoroEvo_GroundCleaveScars + 8 Haki lightning pillars + crimson-emerald detonation
-		if elapsed >= 2.25 and not didDragonImpact then
-			didDragonImpact = true
-			local slashDir = Vector3.new(dragonDiveDir.X, 0, dragonDiveDir.Z)
-			if slashDir.Magnitude < 0.05 then
-				slashDir = initRig.FlatFwd
-			else
-				slashDir = slashDir.Unit
-			end
-			local slashSide = Vector3.new(-slashDir.Z, 0, slashDir.X)
-			local slashOrigin = targetGround + Vector3.new(0, 3.2 * scaleUnit, 0) - slashDir * (10 * scaleUnit)
-			local plateYawDeg = math.deg(math.atan2(-slashDir.X, -slashDir.Z))
+			local plGold = Instance.new("PointLight")
+			plGold.Name = "ClimaxGoldLight"
+			plGold.Color = FieryGold
+			plGold.Range = 55 * scaleUnit
+			plGold.Brightness = 8
+			plGold.Shadows = false
+			plGold.Parent = lightHost
+			session.TrackLight(plGold)
+			TweenService:Create(plGold, TweenInfo.new(0.55, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+				Brightness = 0,
+			}):Play()
 
-			-- Massive 38-stud self-lit ground cleave scar aligned along Zoro's dive axis
-			VFXToolkit.SpawnDecalPlate(
-				folder,
-				"ZoroDragonCleaveScarPlate",
-				VFXAssets.Textures.Detail_ZoroEvo_GroundCleaveScars,
-				targetGround + Vector3.new(0, 0.07, 0),
-				38 * scaleUnit,
-				hellfireBright,
-				0.04,
-				1.65,
-				plateYawDeg
-			)
+			-- Flat Ground Crack_Dissolve_1 (30 * scale studs: Emerald/Gold 0.45s -> charred LE=0 black 0.85s)
+			local crackTex = "rbxassetid://13781849388"
+			local crackSize = 30 * scaleUnit
+			local darkPlate = Instance.new("Part")
+			darkPlate.Name = "ZoroClimaxCrackDark"
+			darkPlate.Anchored = true
+			darkPlate.CanCollide = false
+			darkPlate.CanQuery = false
+			darkPlate.CanTouch = false
+			darkPlate.CastShadow = false
+			darkPlate.Massless = true
+			darkPlate.Transparency = 1
+			darkPlate.Size = Vector3.new(crackSize, 0.05, crackSize)
+			darkPlate.CFrame = CFrame.new(targetGroundPos)
+			darkPlate.Parent = folder
 
-			VFXToolkit.SpawnSlashWave3D(folder, slashOrigin, slashDir, {
-				WideWave = true,
-				WithSpaceTear = true,
-				Color = hellfireEmerald,
-				RimColor = pitchBlack:Lerp(hellfireBright, 0.52),
-				Width = 22 * scaleUnit,
-				Range = 30 * scaleUnit,
-				RollDeg = -18,
-				TravelSec = 0.45,
-				TextureId = VFXAssets.Textures.Beam_SlashRibbon,
-			})
-			VFXToolkit.SpawnSlashWave3D(folder, slashOrigin, slashDir, {
-				WideWave = true,
-				WithSpaceTear = false,
-				Color = pitchBlack:Lerp(dragonEmerald, 0.35),
-				RimColor = hakiCrimson,
-				Width = 18 * scaleUnit,
-				Range = 28 * scaleUnit,
-				RollDeg = 16,
-				TravelSec = 0.42,
-				TextureId = VFXAssets.Textures.Beam_SlashRibbon,
-			})
+			local darkDecal = Instance.new("Decal")
+			darkDecal.Face = Enum.NormalId.Top
+			darkDecal.Texture = crackTex
+			darkDecal.Color3 = HakiBlack
+			darkDecal.Transparency = 0.08
+			darkDecal.Parent = darkPlate
 
-			-- 32-stud tiled Ground_LinearTrench fissure
-			local trenchStart = targetGround - slashDir * (12 * scaleUnit)
-			for idx = 0, 5 do
-				local stepDist = (2.6 + idx * 5.3) * scaleUnit
-				local tileXZ = trenchStart + slashDir * stepDist
-				local tileFloorY = resolveFloor(ctx, tileXZ)
-				VFXToolkit.SpawnDecalPlate(
-					folder,
-					"DragonDamnationTrench_" .. tostring(idx + 1),
-					VFXAssets.Textures.Ground_LinearTrench,
-					Vector3.new(tileXZ.X, tileFloorY + 0.05, tileXZ.Z),
-					8.2 * scaleUnit,
-					if idx % 2 == 0 then hellfireEmerald else hellfireBright,
-					0.10,
-					1.45,
-					plateYawDeg
-				)
-			end
+			local glowGui = Instance.new("SurfaceGui")
+			glowGui.Face = Enum.NormalId.Top
+			glowGui.LightInfluence = 0
+			glowGui.Brightness = 5
+			glowGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			glowGui.PixelsPerStud = 12
+			glowGui.Parent = darkPlate
 
-			-- 8 crimson-black & emerald Conqueror Haki lightning pillars erupting along the 38-stud scar
-			for colIdx = 1, 8 do
-				local u = (colIdx - 1) / 7
-				local alongDist = lerpNum(-15.5, 15.5, u) * scaleUnit
-				local sideJitter = ((colIdx % 2 == 0 and 1 or -1) * 1.8) * scaleUnit
-				local colXZ = targetGround + slashDir * alongDist + slashSide * sideJitter
-				local colY = resolveFloor(ctx, colXZ)
-				local colBase = Vector3.new(colXZ.X, colY + 0.2 * scaleUnit, colXZ.Z)
-				local pillarH = (20 + (colIdx % 3) * 4) * scaleUnit
-				local colTop = Vector3.new(colXZ.X, colY + pillarH, colXZ.Z)
-				local rimCol = if colIdx % 2 == 0 then hakiCrimson else hellfireBright
-				spawnConquerorHakiArcs(folder, colBase, colTop, rimCol, 3, 1.95 * scaleUnit, 2.3 * scaleUnit, 0.56)
+			local glowImg = Instance.new("ImageLabel")
+			glowImg.Size = UDim2.fromScale(1, 1)
+			glowImg.BackgroundTransparency = 1
+			glowImg.Image = crackTex
+			glowImg.ImageColor3 = Emerald
+			glowImg.ImageTransparency = 0.08
+			glowImg.Parent = glowGui
 
-				VFXToolkit.EmitSpriteBurst(folder, colBase + Vector3.new(0, 1.5 * scaleUnit, 0), VFXAssets.Textures.Ptc_BlackFlashBolt, 4, {
-					Name = "DragonHakiBlackFlash_" .. tostring(colIdx),
-					Color = Color3.new(1, 1, 1),
-					Size = NumberSequence.new(3.8 * scaleUnit, 0.4 * scaleUnit),
-					Speed = NumberRange.new(14 * scaleUnit, 30 * scaleUnit),
-					Lifetime = NumberRange.new(0.22, 0.40),
-					SpreadAngle = Vector2.new(150, 150),
-					LightEmission = 0.34,
+			TweenService:Create(glowImg, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				ImageColor3 = FieryGold,
+				ImageTransparency = 1,
+			}):Play()
+			task.delay(0.45, function()
+				if darkDecal.Parent then
+					TweenService:Create(darkDecal, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Transparency = 1,
+					}):Play()
+				end
+			end)
+
+			if ctx.IsLocal ~= false then
+				VFXToolkit.CameraJuice({
+					Epicenter = targetGroundPos,
+					Tier = "Impact",
+					Intensity = 1.75,
+					Duration = 0.45,
+					IsLocal = true,
 				})
+				local cam = workspace.CurrentCamera
+				if cam then
+					savedFov = cam.FieldOfView
+					TweenService:Create(cam, TweenInfo.new(0.14, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), {
+						FieldOfView = 84,
+					}):Play()
+					task.delay(0.32, restoreFov)
+				end
 			end
-
-			VFXToolkit.SpawnSakugaHitFlash(folder, targetGround + Vector3.new(0, 3.6 * scaleUnit, 0), hellfireBright, 2.6 * scaleUnit)
-			VFXToolkit.SpawnAnimeDetonation(folder, targetGround, {
-				Radius = 19 * scaleUnit,
-				PrimaryColor = hellfireBright,
-				SecondaryColor = Color3.fromRGB(165, 12, 28),
-				LifeSec = 1.45,
-				RockCount = 10,
-				LightningCount = 6,
-				PlumeHeight = 36 * scaleUnit,
-			})
-			VFXToolkit.EmitSpriteBurst(folder, targetGround + Vector3.new(0, 4.2 * scaleUnit, 0), VFXAssets.Textures.Canon_ZoroHellfireDragon, 6, {
-				Name = "DragonDamnationHellfireCanon",
-				Color = ColorSequence.new(hellfireEmerald, dragonEmerald),
-				Size = NumberSequence.new(10.5 * scaleUnit, 17.0 * scaleUnit),
-				Speed = NumberRange.new(3 * scaleUnit, 10 * scaleUnit),
-				Lifetime = NumberRange.new(0.30, 0.52),
-				SpreadAngle = Vector2.new(135, 75),
-				LightEmission = 0.80,
-				Brightness = 4.2,
-			})
-			VFXToolkit.EmitSpriteBurst(folder, targetGround + Vector3.new(0, 3.0 * scaleUnit, 0), VFXAssets.Textures.Canon_DragonScaleFlame, 6, {
-				Name = "DragonDamnationScaleCanon",
-				Color = ColorSequence.new(dragonEmerald, hellfireBright),
-				Size = NumberSequence.new(8.2 * scaleUnit, 13.5 * scaleUnit),
-				Speed = NumberRange.new(6 * scaleUnit, 16 * scaleUnit),
-				Lifetime = NumberRange.new(0.28, 0.48),
-				SpreadAngle = Vector2.new(145, 75),
-				LightEmission = 0.80,
-				Brightness = 4.2,
-			})
 		end
 	end)
 end

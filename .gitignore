@@ -12,5 +12,7 @@ __pycache__/
 *.pyc
 
 sourcemap.json
+opencode.json
+/build/
 /.agent/*
 !/.agent/skills/

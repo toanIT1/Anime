@@ -48,8 +48,6 @@ type HammerEntry = {
 local VALID_SLOTS: { [string]: Types.EquipmentSlot } = {
 	Weapon = "Weapon",
 	Armor = "Armor",
-	Boots = "Boots",
-	Necklace = "Necklace",
 }
 
 local VALID_ENHANCE_HAMMERS: { [string]: boolean } = {
@@ -213,24 +211,15 @@ local function executeForgeEquipment(reg: Types.ServiceRegistry, player: Player,
 		return { Success = false, Message = failMessage, Equipment = nil }
 	end
 
-	local chosenRarity = rollEquipmentRarity()
+	local chosenRarity: Types.EquipmentRarity = "Standard"
 	local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-		[Types.EquipmentSlot]: { [Types.EquipmentRarity]: EquipmentTemplateEntry },
+		[Types.EquipmentSlot]: { [string]: EquipmentTemplateEntry },
 	}
 	local slotTemplates = templatesBySlot[chosenSlot]
-	local template = if slotTemplates then slotTemplates[chosenRarity] else nil
+	local template = if slotTemplates then slotTemplates.Standard else nil
 	if not template then
 		refundForgeCost(reg, player)
 		return { Success = false, Message = "Equipment template not found.", Equipment = nil }
-	end
-
-	local specialEffectId: string? = nil
-	if chosenSlot == "Necklace" then
-		local effects = GameConfig.Forge.NecklaceEffects
-		if #effects > 0 then
-			local chosenEffect = effects[rng:NextInteger(1, #effects)]
-			specialEffectId = chosenEffect.Id
-		end
 	end
 
 	local equipment: Types.EquipmentInstance = {
@@ -240,7 +229,7 @@ local function executeForgeEquipment(reg: Types.ServiceRegistry, player: Player,
 		Rarity = chosenRarity,
 		EnhanceLevel = 0,
 		BonusStatValue = template.BaseStat,
-		SpecialEffectId = specialEffectId,
+		SpecialEffectId = nil,
 		IsLocked = false,
 		EquippedByUnitGUID = nil,
 	}
@@ -366,68 +355,36 @@ local function executeEnhanceEquipment(reg: Types.ServiceRegistry, player: Playe
 			data.Materials["ProtectionHammer"] = ownedProt - 1
 		end
 
-		local odds = StatCalculator.GetEnhanceOddsWithCap(currentLevel, hammerBonus, rankUpBonus, useProtection)
+		local odds = StatCalculator.GetEnhanceOddsWithCap(currentLevel, hammerBonus, 0, useProtection)
 		local outcome = rollEnhanceOutcome(odds)
-		if useProtection and outcome == "Destroyed" then
+		if outcome == "Destroyed" or outcome == "RankUp" then
+			outcome = "Maintain"
+		end
+		if useProtection and outcome == "MinusOne" then
 			outcome = "Maintain"
 		end
 
 		finalOutcome = outcome
 		local templatesBySlot = (GameConfig.Forge.EquipmentTemplates :: any) :: {
-			[Types.EquipmentSlot]: { [Types.EquipmentRarity]: EquipmentTemplateEntry },
+			[Types.EquipmentSlot]: { [string]: EquipmentTemplateEntry },
 		}
 		local slotTemplates = templatesBySlot[equip.Slot]
-		local curTemplate = if slotTemplates then slotTemplates[equip.Rarity] else nil
+		local curTemplate = if slotTemplates then slotTemplates.Standard else nil
 		itemDisplayName = if curTemplate then curTemplate.Name else equip.Slot
 
-		if outcome == "Destroyed" then
-			shouldDestroy = true
-			finalNewLevel = 0
-			updatedEquipSnapshot = nil
-		elseif outcome == "RankUp" then
-			if equip.Rarity == "Rare" and slotTemplates and slotTemplates.Epic then
-				upgradedRarity = true
-				upgradedFrom = "Rare"
-				upgradedTo = "Epic"
-				equip.Rarity = "Epic"
-				equip.EquipId = slotTemplates.Epic.EquipId
-				equip.BonusStatValue = slotTemplates.Epic.BaseStat
-				local newLevel = math.clamp(currentLevel + 1, 0, maxEnhanceLevel)
-				equip.EnhanceLevel = newLevel
-				finalNewLevel = newLevel
-				itemDisplayName = slotTemplates.Epic.Name
-			elseif equip.Rarity == "Epic" and slotTemplates and slotTemplates.Mythical then
-				upgradedRarity = true
-				upgradedFrom = "Epic"
-				upgradedTo = "Mythical"
-				equip.Rarity = "Mythical"
-				equip.EquipId = slotTemplates.Mythical.EquipId
-				equip.BonusStatValue = slotTemplates.Mythical.BaseStat
-				local newLevel = math.clamp(currentLevel + 1, 0, maxEnhanceLevel)
-				equip.EnhanceLevel = newLevel
-				finalNewLevel = newLevel
-				itemDisplayName = slotTemplates.Mythical.Name
-			else
-				-- Mythical receives Great Success (+2 EnhanceLevel, capped at +10)
-				local newLevel = math.clamp(currentLevel + 2, 0, maxEnhanceLevel)
-				equip.EnhanceLevel = newLevel
-				finalNewLevel = newLevel
-			end
-			updatedEquipSnapshot = table.clone(equip)
-		else
-			local delta = 0
-			if outcome == "Success" then
-				delta = 1
-			elseif outcome == "Maintain" then
-				delta = 0
-			elseif outcome == "MinusOne" then
-				delta = -1
-			end
-			local newLevel = math.clamp(currentLevel + delta, 0, maxEnhanceLevel)
-			equip.EnhanceLevel = newLevel
-			finalNewLevel = newLevel
-			updatedEquipSnapshot = table.clone(equip)
+		local delta = 0
+		if outcome == "Success" then
+			delta = 1
+		elseif outcome == "Maintain" then
+			delta = 0
+		elseif outcome == "MinusOne" or outcome == "Fail" then
+			delta = -1
 		end
+		local newLevel = math.clamp(currentLevel + delta, 0, maxEnhanceLevel)
+		equip.EnhanceLevel = newLevel
+		finalNewLevel = newLevel
+		updatedEquipSnapshot = table.clone(equip)
+		data.Currencies.TowerCoin = data.Currencies.Gold
 
 		return true
 	end, "Equipments")

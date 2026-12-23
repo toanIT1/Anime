@@ -19,7 +19,7 @@ MockWorldBuilder.BuildIfMissing()
 task.spawn(VFXAssets.EnsureReplicatedTemplatesAsync)
 
 local UnitModelFactory = require(ServerRoot.Bootstrap.UnitModelFactory)
-UnitModelFactory.BuildAll()
+task.spawn(UnitModelFactory.BuildAll)
 
 -- 3. Require All 13 Server Services
 local ProfileManager = require(ServerRoot.Data.ProfileManager)
@@ -37,6 +37,8 @@ local CraftAndMapService = require(ServerRoot.Progression.CraftAndMapService)
 local MineService = require(ServerRoot.WorldModes.MineService)
 local ForgeService = require(ServerRoot.WorldModes.ForgeService)
 local DungeonModeService = require(ServerRoot.WorldModes.DungeonModeService)
+local TowerModeService = require(ServerRoot.WorldModes.TowerModeService)
+local TowerShopService = require(ServerRoot.Economy.TowerShopService)
 
 local MonetizationService = require(ServerRoot.Economy.MonetizationService)
 
@@ -54,6 +56,8 @@ local services: Types.ServiceRegistry = {
 	MineService = MineService,
 	ForgeService = ForgeService,
 	DungeonModeService = DungeonModeService,
+	TowerModeService = TowerModeService,
+	TowerShopService = TowerShopService,
 	MonetizationService = MonetizationService,
 }
 
@@ -75,6 +79,8 @@ local bootOrder: { { Name: string, Module: LifecycleService } } = {
 	{ Name = "MineService", Module = MineService :: any },
 	{ Name = "ForgeService", Module = ForgeService :: any },
 	{ Name = "DungeonModeService", Module = DungeonModeService :: any },
+	{ Name = "TowerModeService", Module = TowerModeService :: any },
+	{ Name = "TowerShopService", Module = TowerShopService :: any },
 	{ Name = "MonetizationService", Module = MonetizationService :: any },
 }
 

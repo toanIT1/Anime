@@ -2,15 +2,16 @@
 
 export type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary" | "Mythical" | "Secret" | "Craft"
 export type PityStage = "Legendary" | "Mythical"
-export type EquipmentRarity = "Rare" | "Epic" | "Mythical"
+export type EquipmentRarity = "Standard" | "Rare" | "Epic" | "Mythical"
 export type RankTier = "D" | "C" | "B" | "A" | "S"
 export type WorldId = "Lobby" | "DragonBall" | "OnePiece" | "JujutsuKaisen" | "MiningZone"
-export type EquipmentSlot = "Weapon" | "Armor" | "Boots" | "Necklace"
+export type EquipmentSlot = "Weapon" | "Armor"
+export type CombatRole = "Tank" | "Fighter" | "Ranged" | "Assassin"
 export type SkillTargetType = "Single" | "AoE"
-export type EnhanceOutcome = "Destroyed" | "MinusOne" | "Maintain" | "Success" | "RankUp"
+export type EnhanceOutcome = "Success" | "Maintain" | "Fail" | "MinusOne" | "Destroyed" | "RankUp"
 export type AchievementBranch = "Playtime" | "Kills" | "Trial" | "Eggs" | "Raids"
 export type CommanderSkillId = "HealShield" | "RageBuff" | "ShockwaveStun"
-export type ActiveMode = "OpenWorld" | "Trial" | "Raid"
+export type ActiveMode = "OpenWorld" | "Trial" | "Raid" | "Tower"
 
 export type StatRanks = {
 	Damage: RankTier,
@@ -21,8 +22,6 @@ export type StatRanks = {
 export type EquippedGearMap = {
 	Weapon: string?,
 	Armor: string?,
-	Boots: string?,
-	Necklace: string?,
 }
 
 export type UnitInstance = {
@@ -30,6 +29,8 @@ export type UnitInstance = {
 	UnitId: string,
 	Level: number,            -- Range 1 -> 50
 	EXP: number,
+	Stars: number?,           -- Range 1 -> 5 (dupe merge for combat & Mine power)
+	AssignedMineZone: number?,-- Exclusive lock when mining (cannot deploy in Tower)
 	Potential: RankTier,      -- D, C, B, A, S (S enables Thien Menh Chi Tu aura & Evolution)
 	StatRanks: StatRanks,
 	IsEvolved: boolean,
@@ -42,12 +43,26 @@ export type EquipmentInstance = {
 	GUID: string,
 	EquipId: string,
 	Slot: EquipmentSlot,
-	Rarity: EquipmentRarity,
+	Rarity: EquipmentRarity?,
 	EnhanceLevel: number,     -- Range 0 -> 10
 	BonusStatValue: number,
-	SpecialEffectId: string?, -- Used for Necklace
+	SpecialEffectId: string?,
 	IsLocked: boolean,
 	EquippedByUnitGUID: string?,
+}
+
+export type TowerProgressData = {
+	HighestClearedFloor: number,
+	UnlockedCheckpoint: number,          -- 1, 11, 21, 31, 41
+	FirstClearedBossFloors: { [number]: boolean },
+}
+
+export type IdleMineState = {
+	MineLevel: number,                   -- Upgrades global mining output
+	StorageLevel: number,                -- 1..5 -> 8h..16h AFK storage cap
+	LastCollectUnix: number,
+	MineBoostExpiresUnix: number,
+	AssignedUnits: { [number]: { string } }, -- ZoneIndex -> array of UnitGUIDs
 }
 
 export type SquadPreset = {
@@ -74,7 +89,8 @@ export type AutoGachaConfig = {
 
 export type PlayerProfileData = {
 	Currencies: {
-		Gold: number,
+		TowerCoin: number,
+		Gold: number, -- Legacy mirror kept in sync with TowerCoin for UI compatibility
 		Gems: number,
 		TrialShards: number,
 		RaidShards: number,
@@ -85,6 +101,8 @@ export type PlayerProfileData = {
 	UnlockedWorlds: { [WorldId]: boolean },
 	UnlockedMineZones: { [number]: boolean },
 	PickaxeLevel: number,
+	TowerProgress: TowerProgressData?,
+	MineState: IdleMineState?,
 
 	Units: { [string]: UnitInstance },            -- Default max 150 slots
 	Equipments: { [string]: EquipmentInstance },  -- Default max 100 slots
@@ -217,6 +235,8 @@ export type ServiceRegistry = {
 	MineService: any?,
 	ForgeService: any?,
 	DungeonModeService: any?,
+	TowerModeService: any?,
+	TowerShopService: any?,
 	MonetizationService: any?,
 }
 
@@ -232,6 +252,8 @@ export type UnitDefinition = {
 	WorldId: WorldId,
 	CharacterKey: string,
 	Rarity: Rarity,
+	CombatRole: CombatRole?,
+	AttackRangeCells: number?,
 	IsEvolvedForm: boolean,
 	IsBaseIndexUnit: boolean,
 	EvolvesTo: string?,

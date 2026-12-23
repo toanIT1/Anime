@@ -21,6 +21,7 @@ local SERVER_SESSION_ID: string = if game.JobId ~= ""
 	else ("Studio_" .. HttpService:GenerateGUID(false))
 
 local VALID_CURRENCIES: { [string]: boolean } = {
+	TowerCoin = true,
 	Gold = true,
 	Gems = true,
 	TrialShards = true,
@@ -48,25 +49,38 @@ type PlayerSessionState = {
 
 local DEFAULT_PROFILE_TEMPLATE: Types.PlayerProfileData = {
 	Currencies = {
-		Gold = 0,
-		Gems = 0,
+		TowerCoin = 500,
+		Gold = 500,
+		Gems = 150,
 		TrialShards = 0,
 		RaidShards = 0,
 		RaidTickets = 0,
-		ExpEssence = 0,
+		ExpEssence = 5,
 	},
 	Materials = {},
 	UnlockedWorlds = {
 		Lobby = true,
 		DragonBall = true,
-		OnePiece = false,
-		JujutsuKaisen = false,
+		OnePiece = true,
+		JujutsuKaisen = true,
 		MiningZone = true,
 	} :: { [Types.WorldId]: boolean },
 	UnlockedMineZones = {
 		[1] = true,
 	},
 	PickaxeLevel = 1,
+	TowerProgress = {
+		HighestClearedFloor = 0,
+		UnlockedCheckpoint = 1,
+		FirstClearedBossFloors = {},
+	},
+	MineState = {
+		MineLevel = 1,
+		StorageLevel = 1,
+		LastCollectUnix = 0,
+		MineBoostExpiresUnix = 0,
+		AssignedUnits = {},
+	},
 
 	Units = {},
 	Equipments = {},
@@ -226,6 +240,12 @@ local function serializeProfileForStore(profile: Types.PlayerProfileData): { [st
 	local serialized = sanitizeForDataStore(profile) :: { [string]: any }
 	serialized.UnlockedMineZones = serializeNumberMap(profile.UnlockedMineZones)
 	serialized.SquadPresets = serializeNumberMap(profile.SquadPresets)
+	if type(serialized.TowerProgress) == "table" and profile.TowerProgress then
+		serialized.TowerProgress.FirstClearedBossFloors = serializeNumberMap(profile.TowerProgress.FirstClearedBossFloors)
+	end
+	if type(serialized.MineState) == "table" and profile.MineState then
+		serialized.MineState.AssignedUnits = serializeNumberMap(profile.MineState.AssignedUnits)
+	end
 	if type(serialized.DailyTracking) == "table" then
 		serialized.DailyTracking.ClaimedOnlineRewardsToday =
 			serializeNumberMap(profile.DailyTracking.ClaimedOnlineRewardsToday)
@@ -269,6 +289,12 @@ local function reconcileProfileData(rawData: any): Types.PlayerProfileData
 
 	working.UnlockedMineZones = deserializeNumberMap(working.UnlockedMineZones)
 	working.SquadPresets = deserializeNumberMap(working.SquadPresets)
+	if type(working.TowerProgress) == "table" then
+		working.TowerProgress.FirstClearedBossFloors = deserializeNumberMap(working.TowerProgress.FirstClearedBossFloors)
+	end
+	if type(working.MineState) == "table" then
+		working.MineState.AssignedUnits = deserializeNumberMap(working.MineState.AssignedUnits)
+	end
 	if type(working.DailyTracking) == "table" then
 		working.DailyTracking.ClaimedOnlineRewardsToday =
 			deserializeNumberMap(working.DailyTracking.ClaimedOnlineRewardsToday)
@@ -277,6 +303,44 @@ local function reconcileProfileData(rawData: any): Types.PlayerProfileData
 	reconcileTable(working, DEFAULT_PROFILE_TEMPLATE)
 
 	local profile = (working :: any) :: Types.PlayerProfileData
+
+	-- v2 Migration: sync TowerCoin <-> Gold, migrate legacy PickaxeLevel, strip legacy Boots/Necklace
+	local rawCurrencies = profile.Currencies :: any
+	if (rawCurrencies.TowerCoin or 0) == 0 and (rawCurrencies.Gold or 0) > 0 then
+		rawCurrencies.TowerCoin = rawCurrencies.Gold
+	end
+	rawCurrencies.Gold = rawCurrencies.TowerCoin or 0
+
+	if profile.MineState then
+		if profile.MineState.LastCollectUnix <= 0 then
+			profile.MineState.LastCollectUnix = os.time()
+		end
+		if profile.MineState.MineLevel <= 1 and (profile.PickaxeLevel or 1) > 1 then
+			profile.MineState.MineLevel = math.clamp(math.ceil(profile.PickaxeLevel / 2), 1, 5)
+		end
+	end
+
+	-- Ensure every unit has Stars >= 1 and clean legacy Boots/Necklace
+	for _, u in pairs(profile.Units) do
+		if type(u.Stars) ~= "number" or u.Stars < 1 then
+			u.Stars = 1
+		end
+		if u.EquippedGear then
+			local g = u.EquippedGear :: any
+			g.Boots = nil
+			g.Necklace = nil
+		end
+	end
+	for equipGUID, eq in pairs(profile.Equipments) do
+		local slotStr = tostring(eq.Slot)
+		if slotStr == "Boots" or slotStr == "Necklace" then
+			profile.Equipments[equipGUID] = nil
+			rawCurrencies.TowerCoin = (rawCurrencies.TowerCoin or 0) + 600
+			rawCurrencies.Gold = rawCurrencies.TowerCoin
+		else
+			eq.Rarity = "Standard"
+		end
+	end
 
 	-- Core world/mining/commander invariants
 	profile.UnlockedWorlds.Lobby = true

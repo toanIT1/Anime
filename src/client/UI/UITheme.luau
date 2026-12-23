@@ -35,8 +35,8 @@ export type ButtonPresetVisual = {
 local UITheme = {}
 
 UITheme.Fonts = {
-	Primary = Enum.Font.FredokaOne,
-	Secondary = Enum.Font.GothamBlack,
+	Primary = Enum.Font.BuilderSansExtraBold,
+	Secondary = Enum.Font.BuilderSansBold,
 }
 
 UITheme.Stroke = {
@@ -79,12 +79,12 @@ UITheme.Colors = {
 }
 
 UITheme.Corners = {
-	Modal = UDim.new(0.03, 0),
-	Recessed = UDim.new(0.035, 0),
-	RowCard = UDim.new(0.035, 0),
-	UnitCard = UDim.new(0.09, 0),
-	Button = UDim.new(0.14, 0),
-	Pill = UDim.new(0.14, 0),
+	Modal = UDim.new(0, 14),
+	Recessed = UDim.new(0, 10),
+	RowCard = UDim.new(0, 10),
+	UnitCard = UDim.new(0, 10),
+	Button = UDim.new(0, 10),
+	Pill = UDim.new(0, 10),
 }
 
 UITheme.WindowGlows = {
@@ -184,19 +184,19 @@ UITheme.RarityColors = {
 	},
 	Mythical = {
 		Stroke = AnimeTheme.Colors.Rarity.Mythical.Main,
-		BgTop = AnimeTheme.Colors.Rarity.Mythical.Bg,
-		BgBottom = AnimeTheme.Colors.Rarity.Mythical.Dark,
-		TextColor = AnimeTheme.Colors.Rarity.Mythical.Main,
-		Stars = 5,
-		IsRainbow = false,
-	},
-	Secret = {
-		Stroke = AnimeTheme.Colors.Rarity.Secret.Main,
-		BgTop = AnimeTheme.Colors.Rarity.Secret.Bg,
-		BgBottom = AnimeTheme.Colors.Rarity.Secret.Dark,
-		TextColor = AnimeTheme.Colors.Rarity.Secret.Main,
+		BgTop = Color3.fromHex("#3B0B1E"),
+		BgBottom = Color3.fromHex("#14050B"),
+		TextColor = Color3.fromHex("#FF5C8A"),
 		Stars = 5,
 		IsRainbow = true,
+	},
+	Secret = {
+		Stroke = Color3.fromHex("#DC2626"),
+		BgTop = Color3.fromHex("#450A0A"),
+		BgBottom = Color3.fromHex("#160406"),
+		TextColor = Color3.fromHex("#FF3B4E"),
+		Stars = 5,
+		IsRainbow = false,
 	},
 	Craft = {
 		Stroke = AnimeTheme.Colors.Rarity.Craft.Main,
@@ -231,65 +231,65 @@ UITheme.PotentialColors = AnimeTheme.Colors.Potential
 
 UITheme.ButtonPresets = {
 	Green = {
-		Top = AnimeTheme.Colors.ActionGreen.Light,
-		Bottom = AnimeTheme.Colors.ActionGreen.Dark,
-		Stroke = Color3.fromHex("#4ADE80"),
+		Top = Color3.fromHex("#49983B"),
+		Bottom = Color3.fromHex("#6FED57"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Gold = {
-		Top = AnimeTheme.Colors.ActionGold.Light,
-		Bottom = AnimeTheme.Colors.ActionGold.Dark,
-		Stroke = Color3.fromHex("#FEF08A"),
+		Top = Color3.fromHex("#DEAF3A"),
+		Bottom = Color3.fromHex("#F7EF6C"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Purple = {
-		Top = AnimeTheme.Colors.ActionPurple.Light,
-		Bottom = AnimeTheme.Colors.ActionPurple.Dark,
-		Stroke = Color3.fromHex("#F0ABFC"),
+		Top = Color3.fromHex("#622898"),
+		Bottom = Color3.fromHex("#964FD2"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Blue = {
-		Top = AnimeTheme.Colors.Profile.Light,
-		Bottom = AnimeTheme.Colors.Profile.Dark,
-		Stroke = Color3.fromHex("#93C5FD"),
+		Top = Color3.fromHex("#0E6BFF"),
+		Bottom = Color3.fromHex("#5CE1FF"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Orange = {
-		Top = AnimeTheme.Colors.ActionOrange.Light,
-		Bottom = AnimeTheme.Colors.ActionOrange.Dark,
-		Stroke = Color3.fromHex("#FDE047"),
+		Top = Color3.fromHex("#B36023"),
+		Bottom = Color3.fromHex("#EE9A3B"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Red = {
-		Top = AnimeTheme.Colors.ActionRed.Light,
-		Bottom = AnimeTheme.Colors.ActionRed.Dark,
-		Stroke = Color3.fromHex("#FCA5A5"),
+		Top = Color3.fromHex("#912433"),
+		Bottom = Color3.fromHex("#D5344A"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	Cyan = {
-		Top = AnimeTheme.Colors.ActionCyan.Light,
-		Bottom = AnimeTheme.Colors.ActionCyan.Dark,
-		Stroke = Color3.fromHex("#67E8F9"),
+		Top = Color3.fromHex("#0E6BFF"),
+		Bottom = Color3.fromHex("#5CE1FF"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 	},
 	DarkTab = {
-		Top = AnimeTheme.Colors.CardBgHover,
-		Bottom = AnimeTheme.Colors.PanelBg,
-		Stroke = Color3.fromHex("#4B5563"),
+		Top = Color3.fromHex("#181822"),
+		Bottom = Color3.fromHex("#111118"),
+		Stroke = Color3.fromHex("#2D2D3A"),
 		TextColor = Color3.fromRGB(203, 213, 225),
 	},
 	HoloEvolve = {
-		Top = Color3.fromHex("#D946EF"),
-		Bottom = Color3.fromHex("#8B5CF6"),
-		Stroke = Color3.fromHex("#F0ABFC"),
+		Top = Color3.fromHex("#622898"),
+		Bottom = Color3.fromHex("#EA5ABC"),
+		Stroke = Color3.fromHex("#080A10"),
 		TextColor = Color3.fromRGB(255, 255, 255),
 		IsHolo = true,
 	},
 	DisabledGrey = {
-		Top = AnimeTheme.Colors.ActionSlate.Light,
-		Bottom = AnimeTheme.Colors.ActionSlate.Dark,
-		Stroke = Color3.fromHex("#4B5563"),
-		TextColor = Color3.fromRGB(203, 213, 225),
+		Top = Color3.fromHex("#262830"),
+		Bottom = Color3.fromHex("#1A1C24"),
+		Stroke = Color3.fromHex("#3F3F46"),
+		TextColor = Color3.fromRGB(160, 168, 184),
 	},
 } :: { [ButtonPresetName]: ButtonPresetVisual }
 
@@ -303,3 +303,4 @@ function UITheme.GetRarityVisual(rarity: string): RarityVisual
 end
 
 return UITheme
+

@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local VFXAssets = require(ReplicatedStorage.Shared.VFXAssets)
+local VFXToolkit = require(script.Parent.VFXToolkit)
 
 local UnitCombatMotion = {}
 
@@ -1161,34 +1162,39 @@ local function computeBladeCombo(
 	stepIdx: number,
 	t: number,
 	baseIdle: R15PoseTransforms,
-	baseHoverY: number
+	baseHoverY: number,
+	unitId: string?
 ): (R15PoseTransforms, number, number, boolean)
+	local isOneHanded = (unitId == "OP_Shanks" or unitId == "OP_Shanks_Evo")
+	local relaxedLeftShoulder = Vector3.new(4, 2, -10)
+	local relaxedLeftElbow = Vector3.new(12, 0, 0)
+
 	if stepIdx == 1 then
-		-- Hit 1: Diagonal Downward Cleave (Right-high -> Left-low)
+		-- Hit 1: Wide Diagonal-Horizontal Cleave sweeping across the body (far right-high -> far left-across)
 		return evalThreePhaseCombo({
 			Start = baseIdle,
 			Windup = buildPoseFromDeg({
-				Root = Vector3.new(4, -14, 0),
-				Waist = Vector3.new(4, -28, 0),
-				Neck = Vector3.new(-4, 34, 0),
-				LeftShoulder = Vector3.new(28, 12, -26),
-				LeftElbow = Vector3.new(48, 0, 0),
-				RightShoulder = Vector3.new(138, -22, 26),
-				RightElbow = Vector3.new(34, 0, 0),
-				RightWrist = Vector3.new(-24, 0, -14),
+				Root = Vector3.new(4, -22, 0),
+				Waist = Vector3.new(4, -38, 0),
+				Neck = Vector3.new(-4, 36, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(26, 16, -28),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(46, 0, 0),
+				RightShoulder = Vector3.new(84, -36, 62),
+				RightElbow = Vector3.new(22, 0, 0),
+				RightWrist = Vector3.new(-16, -28, 34),
 				LeftHip = Vector3.new(18, 6, -6),
 				RightHip = Vector3.new(-18, -6, 6),
 				LeftKnee = Vector3.new(-22, 0, 0),
 			}),
 			Strike = buildPoseFromDeg({
-				Root = Vector3.new(-14, 18, 0),
-				Waist = Vector3.new(-12, 30, 0),
-				Neck = Vector3.new(16, -38, 0),
-				LeftShoulder = Vector3.new(-24, -14, -30),
-				LeftElbow = Vector3.new(38, 0, 0),
-				RightShoulder = Vector3.new(18, 34, -16),
-				RightElbow = Vector3.new(10, 0, 0),
-				RightWrist = Vector3.new(-28, 18, -16),
+				Root = Vector3.new(-14, 24, 0),
+				Waist = Vector3.new(-12, 40, 0),
+				Neck = Vector3.new(16, -42, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(-24, -16, -34),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(36, 0, 0),
+				RightShoulder = Vector3.new(42, 54, -42),
+				RightElbow = Vector3.new(14, 0, 0),
+				RightWrist = Vector3.new(-36, 36, -34),
 				LeftHip = Vector3.new(34, 8, -8),
 				RightHip = Vector3.new(-28, -8, 8),
 				LeftKnee = Vector3.new(-32, 0, 0),
@@ -1197,38 +1203,41 @@ local function computeBladeCombo(
 			Recover = buildPoseFromDeg({
 				Root = Vector3.new(-6, 12, 0),
 				Waist = Vector3.new(-4, 18, 0),
-				RightShoulder = Vector3.new(24, 16, 12),
-				RightElbow = Vector3.new(40, 0, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else nil,
+				LeftElbow = if isOneHanded then relaxedLeftElbow else nil,
+				RightShoulder = Vector3.new(30, 26, -12),
+				RightElbow = Vector3.new(36, 0, 0),
 			}),
-			LungeMax = 0.42,
+			LungeMax = 0.44,
 			HoverPeak = 0,
 		}, t, baseIdle, baseHoverY)
 	elseif stepIdx == 2 then
-		-- Hit 2: Reverse Rising Slash (Left-low -> Right-high)
+		-- Hit 2: Wide Reverse Rising Cross-Slash (deep left-across -> wide high-outside right)
 		return evalThreePhaseCombo({
 			Start = baseIdle,
 			Windup = buildPoseFromDeg({
 				RootPos = Vector3.new(0, -0.14, 0),
-				Root = Vector3.new(-12, 16, 0),
-				Waist = Vector3.new(-10, 26, 0),
-				Neck = Vector3.new(12, -32, 0),
-				LeftShoulder = Vector3.new(-12, 10, -24),
-				RightShoulder = Vector3.new(-16, 32, -24),
-				RightElbow = Vector3.new(34, 0, 0),
-				RightWrist = Vector3.new(-18, 10, -14),
+				Root = Vector3.new(-12, 22, 0),
+				Waist = Vector3.new(-10, 36, 0),
+				Neck = Vector3.new(12, -36, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(-14, 12, -28),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(32, 0, 0),
+				RightShoulder = Vector3.new(30, 56, -44),
+				RightElbow = Vector3.new(26, 0, 0),
+				RightWrist = Vector3.new(-24, 32, -30),
 				LeftHip = Vector3.new(28, 8, -8),
 				RightHip = Vector3.new(-22, -8, 8),
 				LeftKnee = Vector3.new(-36, 0, 0),
 			}),
 			Strike = buildPoseFromDeg({
-				Root = Vector3.new(6, -14, 0),
-				Waist = Vector3.new(8, -24, 0),
-				Neck = Vector3.new(-6, 30, 0),
-				LeftShoulder = Vector3.new(-22, -10, -34),
-				LeftElbow = Vector3.new(40, 0, 0),
-				RightShoulder = Vector3.new(128, -22, 26),
-				RightElbow = Vector3.new(14, 0, 0),
-				RightWrist = Vector3.new(-24, -12, 16),
+				Root = Vector3.new(6, -22, 0),
+				Waist = Vector3.new(8, -34, 0),
+				Neck = Vector3.new(-6, 34, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(-22, -12, -36),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(38, 0, 0),
+				RightShoulder = Vector3.new(96, -38, 66),
+				RightElbow = Vector3.new(12, 0, 0),
+				RightWrist = Vector3.new(-24, -34, 36),
 				LeftHip = Vector3.new(-18, 6, -6),
 				RightHip = Vector3.new(30, -6, 6),
 				RightKnee = Vector3.new(-26, 0, 0),
@@ -1236,8 +1245,10 @@ local function computeBladeCombo(
 			Recover = buildPoseFromDeg({
 				Root = Vector3.new(0, -8, 0),
 				Waist = Vector3.new(0, -12, 0),
-				RightShoulder = Vector3.new(68, -8, 22),
-				RightElbow = Vector3.new(44, 0, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else nil,
+				LeftElbow = if isOneHanded then relaxedLeftElbow else nil,
+				RightShoulder = Vector3.new(64, -16, 34),
+				RightElbow = Vector3.new(38, 0, 0),
 			}),
 			LungeMax = 0.48,
 			HoverPeak = 0,
@@ -1252,7 +1263,8 @@ local function computeBladeCombo(
 				Waist = Vector3.new(-6, 18, 0),
 				RightShoulder = Vector3.new(58, -32, 68),
 				RightElbow = Vector3.new(18, 0, 0),
-				LeftShoulder = Vector3.new(36, 12, -38),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(36, 12, -38),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else nil,
 				LeftKnee = Vector3.new(-26, 0, 0),
 				RightKnee = Vector3.new(-24, 0, 0),
 			}),
@@ -1261,8 +1273,8 @@ local function computeBladeCombo(
 				Root = Vector3.new(-12, 0, 8),
 				Waist = Vector3.new(-10, -22, 0),
 				Neck = Vector3.new(10, 18, 0),
-				LeftShoulder = Vector3.new(20, -12, -52),
-				LeftElbow = Vector3.new(28, 0, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(20, -12, -52),
+				LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(28, 0, 0),
 				RightShoulder = Vector3.new(55, 22, 78),
 				RightElbow = Vector3.new(8, 0, 0),
 				RightWrist = Vector3.new(-26, 0, -24),
@@ -1273,6 +1285,8 @@ local function computeBladeCombo(
 			}),
 			Recover = buildPoseFromDeg({
 				Root = Vector3.new(-6, 0, 0),
+				LeftShoulder = if isOneHanded then relaxedLeftShoulder else nil,
+				LeftElbow = if isOneHanded then relaxedLeftElbow else nil,
 				RightShoulder = Vector3.new(34, 14, 24),
 				RightElbow = Vector3.new(48, 0, 0),
 			}),
@@ -1282,16 +1296,16 @@ local function computeBladeCombo(
 		}, t, baseIdle, baseHoverY)
 	end
 
-	-- Hit 4 (Finisher): Two-Handed Overhead Guillotine Slam
+	-- Hit 4 (Finisher): Overhead Guillotine Slam (Single-Handed for Shanks, Two-Handed for others)
 	return evalThreePhaseCombo({
 		Start = baseIdle,
 		Windup = buildPoseFromDeg({
 			Root = Vector3.new(12, 0, 0),
-			Waist = Vector3.new(14, 0, 0),
-			Neck = Vector3.new(-8, 0, 0),
-			LeftShoulder = Vector3.new(155, 22, -16),
+			Waist = Vector3.new(14, if isOneHanded then -18 else 0, 0),
+			Neck = Vector3.new(-8, if isOneHanded then 16 else 0, 0),
+			LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(155, 22, -16),
 			RightShoulder = Vector3.new(155, -22, 16),
-			LeftElbow = Vector3.new(22, 0, 0),
+			LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(22, 0, 0),
 			RightElbow = Vector3.new(22, 0, 0),
 			LeftHip = Vector3.new(22, 4, -6),
 			RightHip = Vector3.new(-10, -4, 6),
@@ -1303,14 +1317,14 @@ local function computeBladeCombo(
 		Strike = buildPoseFromDeg({
 			RootPos = Vector3.new(0, -0.18, 0),
 			Root = Vector3.new(-18, 0, 0),
-			Waist = Vector3.new(-26, 0, 0),
-			Neck = Vector3.new(28, 0, 0),
-			LeftShoulder = Vector3.new(16, 20, -14),
-			RightShoulder = Vector3.new(16, -20, 14),
-			LeftElbow = Vector3.new(18, 0, 0),
+			Waist = Vector3.new(-26, if isOneHanded then 24 else 0, 0),
+			Neck = Vector3.new(28, if isOneHanded then -20 else 0, 0),
+			LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(16, 20, -14),
+			RightShoulder = Vector3.new(16, if isOneHanded then 28 else -20, if isOneHanded then -14 else 14),
+			LeftElbow = if isOneHanded then relaxedLeftElbow else Vector3.new(18, 0, 0),
 			RightElbow = Vector3.new(18, 0, 0),
-			LeftWrist = Vector3.new(-26, 0, 0),
-			RightWrist = Vector3.new(-26, 0, 0),
+			LeftWrist = if isOneHanded then Vector3.zero else Vector3.new(-26, 0, 0),
+			RightWrist = Vector3.new(-28, if isOneHanded then 16 else 0, 0),
 			LeftHip = Vector3.new(36, 8, -10),
 			RightHip = Vector3.new(-16, -8, 10),
 			LeftKnee = Vector3.new(-44, 0, 0),
@@ -1319,7 +1333,8 @@ local function computeBladeCombo(
 		Recover = buildPoseFromDeg({
 			Root = Vector3.new(-8, 0, 0),
 			Waist = Vector3.new(-10, 0, 0),
-			LeftShoulder = Vector3.new(32, 14, -14),
+			LeftShoulder = if isOneHanded then relaxedLeftShoulder else Vector3.new(32, 14, -14),
+			LeftElbow = if isOneHanded then relaxedLeftElbow else nil,
 			RightShoulder = Vector3.new(32, -14, 14),
 		}),
 		LungeMax = 0.68,
@@ -1669,7 +1684,7 @@ function UnitCombatMotion.EvaluateUnitPose(
 		local isSpin: boolean
 
 		if atkStyle == "Blade" then
-			atkPose, atkHoverY, atkLungeZ, isSpin = computeBladeCombo(stepIdx, normT, basePose, baseHoverY)
+			atkPose, atkHoverY, atkLungeZ, isSpin = computeBladeCombo(stepIdx, normT, basePose, baseHoverY, unitId)
 		elseif atkStyle == "Kick" then
 			atkPose, atkHoverY, atkLungeZ, isSpin = computeKickCombo(stepIdx, normT, basePose, baseHoverY)
 		elseif atkStyle == "Caster" then
@@ -1724,6 +1739,107 @@ local function makeSafeFXPart(
 	return p
 end
 
+local function makeSafeFXWedge(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number
+): WedgePart
+	local w = Instance.new("WedgePart")
+	w.Name = name
+	w.Size = size
+	w.CFrame = cf
+	w.Color = color
+	w.Material = material
+	w.Transparency = transparency
+	w.Anchored = true
+	w.CanCollide = false
+	w.CanTouch = false
+	w.CanQuery = false
+	w.CastShadow = false
+	w.Massless = true
+	w.Parent = parent
+	return w
+end
+
+local function spawnBasicBladeSlashWave(
+	parent: Instance,
+	startCF: CFrame,
+	endCF: CFrame,
+	scaleRatio: number,
+	color: Color3,
+	durationSec: number
+): boolean
+	local assetsFolder = ReplicatedStorage:FindFirstChild("Assets")
+	local studioVfxFolder = if assetsFolder then assetsFolder:FindFirstChild("StudioVFX") else nil
+	local studioSlashTmpl = if studioVfxFolder then studioVfxFolder:FindFirstChild("BasicBladeSlash") else nil
+	if not (studioSlashTmpl and studioSlashTmpl:IsA("Model")) then
+		warn("[UnitCombatMotion] Missing StudioVFX template: ReplicatedStorage.Assets.StudioVFX.BasicBladeSlash")
+		return false
+	end
+
+	local white = Color3.new(1, 1, 1)
+	local inkBlack = Color3.fromRGB(10, 6, 14)
+	local ti = TweenInfo.new(durationSec, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+
+	local slashClone = studioSlashTmpl:Clone()
+	local origPivot = slashClone:GetPivot()
+	local s = math.clamp(scaleRatio, 0.50, 2.40)
+
+	for _, desc in ipairs(slashClone:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.CastShadow = false
+			desc.Massless = true
+			if desc ~= slashClone.PrimaryPart then
+				local rel = origPivot:ToObjectSpace(desc.CFrame)
+				local relRot = rel - rel.Position
+				desc.Size *= s
+				desc.CFrame = origPivot * CFrame.new(rel.Position * s) * relRot
+			end
+		end
+	end
+
+	slashClone:PivotTo(startCF)
+	slashClone.Parent = parent
+
+	for _, desc in ipairs(slashClone:GetDescendants()) do
+		if desc:IsA("BasePart") and desc ~= slashClone.PrimaryPart then
+			local relOff = startCF:ToObjectSpace(desc.CFrame)
+			local expandMult = Vector3.new(0.65, 1.30, 1.24)
+			if desc.Name == "BladeArcOuter" then
+				desc.Color = color
+				expandMult = Vector3.new(0.65, 1.34, 1.26)
+			elseif desc.Name == "BladeArcCore" then
+				desc.Color = white
+				expandMult = Vector3.new(0.55, 1.20, 1.14)
+			elseif desc.Name == "BladeArcInk" then
+				desc.Color = inkBlack
+				expandMult = Vector3.new(0.60, 1.24, 1.18)
+			end
+			TweenService:Create(desc, ti, {
+				CFrame = endCF * relOff,
+				Size = desc.Size * expandMult,
+				Transparency = 1,
+			}):Play()
+		elseif desc:IsA("ParticleEmitter") then
+			desc.Enabled = false
+			desc.Color = ColorSequence.new(white, color)
+			local emitCnt = tonumber(desc:GetAttribute("EmitCount")) or 6
+			desc:Emit(math.clamp(math.floor(emitCnt), 3, 14))
+		end
+	end
+
+	Debris:AddItem(slashClone, durationSec + 0.16)
+	return true
+end
+
 local function spawnCrescentArc(
 	parent: Instance,
 	originCF: CFrame,
@@ -1733,37 +1849,204 @@ local function spawnCrescentArc(
 	color: Color3,
 	durationSec: number
 )
-	local segCount = 6
-	local sweepRad = math.rad(135)
+	local sweepRad = math.rad(155)
+	local arcRadius = radius * 1.15
 	local arcFrame = originCF * CFrame.Angles(0, 0, math.rad(rollDeg))
-	local segLen = (radius * sweepRad / segCount) * 1.22
+	local white = Color3.new(1, 1, 1)
+	local ti = TweenInfo.new(durationSec, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
 
-	for i = 1, segCount do
-		local frac = (i - 0.5) / segCount - 0.5
-		local theta = frac * sweepRad
-		local widthScale = math.max(0.25, 1 - math.abs(frac) * 1.15)
-		local localCF = arcFrame
-			* CFrame.new(math.sin(theta) * radius, 0, -math.cos(theta) * radius)
-			* CFrame.Angles(0, -theta, 0)
-		local seg = makeSafeFXPart(
+	-- 1. Primary StudioVFX BasicBladeSlash (Creator Store crescent MeshParts + BladeSlashSparks — ZERO legacy VFXAssets)
+	local startMeshCF = arcFrame * CFrame.new(0, 0, -arcRadius * 0.45) * CFrame.Angles(0, math.rad(26), 0)
+	local endMeshCF = arcFrame * CFrame.new(0, 0, -arcRadius * 1.26) * CFrame.Angles(0, math.rad(-26), 0)
+	local usedStudioSlash = spawnBasicBladeSlashWave(parent, startMeshCF, endMeshCF, arcRadius / 3.25, color, durationSec)
+	if usedStudioSlash then
+		return
+	end
+
+	-- Fallback ONLY if StudioVFX.BasicBladeSlash is absent (warn already emitted above)
+	if not usedStudioSlash then
+		local segCount = 8
+		local segLen = (arcRadius * sweepRad / segCount) * 1.24
+		for i = 1, segCount do
+			local frac = (i - 0.5) / segCount - 0.5
+			local theta = frac * sweepRad
+			local widthScale = math.max(0.24, 1 - math.abs(frac) * 1.25)
+			local segRot = CFrame.Angles(0, -theta, math.rad(90))
+			local localCF = arcFrame
+				* CFrame.new(math.sin(theta) * arcRadius, 0, -math.cos(theta) * arcRadius)
+				* segRot
+			local pushCF = arcFrame
+				* CFrame.new(math.sin(theta) * (arcRadius * 1.48), 0, -math.cos(theta) * (arcRadius * 1.48))
+				* segRot
+
+			local outerW = math.max(0.10, thickness * 1.65 * widthScale)
+			local outerH = math.max(0.14, thickness * 2.15 * widthScale)
+			local outerSeg = makeSafeFXWedge(
+				parent,
+				"ComboSlashOuterWedge",
+				Vector3.new(outerW, outerH, segLen),
+				localCF,
+				color,
+				Enum.Material.Neon,
+				0.08
+			)
+			TweenService:Create(outerSeg, ti, {
+				CFrame = pushCF,
+				Size = Vector3.new(0.05, 0.06, segLen * 1.25),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(outerSeg, durationSec + 0.05)
+
+			local coreW = math.max(0.06, outerW * 0.55)
+			local coreH = math.max(0.08, outerH * 0.55)
+			local coreCF = arcFrame
+				* CFrame.new(math.sin(theta) * (arcRadius * 1.04), 0, -math.cos(theta) * (arcRadius * 1.04))
+				* segRot
+			local corePushCF = arcFrame
+				* CFrame.new(math.sin(theta) * (arcRadius * 1.54), 0, -math.cos(theta) * (arcRadius * 1.54))
+				* segRot
+			local coreSeg = makeSafeFXWedge(
+				parent,
+				"ComboSlashCoreWedge",
+				Vector3.new(coreW, coreH, segLen * 0.96),
+				coreCF,
+				white,
+				Enum.Material.Neon,
+				0.02
+			)
+			TweenService:Create(coreSeg, ti, {
+				CFrame = corePushCF,
+				Size = Vector3.new(0.03, 0.04, segLen * 1.18),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(coreSeg, durationSec + 0.05)
+		end
+	end
+
+	-- 2. Studio-native curved 155-deg sword slash Beam ribbon accent (zero legacy VFXAssets textures)
+	local halfAng = sweepRad * 0.5
+	local bezierK = (4 / 3) * math.tan(sweepRad * 0.25) * arcRadius
+	local ribbonHost = makeSafeFXPart(
+		parent,
+		"ComboSlashRibbonHost",
+		Enum.PartType.Block,
+		Vector3.new(0.05, 0.05, 0.05),
+		arcFrame,
+		color,
+		Enum.Material.SmoothPlastic,
+		1
+	)
+	local pLeft = Vector3.new(-math.sin(halfAng) * arcRadius, 0, -math.cos(halfAng) * arcRadius)
+	local pRight = Vector3.new(math.sin(halfAng) * arcRadius, 0, -math.cos(halfAng) * arcRadius)
+	local attL = Instance.new("Attachment")
+	attL.CFrame = CFrame.new(pLeft) * CFrame.Angles(0, halfAng, 0) * CFrame.Angles(math.rad(90), 0, 0)
+	attL.Parent = ribbonHost
+	local attR = Instance.new("Attachment")
+	attR.CFrame = CFrame.new(pRight) * CFrame.Angles(0, -halfAng, 0) * CFrame.Angles(math.rad(90), 0, 0)
+	attR.Parent = ribbonHost
+
+	local outerRibbon = Instance.new("Beam")
+	outerRibbon.Name = "ComboSlashRibbonOuter"
+	outerRibbon.Attachment0 = attL
+	outerRibbon.Attachment1 = attR
+	outerRibbon.Texture = ""
+	outerRibbon.Segments = 18
+	outerRibbon.FaceCamera = false
+	outerRibbon.CurveSize0 = bezierK
+	outerRibbon.CurveSize1 = bezierK
+	outerRibbon.Width0 = arcRadius * 0.08
+	outerRibbon.Width1 = arcRadius * 0.44
+	outerRibbon.LightEmission = 0.90
+	outerRibbon.Brightness = 3.8
+	outerRibbon.LightInfluence = 0
+	outerRibbon.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, color),
+		ColorSequenceKeypoint.new(0.55, color:Lerp(white, 0.45)),
+		ColorSequenceKeypoint.new(1.0, white),
+	})
+	outerRibbon.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.92),
+		NumberSequenceKeypoint.new(0.35, 0.20),
+		NumberSequenceKeypoint.new(0.85, 0.12),
+		NumberSequenceKeypoint.new(1.0, 0.85),
+	})
+	outerRibbon.Parent = ribbonHost
+
+	local coreRibbon = Instance.new("Beam")
+	coreRibbon.Name = "ComboSlashRibbonCore"
+	coreRibbon.Attachment0 = attL
+	coreRibbon.Attachment1 = attR
+	coreRibbon.Texture = ""
+	coreRibbon.Segments = 18
+	coreRibbon.FaceCamera = false
+	coreRibbon.CurveSize0 = bezierK * 1.03
+	coreRibbon.CurveSize1 = bezierK * 1.03
+	coreRibbon.Width0 = arcRadius * 0.04
+	coreRibbon.Width1 = arcRadius * 0.18
+	coreRibbon.LightEmission = 1.0
+	coreRibbon.Brightness = 4.6
+	coreRibbon.LightInfluence = 0
+	coreRibbon.ZOffset = 0.12
+	coreRibbon.Color = ColorSequence.new(white)
+	coreRibbon.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.45, 0.08),
+		NumberSequenceKeypoint.new(0.90, 0.04),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	coreRibbon.Parent = ribbonHost
+
+	TweenService:Create(ribbonHost, ti, {
+		CFrame = arcFrame * CFrame.new(0, 0, -arcRadius * 0.44),
+	}):Play()
+	local ribbonFade = Instance.new("NumberValue")
+	ribbonFade.Value = 0
+	ribbonFade.Parent = ribbonHost
+	ribbonFade:GetPropertyChangedSignal("Value"):Connect(function()
+		local a = ribbonFade.Value
+		if outerRibbon.Parent then
+			outerRibbon.Transparency = NumberSequence.new(0.14 + 0.86 * a)
+			outerRibbon.Width1 = arcRadius * 0.44 * (1 - 0.60 * a)
+		end
+		if coreRibbon.Parent then
+			coreRibbon.Transparency = NumberSequence.new(0.04 + 0.96 * a)
+			coreRibbon.Width1 = arcRadius * 0.18 * (1 - 0.75 * a)
+		end
+	end)
+	TweenService:Create(ribbonFade, ti, { Value = 1 }):Play()
+	Debris:AddItem(ribbonHost, durationSec + 0.06)
+
+	if not usedStudioSlash then
+		local sparkHost = makeSafeFXPart(
 			parent,
-			"ComboSlashSeg",
-			Enum.PartType.Cylinder,
-			Vector3.new(segLen, thickness * 1.45 * widthScale, thickness * 0.65 * widthScale),
-			localCF,
-			color,
-			Enum.Material.Neon,
-			0.12
+			"ComboSlashSparkHost",
+			Enum.PartType.Block,
+			Vector3.new(0.05, 0.05, 0.05),
+			arcFrame * CFrame.new(0, 0, -arcRadius * 1.05) * CFrame.Angles(0, math.rad(90), 0),
+			white,
+			Enum.Material.SmoothPlastic,
+			1
 		)
-		local pushCF = arcFrame
-			* CFrame.new(math.sin(theta) * (radius * 1.48), 0, -math.cos(theta) * (radius * 1.48))
-			* CFrame.Angles(0, -theta, 0)
-		TweenService:Create(seg, TweenInfo.new(durationSec, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = pushCF,
-			Size = Vector3.new(segLen * 1.28, 0.04, 0.04),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(seg, durationSec + 0.05)
+		local sparkAtt = Instance.new("Attachment")
+		sparkAtt.Parent = sparkHost
+		local sparkEm = Instance.new("ParticleEmitter")
+		sparkEm.Name = "ComboSlashNativeSparks"
+		sparkEm.Color = ColorSequence.new(white, color)
+		sparkEm.Size = NumberSequence.new(math.max(0.28, arcRadius * 0.14), 0)
+		sparkEm.Speed = NumberRange.new(arcRadius * 4.5, arcRadius * 7.8)
+		sparkEm.Lifetime = NumberRange.new(0.14, 0.24)
+		sparkEm.SpreadAngle = Vector2.new(38, 22)
+		sparkEm.Drag = 4.2
+		sparkEm.LightEmission = 1.0
+		sparkEm.Brightness = 4.2
+		sparkEm.LightInfluence = 0
+		sparkEm.Orientation = Enum.ParticleOrientation.VelocityParallel
+		sparkEm.Squash = NumberSequence.new(-0.75)
+		sparkEm.Rate = 0
+		sparkEm.Enabled = false
+		sparkEm.Parent = sparkAtt
+		sparkEm:Emit(5)
+		Debris:AddItem(sparkHost, 0.34)
 	end
 end
 
@@ -2572,111 +2855,298 @@ function UnitCombatMotion.SpawnBasicAttackVFX(
 		return
 	end
 
+	-- Resolve hitPos aimed directly at targetPos when within 42 studs
+	local originHeightPos = Vector3.new(rootPos.X, rootPos.Y + 0.2 * rigScale, rootPos.Z)
+	local hitPos: Vector3
+	if targetPos and (targetPos - rootPos).Magnitude <= 42 then
+		hitPos = Vector3.new(targetPos.X, rootPos.Y + 0.2 * rigScale, targetPos.Z)
+	else
+		hitPos = (baseCF * CFrame.new(0, 0.2 * rigScale, -5.5 * rigScale)).Position
+	end
+	local toHitVec = hitPos - originHeightPos
+	local aimDist = math.max(2.2 * rigScale, toHitVec.Magnitude)
+	local aimDir = if toHitVec.Magnitude > 0.05 then toHitVec.Unit else baseCF.LookVector
+	local aimCF = CFrame.lookAt(originHeightPos, originHeightPos + aimDir)
+	local hitLookCF = CFrame.lookAt(hitPos, hitPos + aimDir)
+	local handOrigin = (aimCF * CFrame.new(0.75 * rigScale, 0.22 * rigScale, -1.35 * rigScale)).Position
+	local white = Color3.new(1, 1, 1)
+
 	if atkStyle == "Blade" then
-		if comboStep == 1 then
-			spawnCrescentArc(vfxFolder, baseCF * CFrame.new(0, 0.2 * rigScale, -0.5 * rigScale), -34, 2.8 * rigScale, 0.24 * rigScale, accentColor, 0.22)
-		elseif comboStep == 2 then
-			spawnCrescentArc(vfxFolder, baseCF * CFrame.new(0, 0.1 * rigScale, -0.5 * rigScale), 146, 3.0 * rigScale, 0.26 * rigScale, accentColor, 0.22)
-		elseif comboStep == 3 then
-			local ring = makeSafeFXPart(
+		if comboStep == 3 then
+			-- Whirlwind 360° StudioVFX BasicBladeSlash dual counter-tilted sweeps + hit flash (ZERO legacy VFXAssets!)
+			spawnCrescentArc(vfxFolder, baseCF * CFrame.new(0, 0.16 * rigScale, 0), 14, 3.35 * rigScale, 0.30 * rigScale, accentColor, 0.26)
+			spawnCrescentArc(
 				vfxFolder,
-				"BladeWhirlwindRing",
-				Enum.PartType.Cylinder,
-				Vector3.new(0.14 * rigScale, 1.4 * rigScale, 1.4 * rigScale),
-				baseCF * CFrame.Angles(0, 0, math.rad(90)),
-				accentColor,
-				Enum.Material.Neon,
-				0.18
+				baseCF * CFrame.new(0, 0.24 * rigScale, 0) * CFrame.Angles(0, math.rad(180), 0),
+				-16,
+				3.15 * rigScale,
+				0.26 * rigScale,
+				white:Lerp(accentColor, 0.45),
+				0.24
 			)
-			TweenService:Create(ring, TweenInfo.new(0.26, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-				Size = Vector3.new(0.05, 7.2 * rigScale, 7.2 * rigScale),
-				Transparency = 1,
-			}):Play()
-			Debris:AddItem(ring, 0.30)
+			VFXToolkit.SpawnSakugaHitFlash(vfxFolder, hitPos, accentColor, 1.15 * rigScale)
 		else
-			-- Hit 4: Vertical Guillotine wave + ground burst
-			spawnCrescentArc(vfxFolder, baseCF * CFrame.new(0, 0.35 * rigScale, -0.8 * rigScale), 90, 3.4 * rigScale, 0.34 * rigScale, accentColor, 0.26)
+			-- Steps 1, 2, 4: StudioVFX BasicBladeSlash arc at caster + flying BasicBladeSlash crescent wave -> hitPos + hit flash
+			local slashRoll = if comboStep == 1 then -34 elseif comboStep == 2 then 146 else 90
+			local arcRad = (if isFinisher then 3.5 else 2.95) * rigScale
+			local arcThick = (if isFinisher then 0.36 else 0.26) * rigScale
+			spawnCrescentArc(vfxFolder, aimCF * CFrame.new(0, 0.10 * rigScale, -0.5 * rigScale), slashRoll, arcRad, arcThick, accentColor, if isFinisher then 0.26 else 0.22)
+
+			local waveStartCF = aimCF * CFrame.new(0, 0.05 * rigScale, -1.6 * rigScale) * CFrame.Angles(0, 0, math.rad(slashRoll))
+			local waveEndCF = hitLookCF * CFrame.Angles(0, 0, math.rad(slashRoll))
+			local waveScale = (if isFinisher then 1.20 else 0.92) * rigScale
+			spawnBasicBladeSlashWave(vfxFolder, waveStartCF, waveEndCF, waveScale, accentColor, 0.20)
+			task.delay(0.11, function()
+				if not vfxFolder.Parent then
+					return
+				end
+				VFXToolkit.SpawnSakugaHitFlash(vfxFolder, hitPos, accentColor, (if isFinisher then 1.45 else 1.05) * rigScale)
+			end)
 		end
 	elseif atkStyle == "Kick" then
-		local roll = if comboStep == 1 then 6 elseif comboStep == 2 then 38 elseif comboStep == 3 then 0 else 90
+		local fieryCol = accentColor:Lerp(Color3.fromRGB(255, 165, 55), 0.35)
+		local roll = if comboStep == 1 then 8 elseif comboStep == 2 then 38 elseif comboStep == 3 then 12 else 90
+		spawnCrescentArc(vfxFolder, aimCF * CFrame.new(0, 0.10 * rigScale, -0.45 * rigScale), roll, (if isFinisher then 3.4 else 2.8) * rigScale, (if isFinisher then 0.34 else 0.28) * rigScale, fieryCol, 0.24)
 		if comboStep == 3 then
-			local kickRing = makeSafeFXPart(
-				vfxFolder,
-				"KickWhirlwindRing",
-				Enum.PartType.Cylinder,
-				Vector3.new(0.16 * rigScale, 1.8 * rigScale, 1.8 * rigScale),
-				baseCF * CFrame.Angles(0, 0, math.rad(90)),
-				Color3.fromRGB(255, 165, 55),
-				Enum.Material.Neon,
-				0.18
-			)
-			TweenService:Create(kickRing, TweenInfo.new(0.26, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-				Size = Vector3.new(0.05, 6.8 * rigScale, 6.8 * rigScale),
-				Transparency = 1,
-			}):Play()
-			Debris:AddItem(kickRing, 0.30)
-		else
-			spawnCrescentArc(vfxFolder, baseCF * CFrame.new(0, 0.15 * rigScale, -0.4 * rigScale), roll, 2.7 * rigScale, 0.28 * rigScale, accentColor, 0.24)
+			spawnCrescentArc(vfxFolder, aimCF * CFrame.new(0, 0.25 * rigScale, -0.45 * rigScale), -24, 3.1 * rigScale, 0.26 * rigScale, accentColor, 0.24)
 		end
+
+		-- 3D Mesh_WindCone sonicboom shockwave bursting toward hitPos
+		local coneStartCF = aimCF * CFrame.new(0, 0, -1.8 * rigScale)
+		local coneEndCF = hitLookCF
+		VFXToolkit.SpawnVFXMesh(
+			vfxFolder,
+			"Mesh_WindCone",
+			Vector3.new(2.2 * rigScale, 2.2 * rigScale, 2.8 * rigScale),
+			coneStartCF,
+			fieryCol,
+			Enum.Material.Neon,
+			0.10,
+			0.20,
+			{
+				CFrame = coneEndCF,
+				Size = Vector3.new(4.6 * rigScale, 4.6 * rigScale, 4.2 * rigScale),
+				Transparency = 1,
+			}
+		)
+
+		-- 3D ground rock shards (Mesh_DebrisRock) + 3D impact star at hitPos
+		local kickFloorY = VFXToolkit.ResolveFloorY(hitPos)
+		for rIdx = 1, 3 do
+			local rAng = ((rIdx - 1) / 3) * math.pi * 2 + math.random() * 0.8
+			local rStart = Vector3.new(hitPos.X + math.cos(rAng) * 0.9 * rigScale, kickFloorY + 0.35, hitPos.Z + math.sin(rAng) * 0.9 * rigScale)
+			local rEnd = rStart + Vector3.new(math.cos(rAng) * 3.2 * rigScale, (2.2 + math.random() * 1.4) * rigScale, math.sin(rAng) * 3.2 * rigScale)
+			local rSz = Vector3.new(0.55, 0.72, 0.52) * rigScale
+			VFXToolkit.SpawnVFXMesh(
+				vfxFolder,
+				"Mesh_DebrisRock",
+				rSz,
+				CFrame.new(rStart) * CFrame.Angles(math.random() * 4, math.random() * 4, math.random() * 4),
+				Color3.fromRGB(78, 72, 68),
+				Enum.Material.Slate,
+				0.04,
+				0.34,
+				{
+					CFrame = CFrame.new(rEnd) * CFrame.Angles(math.random() * 8, math.random() * 8, math.random() * 8),
+					Size = rSz * 0.35,
+					Transparency = 1,
+				}
+			)
+		end
+		VFXToolkit.SpawnSakugaHitFlash(vfxFolder, hitPos, fieryCol, (if isFinisher then 1.40 else 1.05) * rigScale)
 	elseif atkStyle == "Caster" then
-		local orbSize = (if isFinisher then 1.05 else 0.65) * rigScale
-		local core = makeSafeFXPart(
+		-- 3D multi-layered energy projectile (Mesh_SwirlSphere) with helical 3D trail beam from hand -> hitPos over 0.16s
+		local orbDia = (if isFinisher then 2.05 else 1.45) * rigScale
+		local projStartCF = CFrame.lookAt(handOrigin, hitPos)
+		local projOrb = VFXToolkit.SpawnVFXMesh(
 			vfxFolder,
-			"CasterAttackPulse",
-			Enum.PartType.Ball,
-			Vector3.new(orbSize, orbSize, orbSize),
-			fwdPos,
+			"Mesh_SwirlSphere",
+			Vector3.new(orbDia, orbDia, orbDia),
+			projStartCF,
 			accentColor,
 			Enum.Material.Neon,
-			0.10
+			0.08
 		)
-		TweenService:Create(core, TweenInfo.new(0.24, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-			CFrame = fwdPos * CFrame.new(0, 0, -2.6 * rigScale),
-			Size = Vector3.new(orbSize * 2.2, orbSize * 2.2, orbSize * 2.2),
+		local trailStartAnchor = makeSafeFXPart(vfxFolder, "CasterTrailOrigin", Enum.PartType.Ball, Vector3.new(0.15, 0.15, 0.15), projStartCF, accentColor, Enum.Material.SmoothPlastic, 1)
+		local tAtt0 = Instance.new("Attachment")
+		tAtt0.Parent = trailStartAnchor
+		local tAtt1 = Instance.new("Attachment")
+		tAtt1.Parent = projOrb
+		local helixBeam = Instance.new("Beam")
+		helixBeam.Attachment0 = tAtt0
+		helixBeam.Attachment1 = tAtt1
+		helixBeam.Texture = VFXAssets.Textures.Beam_EnergySpiral
+		helixBeam.TextureMode = Enum.TextureMode.Wrap
+		helixBeam.TextureLength = 5
+		helixBeam.TextureSpeed = 6.5
+		helixBeam.Width0 = 0.65 * rigScale
+		helixBeam.Width1 = 1.15 * rigScale
+		helixBeam.CurveSize0 = 1.4 * rigScale
+		helixBeam.CurveSize1 = -1.4 * rigScale
+		helixBeam.FaceCamera = true
+		helixBeam.LightEmission = 0.92
+		helixBeam.Brightness = 4.5
+		helixBeam.LightInfluence = 0
+		helixBeam.Color = ColorSequence.new(white, accentColor)
+		helixBeam.Transparency = NumberSequence.new(0.06)
+		helixBeam.Parent = trailStartAnchor
+
+		TweenService:Create(projOrb, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = hitLookCF * CFrame.Angles(math.rad(90), math.rad(180), 0),
+			Size = Vector3.new(orbDia * 1.45, orbDia * 1.45, orbDia * 1.45),
 			Transparency = 1,
 		}):Play()
-		Debris:AddItem(core, 0.28)
+		Debris:AddItem(projOrb, 0.22)
+		Debris:AddItem(trailStartAnchor, 0.24)
+
+		-- 3D multi-layer energy beam pulse (inner #FFFFFF Neon cylinder + outer accentColor Neon cylinder + 3D zig-zag lightning arc)
+		local beamVec = hitPos - handOrigin
+		local beamLen = math.max(1.5, beamVec.Magnitude)
+		local beamMid = (handOrigin + hitPos) * 0.5
+		local cylCF = CFrame.lookAt(beamMid, hitPos) * CFrame.Angles(0, math.pi * 0.5, 0)
+		local coreDia = (if isFinisher then 0.52 else 0.36) * rigScale
+		local outerDia = coreDia * 1.75
+
+		local coreBeamCyl = makeSafeFXPart(vfxFolder, "CasterBeamCoreCyl", Enum.PartType.Cylinder, Vector3.new(beamLen, coreDia, coreDia), cylCF, white, Enum.Material.Neon, 0)
+		local outerBeamCyl = makeSafeFXPart(vfxFolder, "CasterBeamOuterCyl", Enum.PartType.Cylinder, Vector3.new(beamLen, outerDia, outerDia), cylCF, accentColor, Enum.Material.Neon, 0.22)
+		local beamTI = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(coreBeamCyl, beamTI, {
+			Size = Vector3.new(beamLen, 0.04, 0.04),
+			Transparency = 1,
+		}):Play()
+		TweenService:Create(outerBeamCyl, beamTI, {
+			Size = Vector3.new(beamLen, outerDia * 1.35, outerDia * 1.35),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(coreBeamCyl, 0.26)
+		Debris:AddItem(outerBeamCyl, 0.26)
+
+		VFXToolkit.SpawnLightningArcs(vfxFolder, handOrigin, hitPos, {
+			ArcCount = 2,
+			Color = accentColor,
+			CoreColor = white,
+			Width = 0.62 * rigScale,
+			Jitter = 1.25 * rigScale,
+			LifeSec = 0.20,
+			Segments = 7,
+		})
+
+		-- Detonate at hitPos with 3D Mesh_ShockRing + 6-point 3D WedgePart impact star
+		task.delay(0.12, function()
+			if not vfxFolder.Parent then
+				return
+			end
+			VFXToolkit.SpawnVFXMesh(
+				vfxFolder,
+				"Mesh_ShockRing",
+				Vector3.new(1.5 * rigScale, 0.24 * rigScale, 1.5 * rigScale),
+				hitLookCF * CFrame.Angles(math.rad(90), 0, 0),
+				accentColor,
+				Enum.Material.Neon,
+				0.06,
+				0.24,
+				{
+					Size = Vector3.new((if isFinisher then 7.2 else 5.2) * rigScale, 0.12 * rigScale, (if isFinisher then 7.2 else 5.2) * rigScale),
+					Transparency = 1,
+				}
+			)
+			VFXToolkit.SpawnSakugaHitFlash(vfxFolder, hitPos, accentColor, (if isFinisher then 1.45 else 1.05) * rigScale)
+		end)
 	else
-		-- Martial punch/kick shockwave ring + flare
-		local shockCF = if comboStep == 3
-			then (baseCF * CFrame.new(0, 0.6 * rigScale, -2.2 * rigScale) * CFrame.Angles(0, math.rad(90), math.rad(18)))
-			elseif isFinisher then (baseCF * CFrame.new(0, 1.0 * rigScale, -2.0 * rigScale) * CFrame.Angles(0, 0, math.rad(90)))
-			else (fwdPos * CFrame.Angles(0, math.rad(90), 0))
-		local ring = makeSafeFXPart(
+		-- Martial: 3D Mesh_GiantFist (or Mesh_GiantPalm on step 2) phantom construct lunging fwdPos -> hitPos + WindCone + 2 ShockRings + lightning + 6-ray star
+		local handMeshName = if comboStep == 2 then "Mesh_GiantPalm" else "Mesh_GiantFist"
+		local handStartCF = CFrame.lookAt(fwdPos.Position, fwdPos.Position + aimDir)
+		local fistSz = (if isFinisher then 2.9 else 2.2) * rigScale
+		VFXToolkit.SpawnVFXMesh(
 			vfxFolder,
-			"MartialImpactRing",
-			Enum.PartType.Cylinder,
-			Vector3.new(0.14 * rigScale, 0.8 * rigScale, 0.8 * rigScale),
-			shockCF,
+			handMeshName,
+			Vector3.new(fistSz, fistSz * 0.85, fistSz * 1.15),
+			handStartCF,
 			accentColor,
 			Enum.Material.Neon,
-			0.32
+			0.10,
+			0.18,
+			{
+				CFrame = hitLookCF,
+				Size = Vector3.new(fistSz * 1.38, fistSz * 1.15, fistSz * 1.45),
+				Transparency = 1,
+			}
 		)
-		local targetDia = (if isFinisher then 4.8 else 3.2) * rigScale
-		TweenService:Create(ring, TweenInfo.new(0.22, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-			Size = Vector3.new(0.04, targetDia, targetDia),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(ring, 0.26)
+
+		-- 3D Mesh_WindCone Mach shockwave
+		VFXToolkit.SpawnVFXMesh(
+			vfxFolder,
+			"Mesh_WindCone",
+			Vector3.new(2.2 * rigScale, 2.2 * rigScale, 2.8 * rigScale),
+			handStartCF,
+			accentColor:Lerp(white, 0.25),
+			Enum.Material.Neon,
+			0.10,
+			0.22,
+			{
+				CFrame = hitLookCF,
+				Size = Vector3.new(5.2 * rigScale, 5.2 * rigScale, 4.4 * rigScale),
+				Transparency = 1,
+			}
+		)
+
+		-- 2 3D polygonal Mesh_ShockRing pressure waves perpendicular to aimDir
+		for ringIdx = 1, 2 do
+			local startRPos = fwdPos.Position:Lerp(hitPos, if ringIdx == 1 then 0.25 else 0.72)
+			local ringCF = CFrame.lookAt(startRPos, startRPos + aimDir) * CFrame.Angles(math.rad(90), 0, 0)
+			local startDia = (1.4 + ringIdx * 0.5) * rigScale
+			local endDia = (if isFinisher then 6.8 else 4.8) * rigScale * (if ringIdx == 1 then 0.85 else 1.12)
+			VFXToolkit.SpawnVFXMesh(
+				vfxFolder,
+				"Mesh_ShockRing",
+				Vector3.new(startDia, 0.22 * rigScale, startDia),
+				ringCF,
+				if ringIdx == 1 then accentColor else white,
+				Enum.Material.Neon,
+				0.06,
+				0.24,
+				{
+					CFrame = ringCF * CFrame.new(0, -1.6 * rigScale, 0),
+					Size = Vector3.new(endDia, 0.12 * rigScale, endDia),
+					Transparency = 1,
+				}
+			)
+		end
+
+		-- 3D zig-zag ki/Haki lightning bolts + 6-ray impact star at hitPos
+		VFXToolkit.SpawnLightningArcs(vfxFolder, fwdPos.Position, hitPos, {
+			ArcCount = 2,
+			Color = accentColor,
+			CoreColor = white,
+			Width = 0.72 * rigScale,
+			Jitter = math.clamp(aimDist * 0.20, 0.9, 2.0) * rigScale,
+			LifeSec = 0.20,
+			Segments = 7,
+		})
+		VFXToolkit.SpawnSakugaHitFlash(vfxFolder, hitPos, accentColor, (if isFinisher then 1.45 else 1.10) * rigScale)
 	end
 
-	-- Extra finisher impact flash on Hit 4
+	-- Combo Finisher (Step 4 for ALL styles): 3D crater ground impact + subtle impact CameraJuice
 	if isFinisher then
-		local burst = makeSafeFXPart(
-			vfxFolder,
-			"ComboFinisherFlash",
-			Enum.PartType.Ball,
-			Vector3.new(0.9 * rigScale, 0.9 * rigScale, 0.9 * rigScale),
-			fwdPos,
-			Color3.new(1, 1, 1):Lerp(accentColor, 0.65),
-			Enum.Material.Neon,
-			0.36
-		)
-		TweenService:Create(burst, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = Vector3.new(3.8 * rigScale, 3.8 * rigScale, 3.8 * rigScale),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(burst, 0.30)
+		local floorY = VFXToolkit.ResolveFloorY(hitPos)
+		VFXToolkit.SpawnCleanGroundImpact(vfxFolder, Vector3.new(hitPos.X, floorY, hitPos.Z), {
+			Radius = 5.5 * rigScale,
+			PrimaryColor = accentColor,
+			SecondaryColor = white,
+			LifeSec = 0.95,
+			RockCount = 6,
+			WithCrater = true,
+			WithScorch = true,
+		})
+		VFXToolkit.CameraJuice({
+			Tier = "Impact",
+			Epicenter = hitPos,
+			Intensity = 0.55,
+			Duration = 0.18,
+			FovPunch = 3.5,
+			HitstopSec = 0.03,
+			IsLocal = isLocal,
+		})
 	end
 end
 

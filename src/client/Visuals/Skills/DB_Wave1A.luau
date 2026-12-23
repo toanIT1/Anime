@@ -946,6 +946,24 @@ local function playKrillinVFX(ctx: any)
 				targetSliced = true
 				local hitPos = Vector3.new(targetGround.X, launchPos.Y, targetGround.Z)
 				VFXToolkit.SpawnSakugaHitFlash(folder, hitPos, goldOuter, 1.85 * scale)
+				VFXToolkit.SpawnLightningArcs(folder, hitPos - tanDir * (6 * scale), hitPos + tanDir * (6 * scale), {
+					ArcCount = 3,
+					Color = goldOuter,
+					CoreColor = flareWhite,
+					Width = 0.85 * scale,
+					Jitter = 1.65 * scale,
+					LifeSec = 0.24,
+					Segments = 8,
+				})
+				VFXToolkit.SpawnCleanGroundImpact(folder, targetGround, {
+					Radius = 9.5 * scale,
+					PrimaryColor = goldOuter,
+					SecondaryColor = goldInner,
+					LifeSec = 1.10,
+					RockCount = 7,
+					WithCrater = false,
+					WithScorch = true,
+				})
 				VFXToolkit.SpawnSakugaCard3D(
 					folder,
 					CFrame.lookAt(hitPos, hitPos + tanDir) * CFrame.Angles(math.rad(-76), 0, 0),
@@ -1476,6 +1494,24 @@ local function playRoshiVFX(ctx: any)
 				0
 			)
 			VFXToolkit.SpawnSakugaHitFlash(folder, targetGround + Vector3.new(0, 1.8 * scale, 0), emerald, 1.75 * scale)
+			VFXToolkit.SpawnLightningArcs(folder, lHandPos, targetGround + Vector3.new(0, 2.5 * scale, 0), {
+				ArcCount = 2,
+				Color = emerald,
+				CoreColor = paleMint,
+				Width = 0.82 * scale,
+				Jitter = 2.0 * scale,
+				LifeSec = 0.28,
+				Segments = 8,
+			})
+			VFXToolkit.SpawnLightningArcs(folder, rHandPos, targetGround + Vector3.new(0, 2.5 * scale, 0), {
+				ArcCount = 2,
+				Color = emerald,
+				CoreColor = paleMint,
+				Width = 0.82 * scale,
+				Jitter = 2.0 * scale,
+				LifeSec = 0.28,
+				Segments = 8,
+			})
 			VFXToolkit.SpawnCleanGroundImpact(folder, targetGround, {
 				Radius = 11.5 * scale,
 				PrimaryColor = emerald,
@@ -1822,6 +1858,26 @@ local function playTienVFX(ctx: any)
 			Brightness = 2.6,
 		})
 		VFXToolkit.SpawnSakugaHitFlash(folder, hitGround + Vector3.new(0, 2.0 * scale, 0), amber, 1.65 * scale * blastScale)
+		VFXToolkit.SpawnLightningArcs(folder, muzzlePos, hitGround, {
+			ArcCount = 2,
+			Color = amber,
+			CoreColor = cream,
+			Width = 0.90 * scale * blastScale,
+			Jitter = 1.85 * scale,
+			LifeSec = 0.26,
+			Segments = 8,
+		})
+		if blastIdx < 3 then
+			VFXToolkit.SpawnCleanGroundImpact(folder, hitGround, {
+				Radius = (9.5 + blastIdx * 2.0) * scale,
+				PrimaryColor = amber,
+				SecondaryColor = cream,
+				LifeSec = 1.15,
+				RockCount = 7,
+				WithCrater = true,
+				WithScorch = true,
+			})
+		end
 
 		-- Ground pressure slam: concentric ShockRings, Ground_CraterCrack decal, dust, starburst
 		VFXToolkit.SpawnVFXMesh(
@@ -2434,6 +2490,19 @@ local function playPiccoloVFX(ctx: any)
 			)
 
 			VFXToolkit.SpawnSakugaHitFlash(folder, lockCenterPos, gold, 2.1 * scale)
+			for bIdx = 1, 4 do
+				local bAng = ((bIdx - 1) / 4) * math.pi * 2
+				local rimPt = targetGround + Vector3.new(math.cos(bAng) * 11 * scale, 2.5 * scale, math.sin(bAng) * 11 * scale)
+				VFXToolkit.SpawnLightningArcs(folder, lockCenterPos, rimPt, {
+					ArcCount = 1,
+					Color = if bIdx % 2 == 1 then emerald else gold,
+					CoreColor = goldLight,
+					Width = 0.95 * scale,
+					Jitter = 1.8 * scale,
+					LifeSec = 0.30,
+					Segments = 8,
+				})
+			end
 			VFXToolkit.SpawnSakugaCard3D(
 				folder,
 				CFrame.new(targetGround + Vector3.new(0, 12 * scale, 0)),

@@ -22,6 +22,203 @@ export type ImageOpts = {
 
 local AnimeIcons = {}
 
+-- Full-color painted RPG assets: always preserve original vibrant artwork (never flatten with monochrome tint)
+local FULL_COLOR_ART_KEYS: { [string]: boolean } = {
+	Store_SquadSlots = true,
+	Store_RemoteSummon = true,
+	Store_MineOre = true,
+	Store_RobuxIcon = true,
+	Equip_Weapon = true,
+	Equip_Necklace = true,
+	Summon_GemCrystal = true,
+	Summon_ShopPack = true,
+	Summon_ShopLuck = true,
+	Summon_ShopServer = true,
+	Summon_ShopMythic = true,
+	Summon_ShopRemote = true,
+	Summon_ShopSquad = true,
+	Summon_RobuxBadge = true,
+	Equip_Wep_T1_IronBlade = true,
+	Equip_Neck_T1_CopperCharm = true,
+	Equip_Wep_T2_MythrilCleaver = true,
+	Equip_Neck_T2_MythrilPendant = true,
+	Equip_Wep_T3_CelestialEdge = true,
+	Equip_Neck_T3_VoidHeart = true,
+}
+
+-- Rich 3-stop diagonal (135 deg) metallic & gemstone gradients for vector icons (eliminates flat white/monochrome look)
+local DEFAULT_ICON_GRADIENTS: { [string]: ColorSequence } = {
+	Coin = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FFFBEB")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#FACC15")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#B45309")),
+	}),
+	Store = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF08A")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#FB7185")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#BE123C")),
+	}),
+	Nav_Inventory = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF9C3")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#F59E0B")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#B45309")),
+	}),
+	Settings = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#E0F2FE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#0369A1")),
+	}),
+	Nav_Profile = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#F3E8FF")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#A855F7")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#6D28D9")),
+	}),
+	Sprint = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#D1FAE5")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#34D399")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#047857")),
+	}),
+	Units = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF08A")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#F59E0B")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#C2410C")),
+	}),
+	Index = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#F3E8FF")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#C084FC")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#7E22CE")),
+	}),
+	Achievements = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF9C3")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#FACC15")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#D97706")),
+	}),
+	Skill = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FED7AA")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#F97316")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#DC2626")),
+	}),
+	Teleport = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#CFFAFE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#22D3EE")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#2563EB")),
+	}),
+	Store_Teleport = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#CFFAFE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#22D3EE")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#2563EB")),
+	}),
+	AutoClick = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#BAE6FD")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#4F46E5")),
+	}),
+	Store_AutoClick = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#BAE6FD")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#4F46E5")),
+	}),
+	Store_PotentialReset = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF08A")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#8B5CF6")),
+	}),
+	Stat_DMG = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FECACA")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#EF4444")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#991B1B")),
+	}),
+	Stat_HP = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#BBF7D0")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#22C55E")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#15803D")),
+	}),
+	Stat_SPD = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#CFFAFE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#22D3EE")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#0284C7")),
+	}),
+	Icon_LockClosed = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF08A")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#EAB308")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#92400E")),
+	}),
+	Icon_IndexLocked = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#E2E8F0")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#94A3B8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#475569")),
+	}),
+	Icon_SearchGlass = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#E0F2FE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#0369A1")),
+	}),
+	Icon_ArrowLeft = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FFFFFF")),
+		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#CBD5E1")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#64748B")),
+	}),
+	Icon_ArrowRight = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FFFFFF")),
+		ColorSequenceKeypoint.new(0.50, Color3.fromHex("#CBD5E1")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#64748B")),
+	}),
+	Achieve_Online = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#BAE6FD")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#38BDF8")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#0284C7")),
+	}),
+	Achieve_Kills = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FECACA")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#F87171")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#B91C1C")),
+	}),
+	Achieve_Trial = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FEF08A")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#FACC15")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#B45309")),
+	}),
+	Achieve_Eggs = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#F5D0FE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#E879F9")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#9333EA")),
+	}),
+	Achieve_Raids = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#FED7AA")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#FB923C")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#C2410C")),
+	}),
+	Equip_Armor = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#E0F2FE")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#60A5FA")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#1D4ED8")),
+	}),
+	Equip_Boots = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.0, Color3.fromHex("#A7F3D0")),
+		ColorSequenceKeypoint.new(0.45, Color3.fromHex("#34D399")),
+		ColorSequenceKeypoint.new(1.0, Color3.fromHex("#047857")),
+	}),
+}
+
+local function applyDefaultIconGradient(img: ImageLabel, artKey: string)
+	local existing = img:FindFirstChild("AutoIconGradient")
+	local seq = DEFAULT_ICON_GRADIENTS[artKey]
+	if seq and not img:FindFirstChild("ArtGradient") then
+		local g: UIGradient
+		if existing and existing:IsA("UIGradient") then
+			g = existing
+		else
+			g = Instance.new("UIGradient")
+			g.Name = "AutoIconGradient"
+			g.Parent = img
+		end
+		g.Rotation = 135
+		g.Color = seq
+	elseif existing then
+		existing:Destroy()
+	end
+end
+
 AnimeIcons.NavigationKeys = {
 	Store = "Store",
 	Units = "Units",
@@ -90,26 +287,36 @@ function AnimeIcons.CreateImage(parent: Instance, artKey: string, opts: ImageOpt
 	img.AnchorPoint = anchor
 	img.BorderSizePixel = 0
 	img.ZIndex = z
-	img.ImageColor3 = if opts and opts.Tint then opts.Tint else Color3.new(1, 1, 1)
+	local isFullColor = FULL_COLOR_ART_KEYS[artKey] == true
+	local hasDefaultGrad = DEFAULT_ICON_GRADIENTS[artKey] ~= nil
+	if isFullColor then
+		img.ImageColor3 = Color3.new(1, 1, 1)
+	elseif opts and opts.Tint then
+		img.ImageColor3 = opts.Tint
+	else
+		img.ImageColor3 = Color3.new(1, 1, 1)
+	end
 	img.ImageTransparency = if opts and opts.ImageTransparency then opts.ImageTransparency else 0
 	applySliceOrScale(img, artKey, opts)
 
 	if imageId then
 		img.Image = imageId
 		img.BackgroundTransparency = 1
+		if hasDefaultGrad and (not opts or not opts.Gradient) and (not opts or not opts.Tint) then
+			applyDefaultIconGradient(img, artKey)
+		end
 	else
 		maybeEmitSummaryWarn()
+		local allowTag = if opts and opts.ShowPlaceholderTag ~= nil then opts.ShowPlaceholderTag else true
 		img.Image = ""
 		img.BackgroundColor3 = Color3.fromHex("#080A11")
-		img.BackgroundTransparency = 0.85
-
-		local allowTag = if opts and opts.ShowPlaceholderTag ~= nil then opts.ShowPlaceholderTag else true
+		img.BackgroundTransparency = if allowTag then 0.85 else 1
 		if allowTag then
 			local tag = Instance.new("TextLabel")
 			tag.Name = "PendingArtTag"
 			tag.Size = UDim2.fromScale(1, 1)
 			tag.BackgroundTransparency = 1
-			tag.Font = Enum.Font.GothamBold
+			tag.Font = Enum.Font.BuilderSansBold
 			tag.Text = "[" .. artKey .. "]"
 			tag.TextSize = 9
 			tag.TextColor3 = Color3.fromHex("#94A3B8")
@@ -176,6 +383,10 @@ function AnimeIcons.SetImageKey(img: ImageLabel, artKey: string, useSlice: boole
 	if imageId then
 		img.Image = imageId
 		img.BackgroundTransparency = 1
+		if FULL_COLOR_ART_KEYS[artKey] then
+			img.ImageColor3 = Color3.new(1, 1, 1)
+		end
+		applyDefaultIconGradient(img, artKey)
 		if existingTag then
 			existingTag:Destroy()
 		end
@@ -205,4 +416,9 @@ function AnimeIcons.SetImageKey(img: ImageLabel, artKey: string, useSlice: boole
 	end
 end
 
+function AnimeIcons.GetEquipArtKey(equipId: string?, slot: string?, tier: number?): string
+	return AnimeArtManifest.GetEquipArtKey(equipId, slot, tier)
+end
+
 return AnimeIcons
+

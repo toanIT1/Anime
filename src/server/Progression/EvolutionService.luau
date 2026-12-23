@@ -53,12 +53,8 @@ local function unequipUnitGearToInventory(profile: Types.PlayerProfileData, unit
 	if gear then
 		clearEquipmentOwner(equips, gear.Weapon)
 		clearEquipmentOwner(equips, gear.Armor)
-		clearEquipmentOwner(equips, gear.Boots)
-		clearEquipmentOwner(equips, gear.Necklace)
 		gear.Weapon = nil
 		gear.Armor = nil
-		gear.Boots = nil
-		gear.Necklace = nil
 	end
 
 	for _, equip in pairs(equips) do
@@ -417,6 +413,58 @@ function EvolutionService.TransferPotential(player: Player, payload: any): Trans
 	}
 end
 
+function EvolutionService.RerollUnitPotential(player: Player, unitGUID: any): TransferResult
+	local services = serviceRegistry
+	if not services then
+		return { Success = false, Message = "EvolutionService not initialized." }
+	end
+	if not Remotes.Validators.IsNonEmptyString(unitGUID, MAX_GUID_LENGTH) then
+		return { Success = false, Message = "Invalid UnitGUID." }
+	end
+	local guid = unitGUID :: string
+	local errMsg = "Failed to reroll Potential."
+	local rolled: Types.RankTier? = nil
+
+	local ok = services.ProfileManager.MutateProfile(player, function(profile: Types.PlayerProfileData): boolean
+		local unit = profile.Units[guid]
+		if not unit then
+			errMsg = "Unit not found."
+			return false
+		end
+		local stones = profile.Materials["PotentialStone"] or 0
+		if stones < 1 then
+			errMsg = "Requires 1 PotentialStone (buy in TowerCoin Shop or find in Treasure Chests)."
+			return false
+		end
+		profile.Materials["PotentialStone"] = stones - 1
+
+		-- Roll weighted Potential D..S
+		local totalW = 0
+		for _, w in ipairs(GameConfig.Gacha.PotentialWeights) do
+			totalW += w.Weight
+		end
+		local r = math.random() * totalW
+		local acc = 0
+		local chosen: Types.RankTier = "C"
+		for _, w in ipairs(GameConfig.Gacha.PotentialWeights) do
+			acc += w.Weight
+			if r <= acc then
+				chosen = w.Rank
+				break
+			end
+		end
+		unit.Potential = chosen
+		rolled = chosen
+		return true
+	end, nil)
+
+	if not ok then
+		return { Success = false, Message = errMsg }
+	end
+	refreshSquadIfAvailable(services, player)
+	return { Success = true, Message = string.format("Potential rerolled to Rank %s!", tostring(rolled)), NewPotential = rolled }
+end
+
 function EvolutionService.Init(services: Types.ServiceRegistry)
 	serviceRegistry = services
 end
@@ -437,6 +485,10 @@ function EvolutionService.Start()
 
 	Remotes.GetFunction(Remotes.FunctionNames.TransferPotential).OnServerInvoke = function(player: Player, payload: any)
 		return EvolutionService.TransferPotential(player, payload)
+	end
+
+	Remotes.GetFunction(Remotes.FunctionNames.RerollUnitPotential).OnServerInvoke = function(player: Player, unitGUID: any)
+		return EvolutionService.RerollUnitPotential(player, unitGUID)
 	end
 end
 

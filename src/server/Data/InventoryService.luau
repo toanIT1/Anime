@@ -60,14 +60,17 @@ local function getMaxUnitCapacityFromProfile(profile: Types.PlayerProfileData): 
 	return GameConfig.ServerLimits.DefaultUnitBagCapacity + ach.ExtraUnitBagSlots
 end
 
+local TowerConfig = require(ReplicatedStorage.Shared.TowerConfig)
+
 local function getMaxSquadSlotsFromProfile(profile: Types.PlayerProfileData): number
+	local cleared = if profile.TowerProgress then (profile.TowerProgress.HighestClearedFloor or 0) else 0
 	local slots = GameConfig.ServerLimits.DefaultSquadSlots
-	if profile.OwnedGamepasses and profile.OwnedGamepasses["GP_ExtraSquadSlots"] == true then
-		slots += GameConfig.ServerLimits.GamepassExtraSquadSlots
+	for _, tier in ipairs(TowerConfig.Rules.SquadSlotsByClearedFloor) do
+		if cleared >= tier.MinClearedFloor then
+			slots = math.max(slots, tier.Slots)
+		end
 	end
-	local ach = StatCalculator.GetAchievementBonuses(profile)
-	slots += ach.ExtraSquadSlots
-	return slots
+	return math.clamp(slots, TowerConfig.Rules.SoloMinSlots, TowerConfig.Rules.SoloMaxSlots)
 end
 
 local function isUnitInActiveSquad(profile: Types.PlayerProfileData, unitGUID: string): boolean
@@ -83,7 +86,7 @@ local function isUnitInActiveSquad(profile: Types.PlayerProfileData, unitGUID: s
 end
 
 local function parseSlot(rawSlot: any): Types.EquipmentSlot?
-	if rawSlot == "Weapon" or rawSlot == "Armor" or rawSlot == "Boots" or rawSlot == "Necklace" then
+	if rawSlot == "Weapon" or rawSlot == "Armor" then
 		return rawSlot :: Types.EquipmentSlot
 	end
 	return nil
@@ -94,10 +97,6 @@ local function getUnitGearInSlot(gear: Types.EquippedGearMap, slot: Types.Equipm
 		return gear.Weapon
 	elseif slot == "Armor" then
 		return gear.Armor
-	elseif slot == "Boots" then
-		return gear.Boots
-	elseif slot == "Necklace" then
-		return gear.Necklace
 	end
 	return nil
 end
@@ -107,10 +106,6 @@ local function setUnitGearInSlot(gear: Types.EquippedGearMap, slot: Types.Equipm
 		gear.Weapon = equipGUID
 	elseif slot == "Armor" then
 		gear.Armor = equipGUID
-	elseif slot == "Boots" then
-		gear.Boots = equipGUID
-	elseif slot == "Necklace" then
-		gear.Necklace = equipGUID
 	end
 end
 
@@ -476,6 +471,10 @@ local function handleEquipUnit(player: Player, svc: Types.ServiceRegistry, paylo
 		local unit = if data.Units then data.Units[unitGUID] else nil
 		if not unit then
 			failMessage = "Unit not found in inventory."
+			return false
+		end
+		if unit.AssignedMineZone ~= nil then
+			failMessage = "Recall this unit from the Mine before adding it to your Squad."
 			return false
 		end
 		local charKey = getUnitCharacterKey(unit.UnitId)
@@ -1148,6 +1147,80 @@ local function handleInventoryAction(player: Player, ...: any): InventoryActionR
 	return { Success = false, Message = "Unsupported InventoryAction." }
 end
 
+local function handleMergeUnitStars(player: Player, payload: any): { Success: boolean, Message: string, NewStars: number? }
+	local svc = services
+	if not svc then
+		return { Success = false, Message = "InventoryService not initialized." }
+	end
+	if not Remotes.Validators.IsTable(payload) or not Remotes.Validators.IsNonEmptyString(payload.TargetGUID, 128) then
+		return { Success = false, Message = "Invalid TargetGUID." }
+	end
+	local targetGUID = payload.TargetGUID :: string
+	local failMsg = "Cannot merge stars."
+	local newStars: number? = nil
+
+	local ok = svc.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
+		local target = data.Units[targetGUID]
+		if not target then
+			failMsg = "Target unit not found."
+			return false
+		end
+		local curStars = math.clamp(math.floor(target.Stars or 1), 1, GameConfig.ServerLimits.MaxUnitStars or 5)
+		if curStars >= (GameConfig.ServerLimits.MaxUnitStars or 5) then
+			failMsg = "Unit is already at maximum 5 Stars."
+			return false
+		end
+		local mergeCfg = GameConfig.IdleMine.StarMergeCosts[curStars]
+		if not mergeCfg then
+			failMsg = "Star merge configuration missing."
+			return false
+		end
+		local coin = data.Currencies.TowerCoin or data.Currencies.Gold or 0
+		if coin < mergeCfg.TowerCoinCost then
+			failMsg = string.format("Requires %d TowerCoin.", mergeCfg.TowerCoinCost)
+			return false
+		end
+
+		-- Collect eligible duplicate fodder units (same UnitId, not locked, not in squad, not in mine)
+		local squadSet: { [string]: boolean } = {}
+		for _, g in ipairs(data.ActiveSquad) do
+			squadSet[g] = true
+		end
+		local dupes: { string } = {}
+		for guid, u in pairs(data.Units) do
+			if guid ~= targetGUID and u.UnitId == target.UnitId and not u.IsLocked and not squadSet[guid] and u.AssignedMineZone == nil then
+				table.insert(dupes, guid)
+				if #dupes >= mergeCfg.DupesRequired then
+					break
+				end
+			end
+		end
+		if #dupes < mergeCfg.DupesRequired then
+			failMsg = string.format("Requires %d unlocked duplicate(s) of the same unit (not in Squad or Mine).", mergeCfg.DupesRequired)
+			return false
+		end
+
+		data.Currencies.TowerCoin = coin - mergeCfg.TowerCoinCost
+		data.Currencies.Gold = data.Currencies.TowerCoin
+		for _, dupeGUID in ipairs(dupes) do
+			local dupeUnit = data.Units[dupeGUID]
+			if dupeUnit then
+				unequipAllGearFromUnit(data, dupeUnit)
+				data.Units[dupeGUID] = nil
+			end
+		end
+		target.Stars = curStars + 1
+		newStars = target.Stars
+		return true
+	end, nil)
+
+	if not ok then
+		return { Success = false, Message = failMsg }
+	end
+	InventoryService.RefreshActiveSquadStats(player)
+	return { Success = true, Message = string.format("Merged to %d★!", newStars or 2), NewStars = newStars }
+end
+
 function InventoryService.Start()
 	if isStarted then
 		return
@@ -1156,6 +1229,9 @@ function InventoryService.Start()
 
 	local inventoryRemote = Remotes.GetFunction(Remotes.FunctionNames.InventoryAction)
 	inventoryRemote.OnServerInvoke = handleInventoryAction
+
+	local mergeRemote = Remotes.GetFunction(Remotes.FunctionNames.MergeUnitStars)
+	mergeRemote.OnServerInvoke = handleMergeUnitStars
 end
 
 return InventoryService

@@ -291,6 +291,8 @@ local function createSummonedUnitInstance(unitDef: Types.UnitDefinition): Types.
 		UnitId = unitDef.Id,
 		Level = 1,
 		EXP = 0,
+		Stars = 1,
+		AssignedMineZone = nil,
 		Potential = rollRankFromWeights(GameConfig.Gacha.PotentialWeights),
 		StatRanks = {
 			Damage = rollRankFromWeights(GameConfig.Gacha.StatRankWeights),
@@ -302,8 +304,6 @@ local function createSummonedUnitInstance(unitDef: Types.UnitDefinition): Types.
 		EquippedGear = {
 			Weapon = nil,
 			Armor = nil,
-			Boots = nil,
-			Necklace = nil,
 		},
 		ObtainedAt = os.time(),
 	}
@@ -442,19 +442,12 @@ local function executeEggRollInternal(
 		}
 	end
 
+	-- Tower v2: Gem Gacha can be rolled from anywhere via UI (no legacy OpenWorld proximity lock)
 	local hasRemoteAndMultiPass = profile.OwnedGamepasses[GAMEPASS_REMOTE_AND_MULTI] == true
-	local isNear = isPlayerNearEgg(player, eggConfig.Position)
-	if (isRemoteUI or (not isNear) or count == 3) and (not hasRemoteAndMultiPass) then
-		if count == 3 then
-			return {
-				Success = false,
-				Message = "3x Egg Open requires the Remote Egg & Multi Gamepass",
-				Results = {},
-			}
-		end
+	if count == 3 and (not hasRemoteAndMultiPass) then
 		return {
 			Success = false,
-			Message = "Move closer to the Egg or own the Remote Egg Gamepass",
+			Message = "3x Roll requires the Multi-Roll Gamepass",
 			Results = {},
 		}
 	end
@@ -467,11 +460,12 @@ local function executeEggRollInternal(
 		}
 	end
 
-	local totalGoldCost = eggConfig.GoldCost * count
-	if profile.Currencies.Gold < totalGoldCost then
+	local gemCostPerRoll = (eggConfig :: any).GemCost or 50
+	local totalGemCost = gemCostPerRoll * count
+	if (profile.Currencies.Gems or 0) < totalGemCost then
 		return {
 			Success = false,
-			Message = "Not enough Gold",
+			Message = string.format("Not enough Gems (requires %d Gems).", totalGemCost),
 			Results = {},
 		}
 	end
@@ -490,16 +484,12 @@ local function executeEggRollInternal(
 	local finalPityStage: Types.PityStage = if profile.PityCounters.ActiveStage == "Mythical" then "Mythical" else "Legendary"
 
 	local mutated = services.ProfileManager.MutateProfile(player, function(data: Types.PlayerProfileData): boolean
-		if data.UnlockedWorlds[worldId] ~= true then
-			failureMessage = "World is not unlocked"
-			return false
-		end
-		if data.Currencies.Gold < totalGoldCost then
-			failureMessage = "Not enough Gold"
+		if (data.Currencies.Gems or 0) < totalGemCost then
+			failureMessage = string.format("Not enough Gems (requires %d Gems).", totalGemCost)
 			return false
 		end
 
-		data.Currencies.Gold -= totalGoldCost
+		data.Currencies.Gems = (data.Currencies.Gems or 0) - totalGemCost
 
 		local targetFuseGUID = data.AutoGacha.TargetFuseUnitGUID
 		local autoDeleteMap = data.AutoGacha.AutoDeleteRarities

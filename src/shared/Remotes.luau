@@ -14,7 +14,9 @@ Remotes.EventNames = {
 	CombatStateSync = "CombatStateSync",
 	GlobalSummonAnnounce = "GlobalSummonAnnounce",
 	MineStateSync = "MineStateSync",
+	MineIdleSync = "MineIdleSync",
 	DungeonStateSync = "DungeonStateSync",
+	TowerStateSync = "TowerStateSync",
 	PlayUnitSkill = "PlayUnitSkill",
 }
 
@@ -30,6 +32,8 @@ Remotes.FunctionNames = {
 	FeedUnitEXP = "FeedUnitEXP",
 	EvolveUnit = "EvolveUnit",
 	TransferPotential = "TransferPotential",
+	RerollUnitPotential = "RerollUnitPotential",
+	MergeUnitStars = "MergeUnitStars",
 	CraftMythicalUnit = "CraftMythicalUnit",
 	ClaimWorldIndexReward = "ClaimWorldIndexReward",
 	UnlockWorld = "UnlockWorld",
@@ -37,9 +41,12 @@ Remotes.FunctionNames = {
 	MineOreNode = "MineOreNode",
 	UnlockMineZone = "UnlockMineZone",
 	UpgradePickaxe = "UpgradePickaxe",
+	MineIdleAction = "MineIdleAction",
 	ForgeEquipment = "ForgeEquipment",
 	EnhanceEquipment = "EnhanceEquipment",
 	DungeonAction = "DungeonAction",
+	TowerAction = "TowerAction",
+	ShopAndSellAction = "ShopAndSellAction",
 	RetentionAction = "RetentionAction",
 }
 

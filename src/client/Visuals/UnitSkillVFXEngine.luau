@@ -1,5 +1,6 @@
 --!strict
 
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -337,7 +338,8 @@ local function emitOneShotTextureBurst(
 	em.Name = name
 	em.Texture = textureId
 	em.LockedToPart = true
-	em.LightEmission = math.min(lightEmission, 0.70)
+	em.LightEmission = math.min(lightEmission, 0.95)
+	em.Brightness = 4.2
 	em.LightInfluence = 0
 	em.Rate = 0
 	em.Lifetime = lifetime
@@ -1195,48 +1197,45 @@ local function createShaderOrb(
 		Enum.PartType.Ball,
 		Vector3.new(dia, dia, dia),
 		CFrame.identity,
-		if isPurpleOrb then Color3.fromHex("#3B0764") else rimColor,
-		if isPurpleOrb then Enum.Material.ForceField else Enum.Material.Neon,
-		if isPurpleOrb then 0.45 else 0.42
+		if isPurpleOrb then Color3.fromHex("#7E22CE") else rimColor,
+		Enum.Material.Neon,
+		if isPurpleOrb then 0.52 else 0.44
 	)
 
-	local swirlDia = dia * 0.84
-	local swirlMesh: MeshPart? = nil
-	if isPurpleOrb then
-		swirlMesh = createVFXMesh(
-			orbModel,
-			"Mesh_SwirlSphere",
-			Vector3.new(swirlDia, swirlDia, swirlDia),
-			CFrame.identity,
-			Color3.fromRGB(138, 43, 226),
-			Enum.Material.Neon,
-			0.18
-		)
-		if swirlMesh then
-			local swHL = Instance.new("Highlight")
-			swHL.DepthMode = Enum.HighlightDepthMode.Occluded
-			swHL.FillColor = Color3.fromHex("#9333EA")
-			swHL.FillTransparency = 0.88
-			swHL.OutlineColor = Color3.fromHex("#9333EA")
-			swHL.OutlineTransparency = 0.18
-			swHL.Parent = swirlMesh
-		end
+	local swirlDia = dia * 0.86
+	local swirlMesh: BasePart? = VFXToolkit.SpawnVFXMesh(
+		orbModel,
+		"Mesh_SwirlSphere",
+		Vector3.new(swirlDia, swirlDia, swirlDia),
+		CFrame.identity,
+		if isPurpleOrb then Color3.fromRGB(168, 85, 247) else rimColor,
+		Enum.Material.Neon,
+		0.14
+	)
+	if swirlMesh then
+		local swHL = Instance.new("Highlight")
+		swHL.DepthMode = Enum.HighlightDepthMode.Occluded
+		swHL.FillColor = if isPurpleOrb then Color3.fromHex("#9333EA") else rimColor
+		swHL.FillTransparency = 0.58
+		swHL.OutlineColor = Color3.new(1, 1, 1)
+		swHL.OutlineTransparency = 0.14
+		swHL.Parent = swirlMesh
 	end
 
 	local hl = Instance.new("Highlight")
 	hl.Name = "OrbShaderHighlight"
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.FillColor = if isPurpleOrb then Color3.fromHex("#9333EA") else rimColor
-	hl.FillTransparency = 0.88
+	hl.FillTransparency = 0.55
 	hl.OutlineColor = rimColor
-	hl.OutlineTransparency = 0.16
+	hl.OutlineTransparency = 0.10
 	hl.Parent = orbModel
 
 	local pLight = Instance.new("PointLight")
 	pLight.Name = "PrimaryOrbLight"
 	pLight.Color = rimColor
-	pLight.Brightness = math.clamp(lightBrightness, 0.6, 1.8)
-	pLight.Range = math.min(lightRange, 40)
+	pLight.Brightness = math.clamp(lightBrightness * 1.45, 1.2, 3.0)
+	pLight.Range = math.min(lightRange, 45)
 	pLight.Shadows = false
 	pLight.Parent = core
 
@@ -1245,8 +1244,8 @@ local function createShaderOrb(
 		local fl = Instance.new("PointLight")
 		fl.Name = "OuterPurpleFillLight"
 		fl.Color = Color3.fromRGB(168, 85, 247)
-		fl.Brightness = 1.0
-		fl.Range = math.clamp(radius * 4.5, 24, 40)
+		fl.Brightness = 1.9
+		fl.Range = math.clamp(radius * 4.5, 26, 44)
 		fl.Shadows = false
 		fl.Parent = shell
 		fillLight = fl
@@ -1255,7 +1254,8 @@ local function createShaderOrb(
 	local coreEmitter = Instance.new("ParticleEmitter")
 	coreEmitter.Name = "PlasmaNebula"
 	coreEmitter.Texture = VFXAssets.Textures.Ptc_PlasmaOrb
-	coreEmitter.LightEmission = 0.62
+	coreEmitter.LightEmission = 0.90
+	coreEmitter.Brightness = 4.2
 	coreEmitter.LightInfluence = 0
 	coreEmitter.Rate = 50
 	coreEmitter.Lifetime = NumberRange.new(0.22, 0.42)
@@ -1589,43 +1589,39 @@ local function spawnSonicMachCone(parent: Instance, handPos: Vector3, lookDir: V
 		local coneLen = (4.6 + c * 1.8) * scale
 		local coneColor = if c == 1 then Color3.fromRGB(210, 175, 255) else Color3.fromRGB(168, 85, 247)
 		local startConeCF = cf * CFrame.new(0, 0, -c * 1.2 * scale)
-		local cone = createVFXMesh(
+		local cone = VFXToolkit.SpawnVFXMesh(
 			parent,
 			"Mesh_WindCone",
 			Vector3.new(coneDia, coneDia, coneLen),
 			startConeCF,
 			coneColor,
 			Enum.Material.Neon,
-			if c == 1 then 0.34 else 0.46
+			if c == 1 then 0.16 else 0.28
 		)
-		if cone then
-			table.insert(meshParts, cone)
-			TweenService:Create(cone, TweenInfo.new(0.34, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-				CFrame = startConeCF * CFrame.new(0, 0, -4.5 * scale),
-				Size = Vector3.new(coneDia * 2.2, coneDia * 2.2, coneLen * 1.45),
-				Transparency = 1,
-			}):Play()
-		end
+		table.insert(meshParts, cone)
+		TweenService:Create(cone, TweenInfo.new(0.34, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+			CFrame = startConeCF * CFrame.new(0, 0, -4.5 * scale),
+			Size = Vector3.new(coneDia * 2.2, coneDia * 2.2, coneLen * 1.45),
+			Transparency = 1,
+		}):Play()
 
 		local ringDia = (3.6 + c * 2.6) * scale
 		local ringCF = startConeCF * CFrame.Angles(math.rad(90), 0, 0)
-		local shockRing = createVFXMesh(
+		local shockRing = VFXToolkit.SpawnVFXMesh(
 			parent,
 			"Mesh_ShockRing",
-			Vector3.new(ringDia, 0.22 * scale, ringDia),
+			Vector3.new(ringDia, 0.26 * scale, ringDia),
 			ringCF,
 			if c == 1 then Color3.fromRGB(210, 175, 255) else Color3.fromRGB(147, 51, 234),
 			Enum.Material.Neon,
-			0.34
+			0.12
 		)
-		if shockRing then
-			table.insert(meshParts, shockRing)
-			TweenService:Create(shockRing, TweenInfo.new(0.34, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-				CFrame = ringCF * CFrame.new(0, 2.8 * scale, 0),
-				Size = Vector3.new(ringDia * 2.4, 0.06 * scale, ringDia * 2.4),
-				Transparency = 1,
-			}):Play()
-		end
+		table.insert(meshParts, shockRing)
+		TweenService:Create(shockRing, TweenInfo.new(0.34, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+			CFrame = ringCF * CFrame.new(0, 2.8 * scale, 0),
+			Size = Vector3.new(ringDia * 2.4, 0.08 * scale, ringDia * 2.4),
+			Transparency = 1,
+		}):Play()
 	end
 
 	local burstPart = makeSafePart(parent, "MachRingPtcHub", Enum.PartType.Ball, Vector3.new(0.2, 0.2, 0.2), cf, Color3.fromRGB(210, 175, 255), Enum.Material.Neon, 1)
@@ -3781,36 +3777,27 @@ local function playGokuKamehamehaCinematic(
 
 	-- Phase 1 visual handles (0.00s - 1.44s)
 	local initChargePos = resolveGokuHandChargePos(ctx.UnitModel, initBasePos, flatFwd, scaleUnit)
-	local palmSwirl = createVFXMesh(
+	local palmSwirl = VFXToolkit.SpawnVFXMesh(
 		effectFolder,
 		"Mesh_SwirlSphere",
 		Vector3.new(0.45 * scaleUnit, 0.45 * scaleUnit, 0.45 * scaleUnit),
 		CFrame.new(initChargePos),
 		GOKU_VIVID_AZURE,
-		Enum.Material.ForceField,
-		0.18
-	) or makeSafePart(
-		effectFolder,
-		"KameChargeSwirlFallback",
-		Enum.PartType.Ball,
-		Vector3.new(0.45 * scaleUnit, 0.45 * scaleUnit, 0.45 * scaleUnit),
-		CFrame.new(initChargePos),
-		GOKU_VIVID_AZURE,
-		Enum.Material.ForceField,
-		0.18
+		Enum.Material.Neon,
+		0.12
 	)
 	local swirlHL = Instance.new("Highlight")
 	swirlHL.DepthMode = Enum.HighlightDepthMode.Occluded
 	swirlHL.FillColor = GOKU_VIVID_AZURE
-	swirlHL.FillTransparency = 0.88
-	swirlHL.OutlineColor = GOKU_DEEP_COBALT:Lerp(GOKU_VIVID_AZURE, 0.5)
+	swirlHL.FillTransparency = 0.55
+	swirlHL.OutlineColor = Color3.new(1, 1, 1)
 	swirlHL.OutlineTransparency = 0.06
 	swirlHL.Parent = palmSwirl
 
 	local chargeLight = Instance.new("PointLight")
 	chargeLight.Color = GOKU_VIVID_AZURE
-	chargeLight.Range = 22
-	chargeLight.Brightness = 1.25
+	chargeLight.Range = 28
+	chargeLight.Brightness = 2.4
 	chargeLight.Shadows = false
 	chargeLight.Parent = palmSwirl
 
@@ -4019,6 +4006,15 @@ local function playGokuKamehamehaCinematic(
 				}
 			)
 			local stanceGround = Vector3.new(curPos.X, curFloorY, curPos.Z)
+			VFXToolkit.SpawnCleanGroundImpact(effectFolder, stanceGround, {
+				Radius = 6.8 * scaleUnit,
+				PrimaryColor = GOKU_VIVID_AZURE,
+				SecondaryColor = GOKU_HOT_CORE,
+				LifeSec = 1.25,
+				RockCount = 6,
+				WithCrater = false,
+				WithScorch = false,
+			})
 			VFXToolkit.SpawnDecalPlate(
 				effectFolder,
 				"GokuStanceCrater",
@@ -4139,6 +4135,27 @@ local function playGokuKamehamehaCinematic(
 			if nextSyllableIdx <= #SYLLABLE_TIMES and elapsed >= SYLLABLE_TIMES[nextSyllableIdx] then
 				local pScale = (0.85 + nextSyllableIdx * 0.18) * scaleUnit
 				nextSyllableIdx += 1
+				VFXToolkit.CameraJuice({
+					Tier = "Charge",
+					Epicenter = chargePos,
+					Intensity = 0.65 + nextSyllableIdx * 0.12,
+					Duration = 0.24,
+					IsLocal = isLocal,
+				})
+				VFXToolkit.SpawnLightningArcs(
+					effectFolder,
+					chargePos,
+					Vector3.new(curPos.X + (math.random() - 0.5) * 6.5 * scaleUnit, curFloorY + 0.15, curPos.Z + (math.random() - 0.5) * 6.5 * scaleUnit),
+					{
+						ArcCount = 2,
+						Color = GOKU_VIVID_AZURE,
+						CoreColor = Color3.new(1, 1, 1),
+						Width = 0.72 * scaleUnit,
+						Jitter = 1.35 * scaleUnit,
+						LifeSec = 0.18,
+						Segments = 7,
+					}
+				)
 				VFXToolkit.EmitSpriteBurst(effectFolder, chargePos, VFXAssets.Textures.Ptc_ImpactStar4, 1, {
 					Name = "KameSyllableStar4",
 					Color = GOKU_GRADIENT_SEQ,
@@ -4240,6 +4257,23 @@ local function playGokuKamehamehaCinematic(
 			didLaunchBackblast = true
 			destroyChargePhase()
 
+			VFXToolkit.CameraJuice({
+				Tier = "Release",
+				Epicenter = handTipPos,
+				Intensity = 1.15,
+				Duration = 0.30,
+				FovPunch = 8.5,
+				IsLocal = isLocal,
+			})
+			VFXToolkit.SpawnLightningArcs(effectFolder, handTipPos, handTipPos + beamDir * (14 * scaleUnit), {
+				ArcCount = 3,
+				Color = GOKU_VIVID_AZURE,
+				CoreColor = Color3.new(1, 1, 1),
+				Width = 0.95 * scaleUnit,
+				Jitter = 2.0 * scaleUnit,
+				LifeSec = 0.24,
+				Segments = 8,
+			})
 			VFXToolkit.SpawnSakugaHitFlash(effectFolder, handTipPos + beamDir * (1.8 * scaleUnit), GOKU_VIVID_AZURE, 1.35 * scaleUnit)
 
 			-- Rear backblast shockwave + reversed WindCone behind Goku's shoulders/boots
@@ -4269,32 +4303,26 @@ local function playGokuKamehamehaCinematic(
 				AnchorCFrame = CFrame.lookAt(curPos, curPos - curFlatFwd),
 				EmissionDirection = Enum.NormalId.Front,
 			})
-			local backCone = createVFXMesh(
+			local backCone = VFXToolkit.SpawnVFXMesh(
 				effectFolder,
 				"Mesh_WindCone",
 				Vector3.new(4.8 * scaleUnit, 4.8 * scaleUnit, 4.4 * scaleUnit),
 				CFrame.lookAt(backOrigin, backOrigin - beamDir),
 				GOKU_VIVID_AZURE,
-				Enum.Material.ForceField,
-				0.18
+				Enum.Material.Neon,
+				0.12
 			)
-			if backCone then
-				if VFXAssets.Textures.FX_MeshEnergyShell then
-					pcall(function()
-						backCone.TextureID = VFXAssets.Textures.FX_MeshEnergyShell
-					end)
-				end
-				TweenService:Create(backCone, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					CFrame = CFrame.lookAt(backOrigin - beamDir * (4.5 * scaleUnit), backOrigin - beamDir * (9 * scaleUnit)),
-					Size = Vector3.new(10.5 * scaleUnit, 10.5 * scaleUnit, 6.2 * scaleUnit),
-					Transparency = 1,
-				}):Play()
-				task.delay(0.36, function()
-					if backCone.Parent then
-						backCone:Destroy()
-					end
+			if backCone:IsA("MeshPart") and VFXAssets.Textures.FX_MeshEnergyShell then
+				pcall(function()
+					backCone.TextureID = VFXAssets.Textures.FX_MeshEnergyShell
 				end)
 			end
+			TweenService:Create(backCone, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = CFrame.lookAt(backOrigin - beamDir * (4.5 * scaleUnit), backOrigin - beamDir * (9 * scaleUnit)),
+				Size = Vector3.new(10.5 * scaleUnit, 10.5 * scaleUnit, 6.2 * scaleUnit),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(backCone, 0.36)
 			-- Stretched 2-plane Detail_Goku_BackblastGaleCone Beam (-X narrow tip at backOrigin -> +X wide flare behind Goku!)
 			local rearEndPos = backOrigin - beamDir * (14 * scaleUnit)
 			local bbP0 = makeSafePart(effectFolder, "GokuBackblastBeamOrigin", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), CFrame.lookAt(backOrigin, rearEndPos), GOKU_VIVID_AZURE, Enum.Material.SmoothPlastic, 1)
@@ -4361,7 +4389,7 @@ local function playGokuKamehamehaCinematic(
 					local ringStartPos = handTipPos + beamDir * ((0.9 + ringIdx * 1.1) * scaleUnit)
 					emitKameWaveRingBurst(effectFolder, ringStartPos, beamDir, (3.2 + ringIdx * 1.2) * scaleUnit, (12.5 + ringIdx * 2.2) * scaleUnit, 42, 0.26)
 					local meshCF = CFrame.lookAt(ringStartPos, ringStartPos + beamDir) * CFrame.Angles(math.rad(90), 0, 0)
-					local sr = createVFXMesh(
+					local sr = VFXToolkit.SpawnVFXMesh(
 						effectFolder,
 						"Mesh_ShockRing",
 						Vector3.new((3.4 + ringIdx * 1.2) * scaleUnit, 0.22 * scaleUnit, (3.4 + ringIdx * 1.2) * scaleUnit),
@@ -4370,18 +4398,12 @@ local function playGokuKamehamehaCinematic(
 						Enum.Material.Neon,
 						0.12
 					)
-					if sr then
-						TweenService:Create(sr, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							CFrame = meshCF * CFrame.new(0, -(5.0 + ringIdx * 2.5) * scaleUnit, 0),
-							Size = Vector3.new(15.5 * scaleUnit, 0.14 * scaleUnit, 15.5 * scaleUnit),
-							Transparency = 1,
-						}):Play()
-						task.delay(0.32, function()
-							if sr.Parent then
-								sr:Destroy()
-							end
-						end)
-					end
+					TweenService:Create(sr, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						CFrame = meshCF * CFrame.new(0, -(5.0 + ringIdx * 2.5) * scaleUnit, 0),
+						Size = Vector3.new(15.5 * scaleUnit, 0.14 * scaleUnit, 15.5 * scaleUnit),
+						Transparency = 1,
+					}):Play()
+					Debris:AddItem(sr, 0.32)
 				end)
 			end
 		end
@@ -4465,6 +4487,15 @@ local function playGokuKamehamehaCinematic(
 				shotYawDeg
 			)
 
+			VFXToolkit.CameraJuice({
+				Tier = "Impact",
+				Epicenter = detGroundPos,
+				Intensity = 1.25,
+				Duration = 0.38,
+				FovPunch = 7.5,
+				HitstopSec = 0.06,
+				IsLocal = isLocal,
+			})
 			VFXToolkit.SpawnSakugaHitFlash(effectFolder, Vector3.new(lastEndPos.X, impactGroundY + 3.0, lastEndPos.Z), GOKU_VIVID_AZURE, 2.4)
 			VFXToolkit.SpawnAnimeDetonation(effectFolder, detGroundPos, {
 				Radius = 15,
@@ -4531,10 +4562,236 @@ local function playGokuKamehamehaCinematic(
 end
 
 -- ============================================================================
+-- GLOBAL SKILL CAST JUICE: DUAL-TONE HIGHLIGHT PULSE, R15 NEON AFTERIMAGES, CAMERA JUICE
+-- ============================================================================
+local R15_GHOST_LIMB_SET: { [string]: boolean } = {
+	Head = true,
+	UpperTorso = true,
+	LowerTorso = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	LeftHand = true,
+	RightUpperArm = true,
+	RightLowerArm = true,
+	RightHand = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+	LeftFoot = true,
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	RightFoot = true,
+	Torso = true,
+	["Left Arm"] = true,
+	["Right Arm"] = true,
+	["Left Leg"] = true,
+	["Right Leg"] = true,
+}
+
+local function resolveUnitCastAccent(unitId: string): Color3
+	if unitId == "DB_Goku" or unitId == "DB_Goku_Evo" then
+		return Color3.fromRGB(0, 175, 255)
+	elseif string.find(unitId, "Gojo", 1, true) then
+		return Color3.fromRGB(168, 85, 247)
+	elseif string.find(unitId, "Sukuna", 1, true) or string.find(unitId, "Shanks", 1, true) or string.find(unitId, "Roger", 1, true) or string.find(unitId, "Luffy", 1, true) then
+		return Color3.fromRGB(220, 38, 38)
+	elseif string.find(unitId, "Zoro", 1, true) or string.find(unitId, "Piccolo", 1, true) or string.find(unitId, "Broly", 1, true) then
+		return Color3.fromRGB(34, 197, 94)
+	elseif string.find(unitId, "DB_", 1, true) then
+		return Color3.fromRGB(250, 204, 21)
+	elseif string.find(unitId, "JJK_", 1, true) then
+		return Color3.fromRGB(147, 51, 234)
+	elseif string.find(unitId, "OP_", 1, true) then
+		return Color3.fromRGB(249, 115, 22)
+	end
+	return Color3.fromRGB(56, 189, 248)
+end
+
+local function pulseCharacterCastAura(unitModel: Model, accentColor: Color3)
+	local existing = unitModel:FindFirstChild("SkillCastAuraPulse")
+	if existing and existing:IsA("Highlight") then
+		existing:Destroy()
+	end
+	local pulseHL = Instance.new("Highlight")
+	pulseHL.Name = "SkillCastAuraPulse"
+	pulseHL.DepthMode = Enum.HighlightDepthMode.Occluded
+	pulseHL.FillColor = accentColor
+	pulseHL.FillTransparency = 0.35
+	pulseHL.OutlineColor = Color3.new(1, 1, 1)
+	pulseHL.OutlineTransparency = 0.04
+	pulseHL.Parent = unitModel
+
+	TweenService:Create(pulseHL, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		FillTransparency = 1,
+		OutlineTransparency = 1,
+	}):Play()
+	Debris:AddItem(pulseHL, 0.62)
+end
+
+local function spawnR15NeonGhostAfterimage(
+	parent: Instance,
+	unitModel: Model,
+	accentColor: Color3,
+	posOffset: Vector3?,
+	lifeSec: number?
+)
+	if not parent.Parent or not unitModel.Parent then
+		return
+	end
+	local dur = lifeSec or 0.34
+	local delta = posOffset or Vector3.zero
+	local ghost = Instance.new("Model")
+	ghost.Name = "R15NeonAfterimage"
+	local ghostParts: { BasePart } = {}
+
+	for _, child in ipairs(unitModel:GetChildren()) do
+		if child:IsA("BasePart") and R15_GHOST_LIMB_SET[child.Name] and child.Transparency < 0.9 then
+			local clonePart = child:Clone()
+			for _, desc in ipairs(clonePart:GetDescendants()) do
+				if not desc:IsA("SpecialMesh") then
+					desc:Destroy()
+				end
+			end
+			clonePart.Anchored = true
+			clonePart.CanCollide = false
+			clonePart.CanTouch = false
+			clonePart.CanQuery = false
+			clonePart.CastShadow = false
+			clonePart.Massless = true
+			clonePart.Material = Enum.Material.Neon
+			clonePart.Color = accentColor
+			clonePart.Transparency = 0.50
+			clonePart.CFrame = child.CFrame + delta
+			clonePart.Parent = ghost
+			table.insert(ghostParts, clonePart)
+		end
+	end
+
+	if #ghostParts == 0 then
+		ghost:Destroy()
+		return
+	end
+
+	ghost.Parent = parent
+	local ti = TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	for _, gp in ipairs(ghostParts) do
+		TweenService:Create(gp, ti, {
+			Transparency = 1,
+		}):Play()
+	end
+	Debris:AddItem(ghost, dur + 0.06)
+end
+
+local function watchDashAfterimages(ctx: GojoVFXContext, accentColor: Color3, skillDur: number)
+	local unitModel = ctx.UnitModel
+	if not unitModel or not unitModel.Parent or not ctx.VFXFolder.Parent then
+		return
+	end
+	local rootPart = unitModel:FindFirstChild("HumanoidRootPart") or unitModel.PrimaryPart
+	if not rootPart or not rootPart:IsA("BasePart") then
+		return
+	end
+
+	local startClk = os.clock()
+	local lastPos = rootPart.Position
+	local lastGhostClk = -1
+	local ghostsSpawned = 0
+	local maxGhosts = 4
+	local conn: RBXScriptConnection? = nil
+
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startClk
+		if elapsed >= skillDur or ghostsSpawned >= maxGhosts or not unitModel.Parent or not rootPart.Parent or not ctx.VFXFolder.Parent then
+			if conn then
+				conn:Disconnect()
+				conn = nil
+			end
+			return
+		end
+		local curPos = rootPart.Position
+		local stepVec = curPos - lastPos
+		local stepDist = stepVec.Magnitude
+		if stepDist >= 2.8 then
+			-- Teleport / flash-step detected: immediately spawn 2 translucent Neon R15 afterimages along warp path
+			spawnR15NeonGhostAfterimage(ctx.VFXFolder, unitModel, accentColor, lastPos - curPos, 0.36)
+			spawnR15NeonGhostAfterimage(ctx.VFXFolder, unitModel, accentColor:Lerp(Color3.new(1, 1, 1), 0.35), (lastPos - curPos) * 0.5, 0.30)
+			ghostsSpawned += 2
+			lastGhostClk = elapsed
+			lastPos = curPos
+		elseif stepDist >= 0.55 and (elapsed - lastGhostClk) >= 0.09 then
+			-- High-speed dash / lunge detected: spawn 2 staggered translucent Neon R15 afterimages
+			spawnR15NeonGhostAfterimage(ctx.VFXFolder, unitModel, accentColor, Vector3.zero, 0.34)
+			ghostsSpawned += 1
+			lastGhostClk = elapsed
+			if ghostsSpawned < maxGhosts then
+				task.delay(0.075, function()
+					if unitModel.Parent and ctx.VFXFolder.Parent then
+						spawnR15NeonGhostAfterimage(ctx.VFXFolder, unitModel, accentColor:Lerp(Color3.new(1, 1, 1), 0.30), Vector3.zero, 0.30)
+					end
+				end)
+				ghostsSpawned += 1
+			end
+			lastPos = curPos
+		elseif stepDist > 0.15 then
+			lastPos = curPos
+		end
+	end)
+end
+
+-- ============================================================================
 -- FULL 3-TIER GOJO & GOKU VFX DIRECTOR
 -- ============================================================================
 function UnitSkillVFXEngine.PlayGojoSkillVFX(ctx: GojoVFXContext)
 	local unitId = ctx.UnitId
+	local isLocal = if ctx.IsLocal ~= nil then ctx.IsLocal else true
+	local skillDur = UnitSkillVFXEngine.GetSkillDuration(unitId)
+	local castAccent = resolveUnitCastAccent(unitId)
+
+	-- Universal cast polish: dramatic dual-tone Highlight aura pulse + dash/teleport R15 Neon afterimages
+	if ctx.UnitModel and ctx.UnitModel.Parent then
+		pulseCharacterCastAura(ctx.UnitModel, castAccent)
+		watchDashAfterimages(ctx, castAccent, skillDur)
+	end
+
+	-- Tiered CameraJuice (charge tremor, release FOV punch, impact hitstop) for all 50 units
+	local originPos = ctx.StartPos
+	local impactPos = ctx.TargetPos or originPos
+	if unitId ~= "DB_Goku" then
+		VFXToolkit.CameraJuice({
+			Tier = "Charge",
+			Epicenter = originPos,
+			Intensity = 0.85,
+			Duration = 0.40,
+			IsLocal = isLocal,
+		})
+		local releaseAt = math.clamp(skillDur * 0.34, 0.35, 1.45)
+		local impactAt = math.clamp(skillDur * 0.70, releaseAt + 0.35, math.max(releaseAt + 0.40, skillDur - 0.35))
+		task.delay(releaseAt, function()
+			if ctx.VFXFolder and ctx.VFXFolder.Parent then
+				VFXToolkit.CameraJuice({
+					Tier = "Release",
+					Epicenter = originPos,
+					Intensity = 1.0,
+					Duration = 0.28,
+					FovPunch = 7.5,
+					IsLocal = isLocal,
+				})
+			end
+		end)
+		task.delay(impactAt, function()
+			if ctx.VFXFolder and ctx.VFXFolder.Parent then
+				VFXToolkit.CameraJuice({
+					Tier = "Impact",
+					Epicenter = impactPos,
+					Intensity = 1.15,
+					Duration = 0.34,
+					FovPunch = 6.8,
+					HitstopSec = 0.055,
+					IsLocal = isLocal,
+				})
+			end
+		end)
+	end
+
 	local customMod = skillModules[unitId]
 	if customMod then
 		customMod.PlayVFX(ctx)
@@ -4544,11 +4801,9 @@ function UnitSkillVFXEngine.PlayGojoSkillVFX(ctx: GojoVFXContext)
 		return
 	end
 
-	local isLocal = if ctx.IsLocal ~= nil then ctx.IsLocal else true
 	local isBase = (unitId == "JJK_Gojo")
 	local isEvo = (unitId == "JJK_Gojo_Evo")
 	local isEndless = (unitId == "JJK_Gojo_Evo2")
-	local skillDur = UnitSkillVFXEngine.GetSkillDuration(unitId)
 	local maxVfxLifetime = if unitId == "DB_Goku" then 4.20 elseif isBase then 5.75 else (skillDur + 1.15)
 
 	local effectFolder = Instance.new("Folder")
@@ -6434,5 +6689,6 @@ end
 
 UnitSkillVFXEngine.ComputeUnitSkillPose = UnitSkillVFXEngine.ComputeGojoSkillPose
 UnitSkillVFXEngine.PlayUnitSkillVFX = UnitSkillVFXEngine.PlayGojoSkillVFX
+UnitSkillVFXEngine.Trigger = UnitSkillVFXEngine.PlayGojoSkillVFX
 
 return UnitSkillVFXEngine

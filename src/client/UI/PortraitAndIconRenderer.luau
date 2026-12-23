@@ -3228,6 +3228,10 @@ local function isGuiVisibleTree(obj: GuiObject): boolean
 	return false
 end
 
+function PortraitAndIconRenderer.CloneFullBodyDisplayRig(unitId: string): (Model, boolean)
+	return acquireRigModel(unitId, false)
+end
+
 function PortraitAndIconRenderer.AttachFullBodyInspectorRig(
 	targetFrame: GuiObject,
 	unitId: string,
@@ -3461,3 +3465,4 @@ function PortraitAndIconRenderer.Attach3DIcon(targetFrame: GuiObject, iconType: 
 end
 
 return PortraitAndIconRenderer
+

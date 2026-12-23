@@ -9,10 +9,12 @@ GameConfig.ServerLimits = {
 	MaxClicksPerSecond = 5,
 	DefaultUnitBagCapacity = 150,
 	DefaultEquipBagCapacity = 100,
-	DefaultSquadSlots = 2,
+	DefaultSquadSlots = 3,
+	MaxTowerSquadSlots = 5,
 	GamepassExtraSquadSlots = 2,
 	MaxSquadPresets = 5,
 	MaxUnitLevel = 50,
+	MaxUnitStars = 5,
 	MaxEnhanceLevel = 10,
 	BossRespawnSeconds = 10,
 	OreRespawnSeconds = 10,
@@ -380,11 +382,11 @@ local unitList: { Types.UnitDefinition } = {
 		PrimaryColor = Color3.fromRGB(38, 44, 62), AccentColor = Color3.fromRGB(82, 186, 255),
 	}),
 	makeUnit({
-		Id = "OP_Law", Name = "Nico Robin", WorldId = "OnePiece", CharacterKey = "OP_Law",
+		Id = "OP_Law", Name = "Trafalgar Law", WorldId = "OnePiece", CharacterKey = "OP_Law",
 		Rarity = "Epic", IsEvolvedForm = false, IsBaseIndexUnit = true,
 		EvolvesTo = "OP_Law_Evo", EvolutionMaterial = "HakiCrystal", EvolutionMaterialCount = 5, EvolutionGoldCost = 140000,
 		BaseHP = 880, BaseDamage = 195, BaseSpeed = 19, CritRate = 0.12, CritDamage = 1.70,
-		SkillName = "Gigantesco Mano", SkillTarget = "AoE", SkillMultiplier = 3.10, SkillAoERadius = 28,
+		SkillName = "Room: Gamma Knife", SkillTarget = "AoE", SkillMultiplier = 3.10, SkillAoERadius = 28,
 		SkillHealPercent = nil, SkillStunSec = nil, SkillBleedPercent = nil, SkillBleedSec = nil,
 		PassiveName = "Ope-Ope Precision", PassiveType = "CritDamage", PassiveValue = 0.12,
 		PrimaryColor = Color3.fromRGB(228, 198, 64), AccentColor = Color3.fromRGB(92, 224, 245),
@@ -745,19 +747,22 @@ GameConfig.Gacha = {
 	Eggs = {
 		DragonBall = {
 			WorldId = "DragonBall" :: Types.WorldId,
-			DisplayName = "Saiyan Pod Egg",
+			DisplayName = "Saiyan Pod Summon",
+			GemCost = 50,
 			GoldCost = 250,
 			Position = Vector3.new(1625, 5, -52),
 		},
 		OnePiece = {
 			WorldId = "OnePiece" :: Types.WorldId,
-			DisplayName = "Devil Fruit Egg",
+			DisplayName = "Devil Fruit Summon",
+			GemCost = 80,
 			GoldCost = 4500,
 			Position = Vector3.new(4218, 5, -18),
 		},
 		JujutsuKaisen = {
 			WorldId = "JujutsuKaisen" :: Types.WorldId,
-			DisplayName = "Cursed Seal Egg",
+			DisplayName = "Cursed Seal Summon",
+			GemCost = 120,
 			GoldCost = 75000,
 			Position = Vector3.new(5118, 5, -18),
 		},
@@ -923,81 +928,57 @@ GameConfig.Mining = {
 
 GameConfig.Forge = {
 	ForgeCost = {
-		Gold = 15000,
+		Gold = 1200, -- TowerCoin cost
 		Materials = {
 			CopperOre = 6,
-			IronOre = 4,
-			SaiyanCore = 1,
+			IronOre = 3,
 		},
 	},
-	RarityWeights = {
-		{ Rarity = "Rare" :: Types.EquipmentRarity, Weight = 70.0 },
-		{ Rarity = "Epic" :: Types.EquipmentRarity, Weight = 25.0 },
-		{ Rarity = "Mythical" :: Types.EquipmentRarity, Weight = 5.0 },
-	},
-	Slots = { "Weapon", "Armor", "Boots", "Necklace" } :: { Types.EquipmentSlot },
+	-- Simplified Equipment: 2 slots only (Weapon & Armor), NO rarity tiers
+	Slots = { "Weapon", "Armor" } :: { Types.EquipmentSlot },
 	EquipmentTemplates = {
 		Weapon = {
-			Rare = { EquipId = "Wep_Rare_Katana", Name = "Reinforced Blade", BaseStat = 35 },
-			Epic = { EquipId = "Wep_Epic_Zanpakuto", Name = "Spirit Slayer", BaseStat = 90 },
-			Mythical = { EquipId = "Wep_Mythic_DivineEdge", Name = "Multiverse Edge", BaseStat = 240 },
+			Standard = { EquipId = "Wep_Standard_Blade", Name = "Tower Forged Blade", BaseStat = 45 },
 		},
 		Armor = {
-			Rare = { EquipId = "Arm_Rare_Plate", Name = "Battle Vest", BaseStat = 150 },
-			Epic = { EquipId = "Arm_Epic_Aegis", Name = "Chakra Mail", BaseStat = 420 },
-			Mythical = { EquipId = "Arm_Mythic_Celestial", Name = "Celestial Mantle", BaseStat = 1150 },
+			Standard = { EquipId = "Arm_Standard_Plate", Name = "Tower Forged Armor", BaseStat = 220 },
 		},
-		Boots = {
-			Rare = { EquipId = "Boot_Rare_Striders", Name = "Swift Greaves", BaseStat = 3 },
-			Epic = { EquipId = "Boot_Epic_Flash", Name = "Shunpo Treads", BaseStat = 6 },
-			Mythical = { EquipId = "Boot_Mythic_Godspeed", Name = "Godspeed Boots", BaseStat = 11 },
-		},
-		Necklace = {
-			Rare = { EquipId = "Neck_Rare_Charm", Name = "Ruby Pendant", BaseStat = 25 },
-			Epic = { EquipId = "Neck_Epic_Talisman", Name = "Cursed Talisman", BaseStat = 70 },
-			Mythical = { EquipId = "Neck_Mythic_Heart", Name = "Heart of Multiverse", BaseStat = 180 },
-		},
-	},
-	NecklaceEffects = {
-		{ Id = "Neck_Vampiric", Name = "Lifesteal Edge", DamagePct = 0.08, HPPct = 0.00, CritRateBonus = 0.00 },
-		{ Id = "Neck_Precision", Name = "Eagle Precision", DamagePct = 0.04, HPPct = 0.00, CritRateBonus = 0.08 },
-		{ Id = "Neck_Vitality", Name = "Titan Heart", DamagePct = 0.00, HPPct = 0.18, CritRateBonus = 0.00 },
-		{ Id = "Neck_Berserker", Name = "Berserk Crest", DamagePct = 0.15, HPPct = 0.05, CritRateBonus = 0.04 },
 	},
 	SalvageReturns = {
-		Rare = { Gold = 3500, MaterialId = "CopperOre", MaterialCount = 2 },
-		Epic = { Gold = 12000, MaterialId = "IronOre", MaterialCount = 4 },
-		Mythical = { Gold = 45000, MaterialId = "MythrilOre", MaterialCount = 6 },
+		Standard = { Gold = 600, MaterialId = "CopperOre", MaterialCount = 3 },
+		Rare = { Gold = 600, MaterialId = "CopperOre", MaterialCount = 3 },
+		Epic = { Gold = 1200, MaterialId = "IronOre", MaterialCount = 4 },
+		Mythical = { Gold = 2500, MaterialId = "MythrilOre", MaterialCount = 5 },
 	},
 	Hammers = {
-		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10, RankUpBonus = 1 },
-		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 22, RankUpBonus = 2 },
-		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (0% Break)", SuccessBonus = 0, RankUpBonus = 0 },
+		IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", SuccessBonus = 10, RankUpBonus = 0 },
+		MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", SuccessBonus = 22, RankUpBonus = 0 },
+		ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (No Drop)", SuccessBonus = 0, RankUpBonus = 0 },
 	},
 	EnhanceCosts = {
-		[0] = { Gold = 2500, OreId = "CopperOre", OreCount = 2 },
-		[1] = { Gold = 4500, OreId = "CopperOre", OreCount = 3 },
-		[2] = { Gold = 8000, OreId = "CopperOre", OreCount = 5 },
-		[3] = { Gold = 15000, OreId = "IronOre", OreCount = 3 },
-		[4] = { Gold = 28000, OreId = "IronOre", OreCount = 5 },
-		[5] = { Gold = 52000, OreId = "MythrilOre", OreCount = 3 },
-		[6] = { Gold = 95000, OreId = "MythrilOre", OreCount = 5 },
-		[7] = { Gold = 175000, OreId = "CelestialOre", OreCount = 3 },
-		[8] = { Gold = 320000, OreId = "CelestialOre", OreCount = 5 },
-		[9] = { Gold = 600000, OreId = "CelestialOre", OreCount = 8 },
+		[0] = { Gold = 300, OreId = "CopperOre", OreCount = 2 },
+		[1] = { Gold = 550, OreId = "CopperOre", OreCount = 3 },
+		[2] = { Gold = 900, OreId = "CopperOre", OreCount = 5 },
+		[3] = { Gold = 1500, OreId = "IronOre", OreCount = 3 },
+		[4] = { Gold = 2400, OreId = "IronOre", OreCount = 5 },
+		[5] = { Gold = 3800, OreId = "MythrilOre", OreCount = 3 },
+		[6] = { Gold = 5600, OreId = "MythrilOre", OreCount = 5 },
+		[7] = { Gold = 8500, OreId = "CelestialOre", OreCount = 3 },
+		[8] = { Gold = 13000, OreId = "CelestialOre", OreCount = 5 },
+		[9] = { Gold = 20000, OreId = "CelestialOre", OreCount = 8 },
 	},
-	-- 5-Outcome Blacksmith Probability Matrix (+0 -> +10)
+	-- Simplified 3-Outcome Enhance Matrix (+0 -> +10): Success / Maintain / MinusOne (0% Destroyed)
 	EnhanceMatrix = {
-		[0] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
-		[1] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
-		[2] = { Destroyed = 0,  MinusOne = 0,  Maintain = 15, Success = 77, RankUp = 8 },
-		[3] = { Destroyed = 0,  MinusOne = 12, Maintain = 25, Success = 57, RankUp = 6 },
-		[4] = { Destroyed = 0,  MinusOne = 12, Maintain = 25, Success = 57, RankUp = 6 },
-		[5] = { Destroyed = 6,  MinusOne = 20, Maintain = 28, Success = 41, RankUp = 5 },
-		[6] = { Destroyed = 6,  MinusOne = 20, Maintain = 28, Success = 41, RankUp = 5 },
-		[7] = { Destroyed = 12, MinusOne = 28, Maintain = 28, Success = 28, RankUp = 4 },
-		[8] = { Destroyed = 12, MinusOne = 28, Maintain = 28, Success = 28, RankUp = 4 },
-		[9] = { Destroyed = 20, MinusOne = 32, Maintain = 26, Success = 19, RankUp = 3 },
+		[0] = { Destroyed = 0, MinusOne = 0,  Maintain = 15, Success = 85, RankUp = 0 },
+		[1] = { Destroyed = 0, MinusOne = 0,  Maintain = 20, Success = 80, RankUp = 0 },
+		[2] = { Destroyed = 0, MinusOne = 0,  Maintain = 25, Success = 75, RankUp = 0 },
+		[3] = { Destroyed = 0, MinusOne = 15, Maintain = 25, Success = 60, RankUp = 0 },
+		[4] = { Destroyed = 0, MinusOne = 20, Maintain = 25, Success = 55, RankUp = 0 },
+		[5] = { Destroyed = 0, MinusOne = 25, Maintain = 30, Success = 45, RankUp = 0 },
+		[6] = { Destroyed = 0, MinusOne = 30, Maintain = 30, Success = 40, RankUp = 0 },
+		[7] = { Destroyed = 0, MinusOne = 35, Maintain = 30, Success = 35, RankUp = 0 },
+		[8] = { Destroyed = 0, MinusOne = 40, Maintain = 32, Success = 28, RankUp = 0 },
+		[9] = { Destroyed = 0, MinusOne = 45, Maintain = 33, Success = 22, RankUp = 0 },
 	},
 }
 
@@ -1140,6 +1121,16 @@ GameConfig.Retention = {
 			UnlockAllDevTestKit = true,
 			Description = "Full Tester Kit (All Units, Gear, Materials, Worlds, Achievements & Passes)",
 		},
+		["1"] = {
+			Gold = 999999999,
+			Gems = 999999,
+			ExpEssence = 9999,
+			RaidTickets = 99,
+			TrialShards = 99999,
+			RaidShards = 99999,
+			UnlockAllDevTestKit = true,
+			Description = "Full Tester Kit (All Units, Gear, Materials, Worlds, Achievements & Passes)",
+		},
 	},
 	GroupReward = {
 		Gold = 15000,
@@ -1216,20 +1207,20 @@ local unitCatalogPresets: { UnitCatalogAppearance } = {
 	{ Name = "Vegito Blue (Craft)", UnitId = "DB_Vegito_Craft", SkinRGB = { 255, 204, 153 }, AssetIds = { 119242370276615, 14874733938 } },
 
 	-- WORLD 2: ONE PIECE (15)
-	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 185, 130, 85 }, HeightScale = 0.65, WidthScale = 0.70, DepthScale = 0.70, HeadScale = 1.15, AssetIds = { 79230305429664, 107138244775574, 16534998581 } },
+	{ Name = "Tony Tony Chopper", UnitId = "OP_Chopper", SkinRGB = { 145, 96, 58 }, HeightScale = 0.68, WidthScale = 0.72, DepthScale = 0.72, HeadScale = 1.15, AssetIds = { 18310774732, 10110954459, 99848092054973, 15536737169, 11286830654, 14931847423, 127793625735770 } },
 	{ Name = "Usopp", UnitId = "OP_Usopp", SkinRGB = { 224, 172, 125 }, AssetIds = { 99618248423107, 18432111231, 78283132764712, 129904806290606 } },
 	{ Name = "Nami", UnitId = "OP_Nami", SkinRGB = { 255, 214, 175 }, AssetIds = { 111479297799485, 13831317509, 113766154629598 } },
 	{ Name = "Vinsmoke Sanji", UnitId = "OP_Sanji", SkinRGB = { 255, 204, 153 }, AssetIds = { 120554445799423, 96638229183657, 11866221970, 11866165737 } },
 	{ Name = "Roronoa Zoro", UnitId = "OP_Zoro", SkinRGB = { 245, 195, 145 }, AssetIds = { 106015270969672, 123980084419632, 93867718711908 } },
-	{ Name = "Nico Robin", UnitId = "OP_Law", SkinRGB = { 255, 214, 175 }, AssetIds = { 135538607564501, 101141875395690, 128977753837182, 127493555747123 } },
+	{ Name = "Trafalgar Law", UnitId = "OP_Law", SkinRGB = { 245, 204, 165 }, AssetIds = { 18431191930, 18490481214, 11711377231, 8407882432, 16158423028 } },
 	{ Name = "Shanks", UnitId = "OP_Shanks", SkinRGB = { 245, 195, 145 }, AssetIds = { 76695117442647, 71402746564964 } },
-	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 127186147980443, 71929502200328 } },
-	{ Name = "Kaido", UnitId = "OP_Kaido", SkinRGB = { 92, 148, 178 }, HeightScale = 1.25, WidthScale = 1.25, DepthScale = 1.20, AssetIds = { 73548455410574, 18298053359, 14074918576, 127026561501669, 79382534879403, 94097644967290, 119855314316384, 105013868655894 } },
+	{ Name = "Monkey D. Luffy", UnitId = "OP_Luffy", SkinRGB = { 255, 204, 153 }, AssetIds = { 127186147980443, 11287069795, 5985245189 } },
+	{ Name = "Kaido", UnitId = "OP_Kaido", SkinRGB = { 236, 198, 172 }, HeightScale = 1.25, WidthScale = 1.25, DepthScale = 1.20, AssetIds = { 10519756986, 10519690736, 73548455410574, 18298053359, 14074918576 } },
 	{ Name = "Zoro (King of Hell)", UnitId = "OP_Zoro_Evo", SkinRGB = { 245, 195, 145 }, AssetIds = { 92409624012659, 130107925566093 } },
-	{ Name = "Law (K-Room Awakened)", UnitId = "OP_Law_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 17315737685, 114573891727126, 67885581206003, 18431191930 } },
-	{ Name = "Shanks (Emperor Peak)", UnitId = "OP_Shanks_Evo", SkinRGB = { 245, 195, 145 }, AssetIds = { 76695117442647, 71402746564964 } },
+	{ Name = "Law (K-Room Awakened)", UnitId = "OP_Law_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 17315737685, 114573891727126, 18431191930, 18490481214 } },
+	{ Name = "Shanks (Emperor Peak)", UnitId = "OP_Shanks_Evo", SkinRGB = { 245, 195, 145 }, AssetIds = { 76695117442647, 71402746564964, 92229436283263 } },
 	{ Name = "Luffy (Gear 5 Nika)", UnitId = "OP_Luffy_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 97973319336436, 123205686489747, 18310260076 } },
-	{ Name = "Kaido (Flame Dragon)", UnitId = "OP_Kaido_Evo", SkinRGB = { 92, 148, 178 }, HeightScale = 1.35, WidthScale = 1.30, DepthScale = 1.25, HeadScale = 1.20, HideHead = true, AssetIds = { 90123476221829, 122775735616582 } },
+	{ Name = "Kaido (Flame Dragon)", UnitId = "OP_Kaido_Evo", SkinRGB = { 98, 152, 198 }, HeightScale = 1.32, WidthScale = 1.28, DepthScale = 1.22, HeadScale = 1.20, HideHead = true, AssetIds = { 13393860119, 13394386185, 122775735616582, 73548455410574 } },
 	{ Name = "Gol D. Roger (Craft)", UnitId = "OP_Roger_Craft", SkinRGB = { 245, 195, 145 }, AssetIds = { 129497413098312, 139646340082898 } },
 
 	-- WORLD 3: JUJUTSU KAISEN (20)
@@ -1243,15 +1234,15 @@ local unitCatalogPresets: { UnitCatalogAppearance } = {
 	{ Name = "Yuji Itadori", UnitId = "JJK_Yuji", SkinRGB = { 255, 204, 153 }, AssetIds = { 120695442879498, 129549040706540 } },
 	{ Name = "Megumi Fushiguro", UnitId = "JJK_Megumi", SkinRGB = { 255, 214, 175 }, AssetIds = { 121924921438425, 120704096633811 } },
 	{ Name = "Yuta Okkotsu", UnitId = "JJK_Yuta", SkinRGB = { 255, 224, 195 }, AssetIds = { 131483293957581 } },
-	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, AssetIds = { 101372754458488, 82573054695332 } },
-	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 89596045279047, 97855210944184 } },
+	{ Name = "Satoru Gojo", UnitId = "JJK_Gojo", SkinRGB = { 255, 224, 195 }, HeightScale = 1.04, AssetIds = { 82573054695332, 71870047537288, 71023850356588, 10648397049 } },
+	{ Name = "Ryomen Sukuna", UnitId = "JJK_Sukuna", SkinRGB = { 255, 204, 153 }, AssetIds = { 97855210944184, 109762034115705, 7537254771, 138613905978966 } },
 	{ Name = "Yuji (Awakened Shrine)", UnitId = "JJK_Yuji_Evo", SkinRGB = { 255, 204, 153 }, AssetIds = { 111632122771206, 83504051965579 } },
 	{ Name = "Yuji (Awakened Modulo)", UnitId = "JJK_Yuji_Evo2", SkinRGB = { 255, 204, 153 }, AssetIds = { 126400472166698, 120098409109966 } },
 	{ Name = "Megumi (Domain Ten Shadows)", UnitId = "JJK_Megumi_Evo", SkinRGB = { 255, 214, 175 }, AssetIds = { 137194209870396, 92678610755954 } },
 	{ Name = "Yuta (Rika Manifested)", UnitId = "JJK_Yuta_Evo", SkinRGB = { 255, 224, 195 }, AssetIds = { 131483293957581, 81556242454626 } },
-	{ Name = "Gojo (Unlimited Void)", UnitId = "JJK_Gojo_Evo", SkinRGB = { 255, 224, 195 }, AssetIds = { 135875256212770, 82573054695332 } },
-	{ Name = "Gojo (Endless)", UnitId = "JJK_Gojo_Evo2", SkinRGB = { 255, 224, 195 }, AssetIds = { 109000746742540 } },
-	{ Name = "Sukuna (Heian True Form)", UnitId = "JJK_Sukuna_Evo", SkinRGB = { 255, 204, 153 }, HeightScale = 1.20, WidthScale = 1.15, DepthScale = 1.15, AssetIds = { 86613902512363 } },
+	{ Name = "Gojo (Unlimited Void)", UnitId = "JJK_Gojo_Evo", SkinRGB = { 255, 224, 195 }, HeightScale = 1.04, AssetIds = { 98032645218655, 91604975341591, 5962476931, 136851027199889 } },
+	{ Name = "Gojo (Endless)", UnitId = "JJK_Gojo_Evo2", SkinRGB = { 255, 224, 195 }, HeightScale = 1.06, AssetIds = { 13832915407, 89102709242660, 17198503985, 5962476931, 10648397049 } },
+	{ Name = "Sukuna (Heian True Form)", UnitId = "JJK_Sukuna_Evo", SkinRGB = { 255, 204, 153 }, HeightScale = 1.20, WidthScale = 1.15, DepthScale = 1.15, AssetIds = { 93854185966457, 127365554084349, 108589174485398, 89050371388807 } },
 	{ Name = "Toji Fushiguro (Craft)", UnitId = "JJK_Toji_Craft", SkinRGB = { 255, 204, 153 }, AssetIds = { 129930609392095, 90428659106422 } },
 }
 
@@ -1396,6 +1387,132 @@ function GameConfig.ComputeCombatEngagePos(
 		else (5.0 + ((slotIndex % 2) * 1.1))
 	local offset = (dir * math.cos(angle) + right * math.sin(angle)) * engageRadius
 	return enemyPos + offset
+end
+
+-- ============================================================================
+-- IDLE AFK UNIT MINE, TOWER SHOP, SELL VALUES & UNIT TACTICAL ROLES
+-- ============================================================================
+GameConfig.IdleMine = {
+	Zones = {
+		[1] = {
+			ZoneIndex = 1, Name = "Saiyan Crater", RequiredClearedFloor = 0,
+			MaxSlotsInZone = 4, BonusWorldId = "DragonBall", WorldBonusMult = 1.50,
+			PrimaryOreId = "CopperOre", BaseTowerCoinPerPowerHr = 12, BaseOrePerPowerHr = 0.65, BaseExpPerPowerHr = 0.25,
+			Center = Vector3.new(0, 5, 1380),
+		},
+		[2] = {
+			ZoneIndex = 2, Name = "Grand Sea Reef", RequiredClearedFloor = 10,
+			MaxSlotsInZone = 4, BonusWorldId = "OnePiece", WorldBonusMult = 1.50,
+			PrimaryOreId = "IronOre", BaseTowerCoinPerPowerHr = 24, BaseOrePerPowerHr = 0.60, BaseExpPerPowerHr = 0.45,
+			Center = Vector3.new(0, 5, 1435),
+		},
+		[3] = {
+			ZoneIndex = 3, Name = "Cursed Cavern", RequiredClearedFloor = 20,
+			MaxSlotsInZone = 4, BonusWorldId = "JujutsuKaisen", WorldBonusMult = 1.50,
+			PrimaryOreId = "MythrilOre", BaseTowerCoinPerPowerHr = 45, BaseOrePerPowerHr = 0.55, BaseExpPerPowerHr = 0.75,
+			Center = Vector3.new(0, 5, 1490),
+		},
+		[4] = {
+			ZoneIndex = 4, Name = "Multiverse Core", RequiredClearedFloor = 30,
+			MaxSlotsInZone = 4, BonusWorldId = "ALL", WorldBonusMult = 1.25,
+			PrimaryOreId = "CelestialOre", BaseTowerCoinPerPowerHr = 85, BaseOrePerPowerHr = 0.50, BaseExpPerPowerHr = 1.20,
+			Center = Vector3.new(0, 5, 1545),
+		},
+	},
+	RarityBasePower = {
+		Common = 10,
+		Uncommon = 14,
+		Rare = 20,
+		Epic = 30,
+		Legendary = 45,
+		Mythical = 65,
+		Secret = 85,
+		Craft = 80,
+	} :: { [Types.Rarity]: number },
+	StarMultipliers = {
+		[1] = 1.0,
+		[2] = 1.5,
+		[3] = 2.2,
+		[4] = 3.2,
+		[5] = 4.5,
+	} :: { [number]: number },
+	StarMergeCosts = {
+		-- Dupes required to reach next star (1->2: 1 dupe, 2->3: 2 dupes, 3->4: 3 dupes, 4->5: 4 dupes)
+		[1] = { DupesRequired = 1, TowerCoinCost = 200 },
+		[2] = { DupesRequired = 2, TowerCoinCost = 500 },
+		[3] = { DupesRequired = 3, TowerCoinCost = 1200 },
+		[4] = { DupesRequired = 4, TowerCoinCost = 2500 },
+	} :: { [number]: { DupesRequired: number, TowerCoinCost: number } },
+	MineLevelUpgrades = {
+		[1] = { Level = 1, YieldMult = 1.00, TowerCoinCost = 0, OreId = "CopperOre", OreCount = 0 },
+		[2] = { Level = 2, YieldMult = 1.25, TowerCoinCost = 1200, OreId = "CopperOre", OreCount = 15 },
+		[3] = { Level = 3, YieldMult = 1.55, TowerCoinCost = 3200, OreId = "IronOre", OreCount = 20 },
+		[4] = { Level = 4, YieldMult = 1.95, TowerCoinCost = 7500, OreId = "MythrilOre", OreCount = 25 },
+		[5] = { Level = 5, YieldMult = 2.50, TowerCoinCost = 16000, OreId = "CelestialOre", OreCount = 30 },
+	},
+	StorageLevelUpgrades = {
+		[1] = { Level = 1, CapHours = 8,  TowerCoinCost = 0, OreId = "CopperOre", OreCount = 0 },
+		[2] = { Level = 2, CapHours = 10, TowerCoinCost = 1000, OreId = "CopperOre", OreCount = 12 },
+		[3] = { Level = 3, CapHours = 12, TowerCoinCost = 2800, OreId = "IronOre", OreCount = 18 },
+		[4] = { Level = 4, CapHours = 14, TowerCoinCost = 6500, OreId = "MythrilOre", OreCount = 22 },
+		[5] = { Level = 5, CapHours = 16, TowerCoinCost = 14000, OreId = "CelestialOre", OreCount = 25 },
+	},
+}
+
+-- TowerCoin Shop (Basic Items, Consumables, PotentialStone, Hammers)
+GameConfig.TowerShop = {
+	DamagePotion = { Id = "DamagePotion", Name = "Damage Potion (+20% Run DMG)", CostTowerCoin = 450, ItemType = "Material", Key = "DamagePotion", Amount = 1 },
+	DropPotion = { Id = "DropPotion", Name = "Drop Potion (+30% Drop Rate)", CostTowerCoin = 400, ItemType = "Material", Key = "DropPotion", Amount = 1 },
+	MineBoostPotion = { Id = "MineBoostPotion", Name = "Mine Boost Potion (2x 30m)", CostTowerCoin = 650, ItemType = "Material", Key = "MineBoostPotion", Amount = 1 },
+	BuffRerollScroll = { Id = "BuffRerollScroll", Name = "Buff Reroll Scroll", CostTowerCoin = 350, ItemType = "Material", Key = "BuffRerollScroll", Amount = 1 },
+	PotentialStone = { Id = "PotentialStone", Name = "Potential Stone (Reroll D-S)", CostTowerCoin = 1200, ItemType = "Material", Key = "PotentialStone", Amount = 1 },
+	IronHammer = { Id = "IronHammer", Name = "Iron Forge Hammer", CostTowerCoin = 500, ItemType = "Material", Key = "IronHammer", Amount = 1 },
+	MasterHammer = { Id = "MasterHammer", Name = "Master Forge Hammer", CostTowerCoin = 1400, ItemType = "Material", Key = "MasterHammer", Amount = 1 },
+	ProtectionHammer = { Id = "ProtectionHammer", Name = "Protection Hammer (No Drop)", CostTowerCoin = 1800, ItemType = "Material", Key = "ProtectionHammer", Amount = 1 },
+	ExpEssencePack = { Id = "ExpEssencePack", Name = "EXP Essence (x5)", CostTowerCoin = 600, ItemType = "Currency", Key = "ExpEssence", Amount = 5 },
+}
+
+-- Sell values (TowerCoin per unit) for Quick-Sell of Monster Drops & Surplus Ores
+GameConfig.MaterialSellValues = {
+	-- Ores
+	CopperOre = 18, IronOre = 42, MythrilOre = 95, CelestialOre = 220,
+	-- Bracket 1 Drops (Floors 1-10)
+	SlimeGel = 22, GoblinEar = 28, BrokenDagger = 45, CrudeArrowhead = 35, BoneFragment = 40,
+	-- Bracket 2 Drops (Floors 11-20)
+	OrcTusk = 75, CrudeIronScrap = 65, IronBucklerShard = 85, CursedBone = 90, GhoulClaw = 95, MinotaurHorn = 220,
+	-- Bracket 3 Drops (Floors 21-30)
+	VampireFang = 145, BloodVial = 175, GargoyleWingStone = 155, TrollBlood = 165, Ectoplasm = 180, LordsBloodGem = 480,
+	-- Bracket 4 Drops (Floors 31-40)
+	BlackIronPlate = 260, ShadowEssence = 285, LichPhylacteryShard = 310, ObsidianCore = 320, AncientGrimoire = 680,
+	-- Bracket 5 Drops (Floors 41-50)
+	HellfireFang = 440, DemonHorn = 490, WyvernScale = 540, DragonScale = 950, DragonHeart = 1450,
+} :: { [string]: number }
+
+GameConfig.UnitSellValues = {
+	Common = 60, Uncommon = 140, Rare = 320, Epic = 750, Legendary = 1800, Mythical = 4500, Secret = 10000, Craft = 10000,
+} :: { [Types.Rarity]: number }
+
+-- Assign Tactical Grid CombatRole & AttackRangeCells to all Anime Units
+local TANK_UNIT_KEYS: { [string]: boolean } = {
+	DB_Piccolo = true, DB_Broly = true, OP_Chopper = true, OP_Kaido = true, JJK_Panda = true,
+}
+local ASSASSIN_UNIT_KEYS: { [string]: boolean } = {
+	DB_Trunks = true, OP_Sanji = true, OP_Zoro = true, OP_Shanks = true, JJK_Miwa = true, JJK_Toji_Craft = true,
+}
+for _, u in ipairs(unitList) do
+	if GameConfig.RANGED_STANDOFF_UNITS[u.Id] then
+		u.CombatRole = "Ranged"
+		u.AttackRangeCells = 4
+	elseif TANK_UNIT_KEYS[u.CharacterKey] then
+		u.CombatRole = "Tank"
+		u.AttackRangeCells = 1
+	elseif ASSASSIN_UNIT_KEYS[u.CharacterKey] then
+		u.CombatRole = "Assassin"
+		u.AttackRangeCells = 1
+	else
+		u.CombatRole = "Fighter"
+		u.AttackRangeCells = 1
+	end
 end
 
 return GameConfig

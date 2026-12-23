@@ -463,7 +463,7 @@ VFXAssets.Textures = {
 	Detail_Roger_OceanSplitTwinWave = "rbxassetid://126923831160766",
 	Detail_Roger_PirateKingCrownShock = "rbxassetid://113046707468220",
 	Detail_Maki_PlayfulCloudWhip = "rbxassetid://139416738226781",
-	Detail_Maki_DashFootSkid = "rbxassetid://108135796773911",
+	Detail_Maki_DashFootSkid = "rbxassetid://72280113221947",
 	Detail_Maki_OverheadSlamCross = "rbxassetid://72449416507086",
 	Detail_MakiEvo_SplitSoulBlade = "rbxassetid://140709361281825",
 	Detail_MakiEvo_SonicGhostAfterimage = "rbxassetid://128347162024277",
@@ -525,32 +525,32 @@ VFXAssets.Textures = {
 } :: VFXTextureMap
 
 VFXAssets.Meshes = {
-	Mesh_ShockRing = "rbxassetid://95490968546198",
-	Mesh_WindCone = "rbxassetid://102508360225900",
-	Mesh_SwirlSphere = "rbxassetid://96166108568479",
-	Mesh_DomainSphere_Inverted = "rbxassetid://120038205929584",
-	Mesh_DebrisRock = "rbxassetid://100486592029876",
-	Mesh_CraterBowl = "rbxassetid://100783218624230",
-	Mesh_VortexTornado = "rbxassetid://110207332318251",
-	Mesh_EnergyTube = "rbxassetid://122790811077416",
-	Mesh_HalfDome = "rbxassetid://121186203127096",
-	Mesh_SlashCrescent = "rbxassetid://91528899905408",
-	Mesh_SlashWaveWide = "rbxassetid://127366514259040",
-	Mesh_RazorDisc = "rbxassetid://70817252637047",
-	Mesh_CursedSpike = "rbxassetid://98435060744140",
-	Mesh_SpaceTear = "rbxassetid://124814411891837",
-	Mesh_GiantFist = "rbxassetid://94022096351855",
-	Mesh_GiantPalm = "rbxassetid://96097505629372",
-	Mesh_EnergyBlade = "rbxassetid://78964105917578",
-	Mesh_DharmaWheel = "rbxassetid://137912347968782",
-	Mesh_DragonHead = "rbxassetid://82430786725874",
-	Mesh_EnergyWingPair = "rbxassetid://91988064497827",
-	Mesh_FlameBow = "rbxassetid://130994062956015",
-	Mesh_FlameArrow = "rbxassetid://72397007057246",
-	Mesh_ShrineTorii = "rbxassetid://85490365136492",
-	Mesh_ThunderCloud = "rbxassetid://104953188442521",
-	Mesh_InvertedSpear = "rbxassetid://139824774295509",
-	Mesh_StrawDoll = "rbxassetid://134412616839286",
+	Mesh_ShockRing = "rbxassetid://86213498898346",
+	Mesh_WindCone = "rbxassetid://98719939310942",
+	Mesh_SwirlSphere = "rbxassetid://86032570604783",
+	Mesh_DomainSphere_Inverted = "rbxassetid://102872322818686",
+	Mesh_DebrisRock = "rbxassetid://71827972939833",
+	Mesh_CraterBowl = "rbxassetid://81411791940915",
+	Mesh_VortexTornado = "rbxassetid://92038524403872",
+	Mesh_EnergyTube = "rbxassetid://107405700919399",
+	Mesh_HalfDome = "rbxassetid://116781556077639",
+	Mesh_SlashCrescent = "rbxassetid://76643167047848",
+	Mesh_SlashWaveWide = "rbxassetid://136155082858460",
+	Mesh_RazorDisc = "rbxassetid://80721785100955",
+	Mesh_CursedSpike = "rbxassetid://101986834353119",
+	Mesh_SpaceTear = "rbxassetid://117124610551835",
+	Mesh_GiantFist = "rbxassetid://123106634593333",
+	Mesh_GiantPalm = "rbxassetid://125235204848652",
+	Mesh_EnergyBlade = "rbxassetid://91991815638361",
+	Mesh_DharmaWheel = "rbxassetid://116912864131734",
+	Mesh_DragonHead = "rbxassetid://87482074171811",
+	Mesh_EnergyWingPair = "rbxassetid://100476992776648",
+	Mesh_FlameBow = "rbxassetid://124494214129262",
+	Mesh_FlameArrow = "rbxassetid://105834123441763",
+	Mesh_ShrineTorii = "rbxassetid://139608657324728",
+	Mesh_ThunderCloud = "",
+	Mesh_InvertedSpear = "",
+	Mesh_StrawDoll = "",
 } :: VFXMeshMap
 
 export type MeshTemplateMeta = {
@@ -560,26 +560,16 @@ export type MeshTemplateMeta = {
 }
 
 VFXAssets.MeshMetadata = {
-	Mesh_SwirlSphere = { TextureId = "rbxassetid://119074758113633" },
+	Mesh_SwirlSphere = { TextureId = "rbxassetid://92281082452880" },
 	Mesh_DomainSphere_Inverted = {
-		TextureId = "rbxassetid://121594632277494",
+		TextureId = "rbxassetid://138487166264139",
 		Material = Enum.Material.SmoothPlastic,
 		Color = Color3.fromRGB(255, 255, 255),
 	},
-	Mesh_WindCone = { TextureId = "rbxassetid://119074758113633" },
-	Mesh_FlameArrow = { TextureId = "rbxassetid://71562118309758" },
-	Mesh_GiantPalm = { TextureId = "rbxassetid://107255043722823" },
-	Mesh_HalfDome = { TextureId = "rbxassetid://119074758113633" },
-	Mesh_DragonHead = { TextureId = "rbxassetid://92443624110882" },
-	Mesh_EnergyTube = { TextureId = "rbxassetid://119074758113633" },
-	Mesh_ShrineTorii = { TextureId = "rbxassetid://114201400300937" },
-	Mesh_EnergyBlade = { TextureId = "rbxassetid://74002095405288" },
-	Mesh_DharmaWheel = { TextureId = "rbxassetid://124879208562151" },
-	Mesh_GiantFist = { TextureId = "rbxassetid://117604951554436" },
-	Mesh_FlameBow = { TextureId = "rbxassetid://70553533058449" },
-	Mesh_VortexTornado = { TextureId = "rbxassetid://119074758113633" },
-	Mesh_InvertedSpear = { TextureId = "rbxassetid://134101324343276" },
-	Mesh_StrawDoll = { TextureId = "rbxassetid://124511980404157" },
+	Mesh_WindCone = { TextureId = "rbxassetid://92281082452880" },
+	Mesh_HalfDome = { TextureId = "rbxassetid://92281082452880" },
+	Mesh_EnergyTube = { TextureId = "rbxassetid://92281082452880" },
+	Mesh_VortexTornado = { TextureId = "rbxassetid://92281082452880" },
 } :: { [string]: MeshTemplateMeta }
 
 local preloadList: { string } = {}
@@ -654,7 +644,7 @@ end
 
 local function createMeshFromIdAsync(meshName: string): MeshPart?
 	local meshId = VFXAssets.GetMeshId(meshName)
-	if not meshId then
+	if not meshId or meshId == "" then
 		return nil
 	end
 	local ok, created = pcall(function()
