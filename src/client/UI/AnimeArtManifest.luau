@@ -156,6 +156,25 @@ AnimeArtManifest.Assets = {
 	Banner_SkyPlaza            = { Id = "rbxassetid://131447592950582", FileName = "banner_sky_plaza.png" },
 	Banner_CrimsonArena        = { Id = "rbxassetid://110086405120314", FileName = "banner_crimson_arena.png" },
 
+	-- Nhom L: 15 Season 1 Tower Arena Cyber-Tactical HUD & Tarot Buff 2D Art Keys
+	-- Mac dinh dung art 2D cel-shaded da upload san (CodexIconsAtlas / WindroseIcons / Banners)
+	-- va tu dong uu tien override PNG rieng trong ReplicatedStorage.UIArt (assets/ui_art/proto_2d/).
+	Proto_Buff_WarlordFury     = { Id = "rbxassetid://97257776647328", FileName = "buff_warlord_fury.png",     ImageRectOffset = Vector2.new(0, 288),   ImageRectSize = Vector2.new(144, 144) },
+	Proto_Buff_AegisBlessing   = { Id = "rbxassetid://97257776647328", FileName = "buff_aegis_blessing.png",   ImageRectOffset = Vector2.new(576, 144), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Buff_ThunderTempo    = { Id = "rbxassetid://97257776647328", FileName = "buff_thunder_tempo.png",    ImageRectOffset = Vector2.new(144, 144), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Buff_BloodSiphon     = { Id = "rbxassetid://97257776647328", FileName = "buff_blood_siphon.png",     ImageRectOffset = Vector2.new(0, 432),   ImageRectSize = Vector2.new(144, 144) },
+	Proto_Buff_ExecutionerEdge = { Id = "rbxassetid://97257776647328", FileName = "buff_executioner_edge.png", ImageRectOffset = Vector2.new(864, 144), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Buff_StormSeal       = { Id = "rbxassetid://97257776647328", FileName = "buff_storm_seal.png",       ImageRectOffset = Vector2.new(720, 288), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Drop_FireBomb        = { Id = "rbxassetid://97257776647328", FileName = "drop_fire_bomb.png",        ImageRectOffset = Vector2.new(864, 0),   ImageRectSize = Vector2.new(144, 144) },
+	Proto_Drop_FrostBomb       = { Id = "rbxassetid://97257776647328", FileName = "drop_frost_bomb.png",       ImageRectOffset = Vector2.new(0, 144),   ImageRectSize = Vector2.new(144, 144) },
+	Proto_Drop_EnergyOrb       = { Id = "rbxassetid://97257776647328", FileName = "drop_energy_orb.png",       ImageRectOffset = Vector2.new(864, 720), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Drop_ThunderScroll   = { Id = "rbxassetid://97257776647328", FileName = "drop_thunder_scroll.png",   ImageRectOffset = Vector2.new(432, 864), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Drop_VortexOrb       = { Id = "rbxassetid://97257776647328", FileName = "drop_vortex_orb.png",       ImageRectOffset = Vector2.new(288, 432), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Hud_Bag              = { Id = "rbxassetid://108829549285733", FileName = "hud_proto_bag.png",        ImageRectOffset = Vector2.new(0, 100),   ImageRectSize = Vector2.new(100, 100) },
+	Proto_Hud_Buff             = { Id = "rbxassetid://97257776647328",  FileName = "hud_proto_buff.png",       ImageRectOffset = Vector2.new(432, 576), ImageRectSize = Vector2.new(144, 144) },
+	Proto_Hud_Auto             = { Id = "rbxassetid://108829549285733", FileName = "hud_proto_auto.png",       ImageRectOffset = Vector2.new(300, 200), ImageRectSize = Vector2.new(100, 100) },
+	Proto_Hud_Flag             = { Id = "rbxassetid://97257776647328",  FileName = "hud_proto_flag.png",       ImageRectOffset = Vector2.new(144, 288), ImageRectSize = Vector2.new(144, 144) },
+
 	-- Nhom E: 5 khung 9-Slice & Overlay Manga Hard Contrast (Dot 3) - cho Inventory Hub.
 	-- Id = "" = chua upload: GlassPrimitives tu dung fallback hinh hoc (goc Sharp, vien 2px,
 	-- bong cung lech goc) va tu chuyen sang 9-Slice + Halftone khi dien ID that vao day.

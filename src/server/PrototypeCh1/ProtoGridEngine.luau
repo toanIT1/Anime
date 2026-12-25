@@ -103,7 +103,7 @@ local elementalTutSpawnToken = 0
 local applyDamage: (attacker: UnitRuntime?, target: UnitRuntime, rawDmg: number, isCrit: boolean, dmgKindOverride: string?) -> ()
 
 local TUTORIAL_STEPS: { [number]: { Title: string, Body: string, Target: string } } = {
-	[1] = { Title = "HƯỚNG DẪN 1/9", Body = "Bấm vào [TÚI TƯỚNG] ở góc dưới-trái để mở kho tướng!", Target = "BagButton" },
+	[1] = { Title = "HƯỚNG DẪN 1/9", Body = "Bấm vào [TÚI TƯỚNG] ở góc dưới-phải để mở kho tướng!", Target = "BagButton" },
 	[2] = { Title = "HƯỚNG DẪN 2/9", Body = "Bấm nút [BẤM ĐỂ ĐẶT] trên 1 Tướng để chọn mang ra trận!", Target = "BagFirstDeployBtn" },
 	[3] = { Title = "HƯỚNG DẪN 3/9", Body = "Click vào 1 ô Xanh phát sáng trên bàn cờ để đặt Tướng xuống!", Target = "CyanGridTile" },
 	[4] = { Title = "HƯỚNG DẪN 4/9", Body = "Đội hình đã sẵn sàng! Bấm [BẮT ĐẦU!] để vào Đợt 1!", Target = "StartButton" },
@@ -1393,8 +1393,12 @@ local function buildSnapshot(player: Player?): { [string]: any }
 		end
 	end
 	local bTitles = {}
+	local activeBuffIds = {}
 	for _, id in ipairs(selectedBuffOrder) do
-		if activeBuffs[id] and ProtoConfig.Buffs[id] then table.insert(bTitles, ProtoConfig.Buffs[id].Title) end
+		if activeBuffs[id] and ProtoConfig.Buffs[id] then
+			table.insert(bTitles, ProtoConfig.Buffs[id].Title)
+			table.insert(activeBuffIds, id)
+		end
 	end
 	local maxBars = rDef.MaxBarricades or 0
 	local firstBar = barricades[1]
@@ -1414,7 +1418,7 @@ local function buildSnapshot(player: Player?): { [string]: any }
 		ClearedFloors = getClearedFloors(player),
 		ManualBuffReadyIn = 0, TetherReadyIn = math.max(0, tetherCooldownUntil - now), FlagReadyIn = math.max(0, flagCooldownUntil - now),
 		GroundDropsCount = #groundDrops, HotbarCount = #playerHotbar, ActiveQTE = activeQTE ~= nil,
-		ActiveBuffs = bTitles, ActiveBuffIds = table.clone(selectedBuffOrder),
+		ActiveBuffs = bTitles, ActiveBuffIds = activeBuffIds, ActiveBuffCount = #activeBuffIds,
 		TutorialPaused = tutorialPaused,
 		ElapsedSec = if runStartTime > 0 then math.floor(now - runStartTime) else 0, RoundsCleared = roundsCleared,
 		Allies = alliesSnap, Units = list,
